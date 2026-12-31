@@ -179,10 +179,29 @@ def exercise(page, args):
     assert shapes[2].count("C")==8
     check_close(numbers(shapes[2])[:2],[750,84])
     click("Layers, layer 1")
+    # The Layers panel spans x=179..845 here. Its label must block
+    # drawing, while both uncovered canvas margins still accept strokes.
+    def layer_pointer(kind, start, finish):
+        page.evaluate("""([pointerType,start,finish]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,y] of [["pointerdown",start,590],["pointermove",finish,545],["pointerup",finish,545]]) {
+                const end = type === "pointerup";
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType,pointerId:76,
+                    clientX:x,clientY:y,button:0,buttons:end?0:1,pressure:end?0:1}));
+            }
+        }""",[kind,start,finish])
+    drag(250,590,245,545)
+    for kind in ("touch","pen"):
+        layer_pointer(kind,250,245)
+    expect(button("+ Pixels")).to_be_visible()
     drag(175,590,245,545)
-    click("Layers, layer 1")
-    assert len(paths(export()))==4  # No invisible Shape controls beneath Layers.
-    click("Undo")
+    expect(button("+ Pixels")).to_be_hidden()
+    for kind in ("touch","pen"):
+        click("Layers, layer 1")
+        layer_pointer(kind,850,920)
+        expect(button("+ Pixels")).to_be_hidden()
+    assert len(paths(export()))==6
+    click("Undo","Undo","Undo")
     reload()
     assert paths(export()) == shapes
     print("Passed dot preview, polygon sides, star tips, corner radius, layer hit region and replay")

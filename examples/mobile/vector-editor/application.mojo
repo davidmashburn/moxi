@@ -670,6 +670,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var camera: Camera
     var history_tap: HistoryTap
     var paper_top: Float32
+    var layers_left: Float32
+    var layers_right: Float32
     var layers_top: Float32
     var paper_bottom: Float32
     var wide_tune: Bool
@@ -744,6 +746,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.camera = Camera()
         self.history_tap = HistoryTap()
         self.paper_top = 0
+        self.layers_left = 0
+        self.layers_right = 0
         self.layers_top = 0
         self.paper_bottom = 0
         self.wide_tune = False
@@ -2653,7 +2657,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.eraser.selected = False
         self.nodes = Nodes()
 
-    def below_panel(self, y: Float32) -> Bool:
+    def below_panel(self, x: Float32, y: Float32) -> Bool:
         return ((self.file_menu and y >= room.file_layout(self.paper_top, self.paper_bottom).top)
                 or (not self.focused and self.nodes.panel and self.nodes.slot >= 0
                     and not self.selection.enabled and y >= self.paper_bottom-pp.PANEL_HEIGHT)
@@ -2662,7 +2666,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 or (not self.focused and self.selection.enabled and not self.selection.layout.shown
                     and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
-                or (self.showing_layers and y >= self.layers_top)
+                or (self.showing_layers and self.layers_left <= x < self.layers_right and y >= self.layers_top)
                 or (self.pixel.positioning and y >= self.paper_bottom-pixels.TURN_HEIGHT)
                 or (self.pixel.panel and y >= self.paper_bottom-self.pixel.panel_height())
                 or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
@@ -2715,7 +2719,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.on_pixels():
             extra = masks.height(self.studio.planes[self.studio.layers[index].plane].mask)+slots.ROW
         self.layers_top = y-108-extra
-        h.rect(left-8, self.layers_top, rail+16, 212+extra, 12, CHROME)
+        self.layers_left = left-8
+        self.layers_right = self.layers_left+rail+16
+        h.rect(self.layers_left, self.layers_top, self.layers_right-self.layers_left, 212+extra, 12, CHROME)
         if self.on_pixels():
             if self.pixel.job and (self.pixel.job.value()[].mask or self.pixel.job.value()[].saved):
                 var label = "Cancel save" if self.pixel.job.value()[].saved else "Cancel mask"
@@ -6348,10 +6354,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         self.action(Int32(UNDO if taps == UNDO_FINGERS else REDO), 0)
         elif kind == h.TOUCH_BEGIN or kind == h.POINTER_DOWN:
             if self.file_menu:
-                if not self.below_panel(y):
+                if not self.below_panel(x, y):
                     self.file_menu = False
                 return
-            if not self.paper_top <= y < self.paper_bottom or self.below_panel(y):
+            if not self.paper_top <= y < self.paper_bottom or self.below_panel(x, y):
                 return
             if kind == h.TOUCH_BEGIN:
                 if self.busy() and self.stylus:
@@ -6527,11 +6533,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return
         if event.phase == h.INK_BEGIN:
             if self.file_menu:
-                if not self.below_panel(event.y):
+                if not self.below_panel(event.x, event.y):
                     self.file_menu = False
                 return
             if (not self.paper_top <= event.y < self.paper_bottom or not self.page.contains(event.x, event.y)
-                    or self.below_panel(event.y)):
+                    or self.below_panel(event.x, event.y)):
                 return
             self.camera.navigating = False
             self.camera.tracking = False
