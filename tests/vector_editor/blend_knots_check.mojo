@@ -1,6 +1,7 @@
 """Compare the correspondence grid with samples of the original curves."""
 from moxi_vector.bezier import BezierKind, BezierKnot, BezierPath
-from moxi_vector.blend import matched_count, matched_controls, MAX_BLEND_KNOTS
+from moxi_vector.blend import blend, compatible, matched_count, matched_controls, step_limit, MAX_BLEND_KNOTS
+from moxi_vector.studio import Studio
 
 
 def shape(n: Int, closed: Bool) raises -> BezierPath:
@@ -46,7 +47,27 @@ def check(p: BezierPath, q: BezierPath, reverse: Bool, phase: Int) raises:
     assert index == out_path.segment_count()
 
 
+def batch_limit() raises:
+    var book = Studio()
+    book.append_curve(shape(100,False),0x204060FF,2,0)
+    book.append_curve(shape(101,False),0xE08040FF,8,0)
+    var limit = step_limit(book.curves[0],book.curves[1])
+    assert compatible(book,0,1) and limit == 20
+    var batch = blend(book,0,1,limit,True)
+    assert len(batch.curves) == limit
+    for i in range(limit):
+        assert batch.curves[i].count() == 201
+    assert book.curves[0].count() == 101 and book.curves[1].count() == 102
+    var refused = False
+    try:
+        _ = blend(book,0,1,limit+1)
+    except:
+        refused = True
+    assert refused
+
+
 def main() raises:
+    batch_limit()
     for mode in range(2):
         var closed = mode == 1
         for n in range(1+mode,12):

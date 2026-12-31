@@ -4716,7 +4716,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if compatible(self.studio,a,b):
                     self.blending = OwnedPointer(bp.BlendPanel(self.studio,a,b))
                 else:
-                    self.status = "Match path type and node count"
+                    self.status = "Use simple paths with like paint"
             return
         if (ap.SHOW <= Int(id) <= ap.GAPS or ap.KEY <= Int(id) <= ap.MORE or ap.BACK <= Int(id) <= ap.FRONT
                 or ap.LAYER <= Int(id) <= ap.INSIDE):

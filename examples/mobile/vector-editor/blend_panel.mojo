@@ -1,7 +1,7 @@
 """Transient blends draw in their final layer. Accept publishes the preview itself."""
 from moxi import app_host as h
 from moxi import tool_icons as icons
-from moxi_vector.blend import blend, MAX_STEPS, MAX_BLEND_KNOTS
+from moxi_vector.blend import blend, step_limit
 from moxi_vector.studio import Studio
 from pen import draw_path
 
@@ -30,7 +30,7 @@ struct BlendPanel(Movable):
         self.a = a
         self.b = b
         ref path = book.curves[Int(book.marks[b].curve)]
-        self.limit = min(MAX_STEPS,MAX_BLEND_KNOTS//path.count())
+        self.limit = step_limit(book.curves[Int(book.marks[a].curve)],path)
         self.steps = min(self.limit,3)
         self.reverse = False
         self.phase = 0

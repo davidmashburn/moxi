@@ -251,7 +251,11 @@ The result can include disconnected regions. Opposite arms of a cross work. Adja
 
 ## Blend two paths
 
-Select two paths with **Box** or **Lasso**, open **Align → Blend** and adjust the number of intermediate objects from 1 to 32. Both paths need the same number of anchors, matching open or closed state and the same paint mode (fill, stroke or both). Reverse the correspondence or change the starting anchor of a loop if the shapes twist. Ink interpolates position, handles, sRGB, opacity and stroke width. Each intermediate is a separate editable object above the originals. Undo removes the whole set.
+Select two single paths with **Box** or **Lasso**, open **Align → Blend**, then choose 1 to 32 intermediate objects. Use two open paths or two closed ones. Match the paint mode (solid fill, stroke or both) and fill rule. Gradients and compound paths are unsupported.
+
+Try a triangle and a rectangle. Each side of the triangle takes one third of the trip around its outline. Each side of the rectangle takes one quarter. Ink splits both at the combined boundaries, so each intermediate gets six anchors. Curves keep their Bézier handles through subdivision. Each segment gets equal time regardless of length. Paths with the same anchor count still pair up point for point.
+
+If the preview twists, use **Reverse** or step through the front loop’s original anchors with **Previous** and **Next**. Ink interpolates position, handles, sRGB, opacity and stroke width. The step limit drops for complex paths to keep the set within 4,096 anchors. If the preview is empty, try fewer steps or another pairing. **Apply** adds separate editable paths above the originals. They stay put when you move a source. One undo removes the whole set.
 
 ## Reshape a leaf
 

@@ -7481,6 +7481,44 @@ def exercise(page, args):
     assert paths(export())==paths(result)
     print("Passed Blend phase, cancellation, collapsed preview, geometry, paint, single undo and recovery")
 
+    unequal = (SVG + b'<path fill="#204060" d="M100 100 L220 100 L100 220 Z"/>'
+               b'<path fill="#E08040" d="M700 300 L820 300 L820 420 L700 420 Z"/></svg>')
+    load(unequal)
+    initial = export()
+    click("Edit","Box","Select all","Align","Blend","Next","Reverse","Cancel","Done")
+    assert export()==initial
+    expect(button("Undo")).to_be_disabled()
+    click("Align","Blend","Fewer steps","Fewer steps","Next","Next","Next","Next")
+    assert blend_pixel()==[128,96,80,255]
+    capture("blend-triangle")
+    click("Apply")
+    result = export("blend-triangle")
+    assert paths(result)[:2]==paths(initial) and len(paths(result))==3
+    check_close(numbers(paths(result)[2]),[400,200,505,200,520,220,490,290,420,320,400,305])
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    load(export("blend-triangle-editable",EDITABLE))
+    assert paths(export())==paths(result)
+
+    arch = (SVG + b'<path fill="none" stroke="#204060" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M100 100 C100 180 220 180 220 100"/>'
+            b'<path fill="none" stroke="#E08040" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M700 300 L760 360 L820 300"/></svg>')
+    load(arch)
+    initial = export()
+    assert len(paths(initial))==2 and all("Z" not in d.upper() for d in paths(initial))
+    click("Edit","Box","Select all","Align","Blend","Fewer steps","Fewer steps")
+    expect(button("Next")).to_be_disabled()
+    expect(button("Previous")).to_be_disabled()
+    click("Reverse","Reverse","Apply")
+    result = export("blend-arch")
+    assert paths(result)[:2]==paths(initial) and len(paths(result))==3
+    check_close(numbers(paths(result)[2]),[400,200,410,230,435,250,460,260,485,250,510,230,520,200])
+    reload()
+    assert export()==result
+    print("Passed unequal Blend seams, triangle, exact split arch, original paths, undo and replay")
+
     palette_art = (SVG + b'<path fill="#1C8875" d="M100 100 L320 100 L320 300 L100 300 Z"/>'
         b'<path fill="#EB7740" d="M260 200 L440 200 L440 360 L260 360 Z"/>'
         b'<path fill="#3757AA" d="M500 100 L680 100 L680 220 L500 220 Z"/>'

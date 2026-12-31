@@ -1,4 +1,4 @@
-"""Expanded blends between two paths with corresponding author knots."""
+"""Expanded blends between two paths with matched Bézier segments."""
 from .bezier import BezierKind, BezierKnot, BezierPath, BezierSegment, _subdivide
 from .ink import InkVertex
 from .contours import oriented, shifted
@@ -22,7 +22,7 @@ def compatible(book: Studio, a: Int, b: Int) -> Bool:
         return False
     ref p = book.curves[Int(left.curve)]
     ref q = book.curves[Int(right.curve)]
-    return not p.compound() and not q.compound() and p.closed == q.closed and p.even_odd == q.even_odd and p.count() == q.count()
+    return p.even_odd == q.even_odd and step_limit(p,q) > 0
 
 
 def _mix(a: Float64, b: Float64, t: Float64) -> Float64:
@@ -79,6 +79,11 @@ def matched_count(p: BezierPath, q: BezierPath) -> Int:
     return a+b-x+(0 if p.closed else 1)
 
 
+def step_limit(p: BezierPath, q: BezierPath) -> Int:
+    var size = matched_count(p,q)
+    return min(MAX_STEPS,MAX_BLEND_KNOTS//size) if size >= 2 else 0
+
+
 def matched_controls(path: BezierPath, other: BezierPath, reverse: Bool = False,
                      phase: Int = 0) raises -> List[BezierKnot]:
     """Split at both sets of author breaks without flattening either path.
@@ -131,11 +136,13 @@ def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
           phase: Int = 0) raises -> Studio:
     """Stage ordinary paths in back-to-front order. No references survive."""
     if book.active or not compatible(book,a,b) or not 1 <= steps <= MAX_STEPS:
-        raise Error("Choose two paths with matching nodes and paint modes")
+        raise Error("Choose two compatible paths and a valid step count")
     ref p = book.curves[Int(book.marks[a].curve)]
     ref q = book.curves[Int(book.marks[b].curve)]
-    if not 0 <= phase < q.count() or (phase and not q.closed) or steps*p.count() > MAX_BLEND_KNOTS:
-        raise Error("Invalid blend phase or too many nodes")
+    if steps > step_limit(p,q):
+        raise Error("Too many blend nodes")
+    var back = matched_controls(p,q)
+    var front = matched_controls(q,p,reverse,phase)
     var d = book.offset(a)
     var e = book.offset(b)
     var left = book.path_paint(a)
@@ -144,9 +151,9 @@ def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
     for step in range(1,steps+1):
         var t = Float64(step)/Float64(steps+1)
         var path = BezierPath(MAX_PATH_KNOTS)
-        for i in range(p.count()):
-            var x = shifted(_controls(p,i,False,0),d.x,d.y)
-            var y = shifted(_controls(q,i,reverse,phase),e.x,e.y)
+        for i in range(len(back)):
+            var x = shifted(back[i],d.x,d.y)
+            var y = shifted(front[i],e.x,e.y)
             var kind = BezierKind.LINE
             if x.outgoing == BezierKind.CUBIC or y.outgoing == BezierKind.CUBIC:
                 kind = BezierKind.CUBIC
