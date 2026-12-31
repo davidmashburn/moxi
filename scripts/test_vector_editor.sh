@@ -120,6 +120,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_warp_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_perspective_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_heal_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_smudge_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/effect_bake_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/effect_replay_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/effect_copy_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/saved_selection_copy_check.mojo

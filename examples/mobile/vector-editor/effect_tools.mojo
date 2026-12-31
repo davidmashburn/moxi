@@ -1,9 +1,9 @@
-"""Edit whole-layer color effects. Only Apply changes the document."""
+"""Edit whole-layer color effects. Apply keeps the stack editable. Bake commits its visible colors."""
 from moxi import app_host as h
 from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE)
 from moxi.pixel_temperature import PixelTemperature
-from moxi_vector.studio import Studio
+from moxi_vector.studio import Studio, BakeEffects
 from recovery import Recovery
 import pixel_wire
 import exposure_tools as exposure
@@ -27,6 +27,7 @@ comptime LOWER = AMOUNT+1
 comptime RAISE = LOWER+1
 comptime PICK = RAISE+1
 comptime CHOICES = 5
+comptime BAKE = PICK+CHOICES
 
 
 def _name(kind: Int) -> String:
@@ -54,6 +55,8 @@ struct EffectPanel(Movable):
     var editing: Bool
     var original: Bool
     var source_kelvin: Bool
+    var confirming: Bool
+    var bake: Optional[BakeEffects]
 
     def __init__(out self, book: Studio) raises:
         var layer = book.current_layer
@@ -62,6 +65,8 @@ struct EffectPanel(Movable):
         var stack = book.planes[book.layers[layer].plane].effects
         self.layer = layer
         self.revision = book.revision
+        self.confirming = False
+        self.bake = None
         self.initial = stack
         self.draft = stack
         self.index = max(0,len(stack)-1)
@@ -73,6 +78,25 @@ struct EffectPanel(Movable):
     def preview(self) -> LayerEffects:
         return LayerEffects() if self.original else self.draft
 
+    def can_bake(self) -> Bool:
+        return (not self.original and not self.picking and not self.editing
+                and not self.bake and len(self.initial) > 0 and self.draft == self.initial)
+
+    def begin_bake(mut self, book: Studio) raises:
+        if (not self.confirming or not self.can_bake() or book.current_layer != self.layer
+                or self.revision != book.revision):
+            raise Error("Layer changed during preview")
+        self.bake = BakeEffects(book,self.layer)
+
+    def advance(mut self, mut book: Studio, mut journal: Recovery, tiles: Int) raises -> Bool:
+        if not self.bake.value().advance(book,tiles):
+            return False
+        var record = pixel_wire.bake(self.layer)
+        if journal.admit(len(record)):
+            self.bake.take().publish(book)
+            journal.write(record^)
+        return True
+
     def publish(self, mut book: Studio, mut journal: Recovery) raises:
         if book.current_layer != self.layer or self.revision != book.revision:
             raise Error("Layer changed during preview")
@@ -82,6 +106,15 @@ struct EffectPanel(Movable):
             journal.write(record^)
 
     def change(mut self, id: Int32, x: Float32) raises:
+        if self.bake:
+            return
+        if self.confirming:
+            if id == BACK:
+                self.confirming = False
+            return
+        if id == BAKE:
+            self.confirming = self.can_bake()
+            return
         if id == REVERT:
             self.draft = self.initial
             self.index = max(0,len(self.draft)-1)
@@ -151,6 +184,10 @@ struct EffectPanel(Movable):
         self.draft = LayerEffects(stack)
 
     def title(self) -> String:
+        if self.bake:
+            return "Baking effects…"
+        if self.confirming:
+            return "Bake entire layer?"
         if self.original:
             return "Original · No effects"
         if self.picking:
@@ -161,6 +198,14 @@ struct EffectPanel(Movable):
                  panel: UInt32, paper: UInt32, accent: UInt32):
         var top = bottom-144
         h.rect(left-8,top-8,rail+16,158,12,chrome)
+        if self.confirming:
+            h.text(4,left+4,top,rail-8,30,"Visible effects become pixels.",14,weight=h.WEIGHT_BOLD,color=paper)
+            h.text(5,left+4,top+32,rail-8,30,"Hidden effects are removed.",14,color=paper)
+            h.text(6,left+4,top+64,rail-8,30,"The layer mask stays editable.",14,color=paper)
+            if not self.bake:
+                h.button(BACK,left,top+100,rail,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(BACK,True,False)
+            return
         if self.picking:
             h.text(4,left+4,top,rail-8,44,"Add effect to entire layer",14,weight=h.WEIGHT_BOLD,color=paper)
             var cell = (rail+4)/3
@@ -225,7 +270,7 @@ struct EffectPanel(Movable):
                            else self.index+1 < count if id == LATER else count > 0)
             h.button(id,left+step*Float32(i),top+50,step-4,44,label,"",h.STYLE_TOOL,panel,paper,13)
             h.control_state(id,enabled,False)
-        var cell = (rail+4)/3
+        var cell = (rail+4)/4
         h.button(REVERT,left,top+100,cell-4,44,"Revert","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(REVERT,self.draft != self.initial,False)
         h.button(ORIGINAL,left+cell,top+100,cell-4,44,"Original","",h.STYLE_TOOL,
@@ -233,3 +278,5 @@ struct EffectPanel(Movable):
         h.control_state(ORIGINAL,count > 0,self.original)
         h.button(EDIT,left+2*cell,top+100,cell-4,44,"Edit","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(EDIT,count > 0,False)
+        h.button(BAKE,left+3*cell,top+100,cell-4,44,"Bake","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(BAKE,self.can_bake(),False)

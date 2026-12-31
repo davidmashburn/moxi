@@ -801,7 +801,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         self.status = String("Stored selection " if self.studio.selections.occupied(slot)
                                              else "Cleared selection ",slot+1)
                     # Mask strokes already damage just the touched tiles.
-                    if self.pixel.job.value()[].mask and self.pixel.mask_layer < 0:
+                    if self.pixel.job.value()[].filters or (
+                            self.pixel.job.value()[].mask and self.pixel.mask_layer < 0):
                         self.layer_epoch += 1
                     if previous != self.studio.current_layer:
                         self.layer_epoch += 1
@@ -6142,8 +6143,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 try:
                     if self.pixel.job.value()[].filters:
                         ref filters = self.pixel.job.value()[].filters.value()
+                        if filters.bake:
+                            return
                         if id == pixels.APPLY_ADJUST:
-                            if not filters.original and filters.initial != filters.draft:
+                            if filters.confirming:
+                                filters.begin_bake(self.studio)
+                                self.pixel.job.value()[].ready = False
+                            elif not filters.original and filters.initial != filters.draft:
                                 filters.publish(self.studio,self.journal)
                                 self.pixel.job = None
                                 self.layer_epoch += 1

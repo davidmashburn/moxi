@@ -1290,12 +1290,13 @@ struct PixelPlane(Movable):
         return result^
 
 
-struct MaskTransfer(Movable):
-    """Stage changed alpha tiles only. The owner keeps the source stable.
+struct PixelTransfer[bake_effects: Bool](Movable):
+    """Stage changed mask or effect tiles only. The owner keeps the source stable.
 
     No preview writes reach the source, so presentation never multiplies
     alpha twice. A white mask can be removed even with no free tile budget.
     """
+    var _effects: LayerEffects
     var _mask: LayerMask
     var _keys: List[Int]
     var _cursor: Int
@@ -1305,10 +1306,17 @@ struct MaskTransfer(Movable):
     var _changes: List[_Version]
 
     def __init__(out self, source: PixelPlane, available: Int) raises:
-        if not source.mask.enabled or not source.mask.present() or available < 0:
-            raise Error("Enable a layer mask before applying it")
+        if available < 0:
+            raise Error("Layer exceeds the pixel budget")
+        comptime if Self.bake_effects:
+            if not len(source.effects):
+                raise Error("No effects to bake")
+        else:
+            if not source.mask.enabled or not source.mask.present():
+                raise Error("Enable a layer mask before applying it")
+        self._effects = source.effects
         self._mask = source.mask
-        self._keys = source.stored_keys()
+        self._keys = List[Int]() if Self.bake_effects and not source.effects.active() else source.stored_keys()
         self._cursor = 0
         self._remaining = available
         self._added = 0
@@ -1316,15 +1324,21 @@ struct MaskTransfer(Movable):
         self._changes = List[_Version]()
 
     def advance(mut self, source: PixelPlane, tiles: Int) raises -> Bool:
-        if source.mask != self._mask:
-            raise Error("Layer mask changed")
+        if source.mask != self._mask or source.effects != self._effects:
+            raise Error("Layer appearance changed")
         for _ in range(tiles):
             if self._cursor == len(self._keys):
                 break
             var key = self._keys[self._cursor]
             var box = source.stored_bounds(key)
             ref before = source._tiles[key][]
-            self._mask.project_tile(box.x,box.y,before,self._scratch)
+            comptime if Self.bake_effects:
+                # Bake straight samples, including those behind a layer mask.
+                # The mask stays editable and never gets multiplied into alpha.
+                self._scratch = before.copy()
+                self._effects.project_rgba(self._scratch)
+            else:
+                self._mask.project_tile(box.x,box.y,before,self._scratch)
             if before != self._scratch:
                 var blank = True
                 for byte in self._scratch:
@@ -1334,7 +1348,7 @@ struct MaskTransfer(Movable):
                 var after = List[UInt8]()
                 if not blank:
                     if self._remaining < TILE_BYTES:
-                        raise Error("Not enough memory to apply this mask")
+                        raise Error("Not enough memory to apply this layer edit")
                     self._remaining -= TILE_BYTES
                     self._added += 1
                     swap(after,self._scratch)
@@ -1343,14 +1357,18 @@ struct MaskTransfer(Movable):
         return self._cursor == len(self._keys)
 
     def publish(deinit self, mut target: PixelPlane, available: Int) raises -> Bool:
-        if (target._editing or target.mask != self._mask or self._cursor != len(self._keys)
+        if (target._editing or target.mask != self._mask or target.effects != self._effects
+                or self._cursor != len(self._keys)
                 or self._added*TILE_BYTES > min(available,target._limit-target.payload_bytes())):
-            raise Error("Incomplete or oversized layer mask transfer")
+            raise Error("Incomplete or oversized layer transfer")
         if not len(self._changes):
             return False
         target._buffers += self._added
         target._publish(self._changes^,False)
         return True
+
+
+comptime MaskTransfer = PixelTransfer[False]
 
 
 struct PixelPatch(Movable):

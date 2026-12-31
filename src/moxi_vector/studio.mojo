@@ -37,7 +37,7 @@ from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_mask_paint import MaskDelta, MaskPaint
 from moxi.pixel_effects import LayerEffects
 from moxi.pixel_mask import LayerMask
-from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE, MaskTransfer
+from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE, PixelTransfer
 from moxi.compositing import BlendMode
 from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
 
@@ -297,7 +297,8 @@ comptime INVERT_MASK = -35
 comptime PAINT_MASK = -36
 comptime EDIT_SELECTION = -37
 comptime EDIT_EFFECTS = -38
-comptime BEHIND_GROUP = EDIT_EFFECTS
+comptime BAKE_EFFECTS = -39
+comptime BEHIND_GROUP = BAKE_EFFECTS
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
 comptime REPLACE_PIXELS = -31
@@ -678,35 +679,45 @@ struct _CutRun(ImplicitlyCopyable):
     var count: Int
 
 
-struct ApplyMask(Movable):
-    """Commit mask removal and any alpha changes as one history entry."""
+struct ApplyLayer[bake_effects: Bool](Movable):
+    """Exchange a mask or effect stack and its baked tiles in one undo step."""
     var _layer: Int
     var _revision: UInt64
-    var _transfer: MaskTransfer
+    var _transfer: PixelTransfer[Self.bake_effects]
 
     def __init__(out self, book: Studio, layer: Int) raises:
-        if (not book.pixel_editable(layer) or book.layers[layer].style.alpha_locked
+        if (not book.pixel_editable(layer) or (not Self.bake_effects and book.layers[layer].style.alpha_locked)
                 or book.active or (book.pixel_target >= 0 and book.pixel_target != layer)):
-            raise Error("Unlock the layer and its alpha before applying a mask")
+            comptime if Self.bake_effects:
+                raise Error("Choose an unlocked visible pixel layer")
+            else:
+                raise Error("Unlock the layer and its alpha before applying a mask")
         self._layer = layer
         self._revision = book.revision
-        self._transfer = MaskTransfer(book.planes[book.layers[layer].plane],book.pixel_budget-book.pixel_bytes())
+        self._transfer = PixelTransfer[Self.bake_effects](book.planes[book.layers[layer].plane],book.pixel_budget-book.pixel_bytes())
 
     def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
         if book.revision != self._revision:
-            raise Error("Layer changed while applying the mask")
+            raise Error("Layer changed during transfer")
         return self._transfer.advance(book.planes[book.layers[self._layer].plane],tiles)
 
     def publish(deinit self, mut book: Studio) raises:
         var layer = self._layer
         if (book.revision != self._revision or book.active or book.pixel_target >= 0
-                or not book.pixel_editable(layer) or book.layers[layer].style.alpha_locked):
-            raise Error("Layer changed while applying the mask")
+                or not book.pixel_editable(layer) or (not Self.bake_effects and book.layers[layer].style.alpha_locked)):
+            raise Error("Layer changed during transfer")
         var free = book.pixel_budget-book.pixel_bytes()
         var plane = book.layers[layer].plane
         var transfer = self._transfer^
         var changed = transfer^.publish(book.planes[plane],free)
-        book._record_mask(layer,LayerMask(),APPLY_MASK if changed else SET_MASK)
+        comptime if Self.bake_effects:
+            book._record_effects(layer,LayerEffects(),BAKE_EFFECTS if changed else EDIT_EFFECTS)
+        else:
+            book._record_mask(layer,LayerMask(),APPLY_MASK if changed else SET_MASK)
+
+
+comptime ApplyMask = ApplyLayer[False]
+comptime BakeEffects = ApplyLayer[True]
 
 
 struct Studio(Movable):
@@ -1021,7 +1032,10 @@ struct Studio(Movable):
             raise Error("Cannot change layer effects")
         if self.planes[self.layers[layer].plane].effects == effects:
             raise Error("Layer effects unchanged")
-        self._record(EDIT_EFFECTS)
+        self._record_effects(layer,effects,EDIT_EFFECTS)
+
+    def _record_effects(mut self, layer: Int, effects: LayerEffects, operation: Int):
+        self._record(operation)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
         self.parked_effects.append(effects)
         self.parked_bytes += effects.payload_bytes()
@@ -1084,13 +1098,18 @@ struct Studio(Movable):
 
     def _restore_pixels(mut self, operation: Int, undoing: Bool):
         self.current_layer = self.pixel_edits[self.pixel_cursor].layer
-        if operation == EDIT_EFFECTS:
+        if operation == EDIT_EFFECTS or operation == BAKE_EFFECTS:
             self.effect_cursor -= Int(undoing)
             ref plane = self.planes[self.layers[self.current_layer].plane]
             ref other = self.parked_effects[self.effect_cursor]
             self.parked_bytes += plane.effects.payload_bytes()-other.payload_bytes()
             plane._exchange_effects(other)
             self.effect_cursor += Int(not undoing)
+            if operation == BAKE_EFFECTS:
+                if undoing:
+                    _ = plane.undo()
+                else:
+                    _ = plane.redo()
         elif operation == TOGGLE_MASK or operation == INVERT_MASK:
             ref plane = self.planes[self.layers[self.current_layer].plane]
             var mask = plane.mask
@@ -3295,7 +3314,7 @@ struct Studio(Movable):
                 self.refresh_bounds(Int(entry.slot))
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
               or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK
-              or count == INVERT_MASK or count == PAINT_MASK or count == EDIT_EFFECTS):
+              or count == INVERT_MASK or count == PAINT_MASK or count == EDIT_EFFECTS or count == BAKE_EFFECTS):
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
         elif count == EDIT_SELECTION:
@@ -3418,7 +3437,7 @@ struct Studio(Movable):
             self.move_cursor += 1
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
               or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK
-              or count == INVERT_MASK or count == PAINT_MASK or count == EDIT_EFFECTS):
+              or count == INVERT_MASK or count == PAINT_MASK or count == EDIT_EFFECTS or count == BAKE_EFFECTS):
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:

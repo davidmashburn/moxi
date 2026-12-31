@@ -21,7 +21,7 @@ from moxi.pixel_warp import WarpCorners, WarpPoint, CORNER_LIMIT
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, PixelPatch, TileBounds, TILE_SIDE, MAX_SIDE, TILE_BYTES
-from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin, ApplyMask
+from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin, ApplyMask, BakeEffects
 from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from ink_wire import MAX_RECORD_BYTES
 
@@ -53,6 +53,7 @@ comptime CREATE_BYTES = 11
 comptime HEADER = 7
 
 
+comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
 comptime EFFECT_PREFIX = 3
 comptime SELECTION_CHANGE = UInt8(98)
@@ -71,6 +72,12 @@ comptime APPLY_MASK = UInt8(5)
 comptime HIDE_MASK = UInt8(7)
 comptime REVEAL_MASK = UInt8(8)
 comptime INVERT_MASK = UInt8(6)
+
+
+def bake(layer: Int) raises -> List[UInt8]:
+    if not 0 < layer < MAX_LAYERS:
+        raise Error("Invalid pixel layer index")
+    return [BAKE,SRGB8_V1,UInt8(layer)]
 
 
 def effect_change(layer: Int, effects: LayerEffects) raises -> List[UInt8]:
@@ -309,7 +316,7 @@ def staged(data: List[UInt8]) -> Bool:
     var tag = data[0]
     # Keep small brush strokes on the direct path. No snapshot needed.
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
-            or tag == SELECTION_CHANGE
+            or tag == BAKE or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -331,6 +338,7 @@ struct LayerReader(Movable):
     var _data: List[UInt8]
     var _cursor: Int
     var _remaining: Int
+    var _bake: Optional[BakeEffects]
     var _apply: Optional[ApplyMask]
     var _paint: Optional[MaskPaint]
     var _mask: Optional[MaskReader]
@@ -345,6 +353,7 @@ struct LayerReader(Movable):
         var layer = Int(data[2])
         var free = book.pixel_budget-book.pixel_bytes()
         self._paint = None
+        self._bake = None
         self._apply = None
         self._mask = None
         self._patch = None
@@ -392,6 +401,11 @@ struct LayerReader(Movable):
             else:
                 self._turn = turns.PixelTransform(source,kind,free,box)
             self._cursor = len(data)
+        elif data[0] == BAKE:
+            if len(data) != EFFECT_PREFIX or book.pixel_target >= 0:
+                raise Error("Invalid effects bake record")
+            self._cursor = EFFECT_PREFIX
+            self._bake = BakeEffects(book,layer)
         elif data[0] == SELECTION_CHANGE:
             if (len(data) < SELECTION_PREFIX or layer >= SELECTION_SLOTS or not book.has_pixels()
                     or book.active or book.pixel_target >= 0):
@@ -455,6 +469,8 @@ struct LayerReader(Movable):
             if self._revision != book.revision:
                 raise Error("Stale pixel transform")
             return self._turn.value().advance(book.planes[book.layers[layer].plane],TILES_PER_BLOCK)
+        if self._bake:
+            return self._bake.value().advance(book,TILES_PER_BLOCK)
         if self._apply:
             return self._apply.value().advance(book,TILES_PER_BLOCK)
         if self._paint:
@@ -501,6 +517,10 @@ struct LayerReader(Movable):
             if self._revision != book.revision:
                 raise Error("Stale pixel transform")
             finish_turn(book,layer,self._turn.take())
+        elif self._data[0] == BAKE:
+            if not self._bake:
+                raise Error("Consumed layer effects transfer")
+            self._bake.take().publish(book)
         elif self._data[0] == SELECTION_CHANGE:
             var channel = ChannelRef()
             if self._data[3] == STORE_SELECTION:
