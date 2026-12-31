@@ -457,6 +457,11 @@ as editable effects. Try moving **Hue** before **Threshold** to see how
 color changes affect the black and white result. A hue shift after
 Threshold leaves black and white unchanged.
 
+For a channel swap, choose **Mixer → Edit**. In the **Red** output,
+set Red to 0% and Blue to 100%. In **Blue**, set Blue to 0% and Red to
+100%. Each output reads the same input colors. **Reset** restores one
+output, while **Reset all** clears the mixer and its luminosity setting.
+
 Use **Done** to return to the stack. **Earlier** and **Later** change
 the order, **Hide** bypasses one effect, and **Original** previews
 the source. **Apply** keeps the settings in the editable drawing. To

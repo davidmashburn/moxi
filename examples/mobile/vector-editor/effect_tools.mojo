@@ -3,10 +3,12 @@ from moxi import app_host as h
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
 from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
-                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES)
+                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER)
 from curve_tools import CurvePanel
 from moxi.pixel_curves import PixelCurves
-from moxi.pixel_levels import PixelLevels, RGB
+from moxi.pixel_levels import PixelLevels, RGB, RED
+from moxi.pixel_mixer import PixelMixer
+import mixer_tools
 from moxi_vector.effect_input import EffectInput
 import level_tools
 from moxi.pixel_temperature import PixelTemperature
@@ -33,7 +35,7 @@ comptime AMOUNT = BACK+1
 comptime LOWER = AMOUNT+1
 comptime RAISE = LOWER+1
 comptime PICK = RAISE+1
-comptime CHOICES = 11
+comptime CHOICES = 12
 comptime BAKE = PICK+CHOICES
 
 
@@ -42,6 +44,7 @@ def _name(kind: Int) -> String:
             else "Invert RGB" if kind == NEGATIVE else "Exposure" if kind == EXPOSURE
             else "Hue" if kind == HUE else "Saturation" if kind == SATURATION
             else "Grayscale" if kind == GRAYSCALE else "Threshold" if kind == THRESHOLD
+            else "Mixer" if kind == MIXER
             else "Levels" if kind == LEVELS else "Curves" if kind == CURVES else "Kelvin")
 
 
@@ -49,21 +52,24 @@ def _value(item: PixelEffect) -> String:
     return String(item.amount,"°" if item.kind == HUE else "" if item.kind == THRESHOLD else "%")
 
 
-def _preset(i: Int) -> PixelEffect:
-    if i >= 7:
-        var kind = HUE if i == 7 else SATURATION if i == 8 else GRAYSCALE if i == 9 else THRESHOLD
-        return PixelEffect(kind,adjust.default_amount(kind))
-    if i == 6:
+def _kind(i: Int) -> Int:
+    assert 0 <= i < CHOICES
+    return (BRIGHTNESS if i == 0 else CONTRAST if i == 1 else NEGATIVE if i == 2
+            else EXPOSURE if i == 3 else TEMPERATURE if i == 4 else LEVELS if i == 5
+            else CURVES if i == 6 else HUE if i == 7 else SATURATION if i == 8
+            else GRAYSCALE if i == 9 else THRESHOLD if i == 10 else MIXER)
+
+
+def _preset(kind: Int) raises -> PixelEffect:
+    if kind == MIXER:
+        return PixelEffect(PixelMixer())
+    if kind == CURVES:
         return PixelEffect(PixelCurves())
-    if i == 5:
+    if kind == LEVELS:
         return PixelEffect(PixelLevels())
-    if i == 4:
+    if kind == TEMPERATURE:
         return PixelEffect(TEMPERATURE,0,temperature=PixelTemperature(5000,6500))
-    if i == 3:
-        return PixelEffect(EXPOSURE,50)
-    if i == 2:
-        return PixelEffect(NEGATIVE,100)
-    return PixelEffect(BRIGHTNESS if not i else CONTRAST,20)
+    return PixelEffect(kind,50 if kind == EXPOSURE else adjust.default_amount(kind))
 
 
 struct EffectPanel(Movable):
@@ -173,7 +179,7 @@ struct EffectPanel(Movable):
         if self.picking:
             if not PICK <= Int(id) < PICK+CHOICES or len(stack) == MAX_EFFECTS:
                 return
-            stack.append(_preset(Int(id)-PICK))
+            stack.append(_preset(_kind(Int(id)-PICK)))
             self.index = len(stack)-1
             self.picking = False
         elif id == ADD:
@@ -196,6 +202,15 @@ struct EffectPanel(Movable):
                     if not level_tools.change(spec,self.level_channel,id,x,self.input.value().histogram):
                         return
                     item = PixelEffect(spec,enabled=item.enabled)
+                elif item.kind == MIXER:
+                    if not mixer_tools.OUTPUT <= Int(id) <= mixer_tools.RESET_ALL:
+                        return
+                    if id < mixer_tools.RESET:
+                        self.level_channel = RED+Int(id)-mixer_tools.OUTPUT
+                        return
+                    var mixer = item.mixer()
+                    mixer_tools.change(mixer,self.level_channel,id,x)
+                    item = PixelEffect(mixer,enabled=item.enabled)
                 elif item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
                     exposure.change(item.amount,item.black,id,x)
                 elif item.kind == TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
@@ -234,6 +249,8 @@ struct EffectPanel(Movable):
                     if item.kind == CURVES:
                         curves = CurvePanel()
                         curves.value().spec = item.curves()
+                elif item.kind == MIXER:
+                    self.level_channel = RED
                 self.source_kelvin = False
                 self.editing = True
             else:
@@ -265,16 +282,18 @@ struct EffectPanel(Movable):
                 h.control_state(BACK,True,False)
             return
         if self.picking:
-            h.text(4,left+4,top,rail-8,44,"Add effect to entire layer",14,weight=h.WEIGHT_BOLD,color=paper)
+            h.text(4,left+4,top,rail-84,44,"Add effect to entire layer",14,weight=h.WEIGHT_BOLD,color=paper)
+            h.button(BACK,left+rail-76,top,76,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(BACK,True,False)
             var cell = (rail+4)/3
-            for i in range(CHOICES+1):
-                var id = Int32(PICK+i if i < CHOICES else BACK)
-                var label = _name(_preset(i).kind) if i < CHOICES else String("Back")
+            for i in range(CHOICES):
+                var id = Int32(PICK+i)
+                var label = _name(_kind(i))
                 h.button(id,left+cell*Float32(i%3),top+50*Float32(1+i//3),cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,True,False)
             return
         var count = len(self.draft)
-        var item = _preset(0)
+        var item = PixelEffect(BRIGHTNESS,0)
         if count:
             try:
                 item = self.draft.recipe().get(self.index)
@@ -291,6 +310,10 @@ struct EffectPanel(Movable):
                 h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
                 level_tools.controls(item.levels(),self.level_channel,self.input.value().histogram,
                                      True,left,bottom,rail,chrome,panel,paper,accent)
+            elif item.kind == MIXER:
+                top = bottom-294
+                h.rect(left-8,top-8,rail+16,308,12,chrome)
+                mixer_tools.controls(item.mixer(),self.level_channel,True,left,bottom,rail,chrome,panel,paper,accent)
             elif item.kind == TEMPERATURE:
                 top = bottom-244
                 h.rect(left-8,top-8,rail+16,258,12,chrome)
@@ -309,7 +332,10 @@ struct EffectPanel(Movable):
                 h.text(5,left+60,top+50,rail-120,44,String("Cutoff " if item.kind == THRESHOLD else "Amount ",_value(item)),14,color=paper)
                 h.slider(AMOUNT,left,top+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(high-low),accent,panel)
                 h.control_state(AMOUNT,True,False)
-            h.text(4,left+4,top,rail-84,44,String(_name(item.kind),"" if item.enabled else " · Hidden"),
+            var label = _name(item.kind)
+            if item.kind == MIXER:
+                label += String(" · ",level_tools.name(self.level_channel)," output")
+            h.text(4,left+4,top,rail-84,44,String(label,"" if item.enabled else " · Hidden"),
                    14,weight=h.WEIGHT_BOLD,color=paper)
             h.button(BACK,left+rail-76,top,76,44,"Done","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(BACK,not curves or not curves.value().dragging,False)
@@ -323,7 +349,7 @@ struct EffectPanel(Movable):
                 title += String(" ",exposure.ev(item.amount))
             elif item.kind == TEMPERATURE:
                 title += String(" ",item.temperature.intended," K")
-            elif item.kind != LEVELS and item.kind != CURVES:
+            elif item.kind != LEVELS and item.kind != CURVES and item.kind != MIXER:
                 title += String(" ",_value(item))
         h.button(PREVIOUS,left,top,48,44,"Prev","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(PREVIOUS,self.index > 0,False)
