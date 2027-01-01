@@ -187,6 +187,25 @@ struct PixelEffects(Copyable, Movable, Equatable, Sized):
             raise Error("Cannot add layer effect")
         self._items.append(effect)
 
+    def single(self, index: Int) raises -> Self:
+        """Keep one editable entry without retaining compiled tables or pixels."""
+        var result = Self()
+        result.append(self.get(index))
+        return result^
+
+    def inserting(self, index: Int, other: Self) raises -> Self:
+        """Insert the complete recipe before index. Both snapshots stay intact."""
+        if not 0 <= index <= len(self) or len(other) > MAX_EFFECTS-len(self):
+            raise Error("Cannot insert layer effects")
+        var result = Self()
+        for i in range(index):
+            result.append(self._items[i])
+        for item in other._items:
+            result.append(item)
+        for i in range(index,len(self)):
+            result.append(self._items[i])
+        return result^
+
     def replace(mut self, index: Int, effect: PixelEffect) raises:
         if not 0 <= index < len(self) or not effect.valid():
             raise Error("Cannot change layer effect")

@@ -151,7 +151,47 @@ def check_modes() raises:
                 assert data[4*j+c] == UInt8((colors[j] >> UInt32(24-8*c)) & 255)
 
 
+def check_reuse() raises:
+    var source = PixelEffects()
+    var curves = PixelCurves()
+    assert curves.red.add(100,170) == 1
+    var mixer = PixelMixer()
+    mixer.red = MixRow(0,-100,200)
+    source.append(PixelEffect(curves,enabled=False,opacity=17,mode=BlendMode.HUE))
+    source.append(PixelEffect(NEGATIVE,80,opacity=50,mode=BlendMode.SCREEN))
+    source.append(PixelEffect(mixer,mode=BlendMode.COLOR))
+    var copied = source.single(0)
+    var duplicated = source.inserting(1,copied)
+    assert len(duplicated) == 4 and duplicated.get(0) == duplicated.get(1)
+    assert duplicated.get(2) == source.get(1) and duplicated.get(3) == source.get(2)
+    var full = duplicated.inserting(2,duplicated)
+    assert len(full) == MAX_EFFECTS and LayerEffects(full).recipe() == full
+    for i in range(len(duplicated)):
+        assert full.get(i+2) == duplicated.get(i)
+    assert PixelEffects().inserting(0,full) == full
+    assert full.inserting(len(full),PixelEffects()) == full
+    source.remove(0)
+    duplicated.replace(0,PixelEffect(BRIGHTNESS,10))
+    assert copied.get(0) == full.get(0) and copied.get(0) == duplicated.get(1)
+    var frozen = full.copy()
+    for i in range(4):
+        var failed = False
+        try:
+            if i == 0:
+                _ = full.inserting(MAX_EFFECTS,copied)
+            elif i == 1:
+                _ = copied.inserting(-1,source)
+            elif i == 2:
+                _ = copied.inserting(2,source)
+            else:
+                _ = copied.single(1)
+        except:
+            failed = True
+        assert failed and full == frozen and len(copied) == 1
+
+
 def main() raises:
+    check_reuse()
     check_modes()
     var stack = PixelEffects()
     assert not EffectTable(stack).active()
