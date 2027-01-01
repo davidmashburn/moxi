@@ -2731,6 +2731,21 @@ struct App(h.HostedApp, docs.HostedDocuments):
         h.slider(SIZE,left+112,bottom+8,rail-112,44,"Brush diameter",self.pixel.size_value(),ACCENT,PANEL)
         h.control_state(SIZE,idle,False)
 
+    def pixel_subject(self, id: Int32) -> InkBounds:
+        # The paper clips both layer pixels and selection guides. Work in
+        # page space throughout, independent of the current camera.
+        ref layer = self.studio.layers[self.studio.current_layer]
+        ref plane = self.studio.planes[layer.plane]
+        var box = InkBounds(Float64(layer.origin.x),Float64(layer.origin.y),
+                            Float64(layer.origin.x+plane.width),Float64(layer.origin.y+plane.height))
+        if id == nav.FIT_SELECTION:
+            ref region = self.pixel.marquee.region
+            if not region.can_crop():
+                return InkBounds.empty()
+            var r = Float64(region.feather)
+            box = InkBounds(region.left-r,region.top-r,region.right+r,region.bottom+r)
+        return nav.on_page(box,self.page.width,self.page.height)
+
     def layer_controls(mut self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
         var index = self.studio.current_layer
         var n = len(self.studio.layers)
@@ -2756,24 +2771,28 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                self.pixel.marquee.region.active(),idle,
                                idle and self.journal.writable() and self.studio.pixel_editable(index),
                                style.alpha_locked,left,y-100-extra,rail,PANEL,PAPER,ACCENT,CHROME)
-        var add = min(Float32(100),rail/5)
         var ready = idle and self.journal.writable()
-        h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ Image","",h.STYLE_TOOL,PANEL,PAPER,14)
-        h.control_state(pixels.PLACE,ready and self.image_budget() > 0,False)
-        h.button(pixels.NEW_PIXELS,left+rail-add,y-100,add,44,"+ Pixels","",h.STYLE_TOOL,ACCENT,CHROME,14)
-        h.control_state(pixels.NEW_PIXELS,ready and n < MAX_LAYERS,False)
-        if n == 1:
-            h.text(4,left+6,y-100,rail-2*add-12,44,"New pixel layer",14,color=PAPER)
+        if self.zoom_editing and self.on_pixels():
+            nav.focus_controls(left,y-100,rail,idle,not self.pixel_subject(nav.FIT_LAYER).is_empty(),
+                               not self.pixel_subject(nav.FIT_SELECTION).is_empty(),PANEL,PAPER)
         else:
-            var width = (rail-2*add)/4
-            h.button(LAYER_BOTTOM,left,y-100,width-4,44,"Bottom","",h.STYLE_TOOL,PANEL,PAPER,14)
-            h.button(LAYER_LOWER,left+width,y-100,width-4,44,"Lower","",h.STYLE_TOOL,PANEL,PAPER,14)
-            h.button(LAYER_RAISE,left+2*width,y-100,width-4,44,"Raise","",h.STYLE_TOOL,PANEL,PAPER,14)
-            h.button(LAYER_TOP,left+3*width,y-100,width-4,44,"Top","",h.STYLE_TOOL,PANEL,PAPER,14)
-            h.control_state(LAYER_BOTTOM,ready and pos > 0,False)
-            h.control_state(LAYER_LOWER,ready and pos > 0,False)
-            h.control_state(LAYER_RAISE,ready and pos+1 < n,False)
-            h.control_state(LAYER_TOP,ready and pos+1 < n,False)
+            var add = min(Float32(100),rail/5)
+            h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ Image","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(pixels.PLACE,ready and self.image_budget() > 0,False)
+            h.button(pixels.NEW_PIXELS,left+rail-add,y-100,add,44,"+ Pixels","",h.STYLE_TOOL,ACCENT,CHROME,14)
+            h.control_state(pixels.NEW_PIXELS,ready and n < MAX_LAYERS,False)
+            if n == 1:
+                h.text(4,left+6,y-100,rail-2*add-12,44,"New pixel layer",14,color=PAPER)
+            else:
+                var width = (rail-2*add)/4
+                h.button(LAYER_BOTTOM,left,y-100,width-4,44,"Bottom","",h.STYLE_TOOL,PANEL,PAPER,14)
+                h.button(LAYER_LOWER,left+width,y-100,width-4,44,"Lower","",h.STYLE_TOOL,PANEL,PAPER,14)
+                h.button(LAYER_RAISE,left+2*width,y-100,width-4,44,"Raise","",h.STYLE_TOOL,PANEL,PAPER,14)
+                h.button(LAYER_TOP,left+3*width,y-100,width-4,44,"Top","",h.STYLE_TOOL,PANEL,PAPER,14)
+                h.control_state(LAYER_BOTTOM,ready and pos > 0,False)
+                h.control_state(LAYER_LOWER,ready and pos > 0,False)
+                h.control_state(LAYER_RAISE,ready and pos+1 < n,False)
+                h.control_state(LAYER_TOP,ready and pos+1 < n,False)
         if self.zoom_editing:
             h.button(VIEW_ZOOM,left,y-50,48,44,"Back","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.text_field(ZOOM_FIELD,left+52,y-50,rail-232,44,self.zoom_text,"0.1–6400","Zoom percent",16,PAPER,CHROME,ACCENT)
@@ -5105,6 +5124,18 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.shape.letters.action(Int(id),x)
         elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE or SPIRAL <= Int(id) <= SPIRAL_LAST:
             self.shape.action(Int(id),x)
+        elif self.showing_layers and self.zoom_editing and self.on_pixels() and (
+                id == nav.FIT or id == nav.FIT_LAYER or id == nav.FIT_SELECTION):
+            if id == nav.FIT:
+                self.camera.reset()
+            else:
+                var box = self.pixel_subject(id)
+                if box.is_empty():
+                    return
+                self.camera.frame_area(box,self.page.width,self.page.height,
+                                       self.hand.width,self.paper_bottom-self.paper_top)
+            self.zoom_editing = False
+            self.showing_layers = False
         elif self.showing_layers and self.zoom_editing and id == nav.PAN:
             self.showing_layers = False
             self.zoom_editing = False

@@ -1,4 +1,6 @@
 """Anchored view navigation leaves document coordinates unchanged."""
+from moxi_vector.visibility import InkBounds
+from navigation import on_page
 from camera import parse_zoom, zoom_label, Camera, Contact, Projection, QUARTER, snapped
 
 
@@ -29,6 +31,19 @@ def main():
     assert not view.at_fit()
     view.toggle()
     assert view.at_fit()
+    var focus = Camera()
+    focus.frame_area(InkBounds(250,125,750,375),1000,500,1000,500)
+    assert focus.page_scale(1) == 2 and focus.dx == 0 and focus.dy == 0
+    focus.angle = QUARTER
+    focus.frame_area(InkBounds(100,100,350,300),1000,500,1000,500)
+    assert focus.page_scale(1) == 2 and focus.dx == -100 and focus.dy == 550
+    focus.frame_area(InkBounds.empty(),1000,500,1000,500)
+    assert focus.page_scale(1) == 2 and focus.angle == QUARTER
+    focus.frame_area(InkBounds(1,1,2,2),1000,500,1000,500)
+    assert focus.page_scale(1) == 64
+    assert on_page(InkBounds(-30,10,810,60),800,100) == InkBounds(0,10,800,60)
+    assert on_page(InkBounds(800,0,900,50),800,100).is_empty()
+    assert on_page(InkBounds.uncullable(),800,100).is_empty()
     var box = Camera()
     box.resize(1000,50,750,1000,700)
     box.zoom_box(Contact(1,750,475),Contact(1,250,125),1000,700)

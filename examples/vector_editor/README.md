@@ -23,6 +23,13 @@ Select a vector layer again to edit paths. Reorder layers, hide or lock them,
 and adjust opacity or blending in the same Layers panel. Undo follows the
 order you made edits across both kinds of layer.
 
+On a bitmap, choose **Layers → Zoom → Fit layer** to frame the part of
+the layer on the page, including transparent margins. **Fit selection**
+frames one rectangle, ellipse or lasso with its feathered edges. It is
+unavailable for inverted, combined or channel selections. Both keep the
+current rotation. **Fit page** restores the upright page. These controls
+change the view only. Choose **Pan → Previous** to return to the prior view.
+
 To see pixel edges, open **Layers → Zoom → Pan** on a pixel layer and
 turn on **Pixel grid**. Use **+** to reach 800% or higher. Choose **Done**
 to draw with the grid still visible. It follows the page as you pan or

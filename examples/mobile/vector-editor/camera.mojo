@@ -1,4 +1,5 @@
 """Pan, rotate and zoom from the original gesture anchors, without moving the drawing."""
+from moxi_vector.visibility import InkBounds
 from std.math import sqrt, sin, cos, atan2
 
 comptime QUARTER = Float32(1.5707963267948966)
@@ -227,6 +228,25 @@ struct Camera(ImplicitlyCopyable):
         self.dy *= ratio
         self._absolute = scale
         self.zoom = scale/self._fit
+
+    def frame_area(mut self, area: InkBounds, page_width: Float32, page_height: Float32,
+                   width: Float32, height: Float32):
+        """Center a page-space subject and fit its rotated extent on screen."""
+        if not area.valid() or width <= 0 or height <= 0:
+            return
+        var w = Float32(area.x1-area.x0)
+        var h = Float32(area.y1-area.y0)
+        if w <= 0 or h <= 0:
+            return
+        var basis = Projection(self.angle)
+        var sx = width/(abs(basis.c)*w+abs(basis.s)*h)
+        var sy = height/(abs(basis.s)*w+abs(basis.c)*h)
+        var scale = min(MAX_SCALE,max(MIN_SCALE,min(sx,sy)))
+        self.set_scale(scale)
+        var x = (page_width-Float32(area.x0+area.x1))*scale/2
+        var y = (page_height-Float32(area.y0+area.y1))*scale/2
+        self.dx = basis.c*x-basis.s*y
+        self.dy = basis.s*x+basis.c*y
 
     def zoom_box(mut self, start: Contact, finish: Contact, width: Float32, height: Float32):
         """Fit a viewport rectangle while preserving the paper rotation."""

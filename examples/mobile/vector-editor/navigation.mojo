@@ -14,6 +14,8 @@ comptime ACTUAL = 1429
 comptime PIXEL_GRID = 1430
 comptime BOX = 1431
 comptime PREVIOUS = 1432
+comptime FIT_LAYER = 1435
+comptime FIT_SELECTION = 1436
 comptime GRID_SCALE = Float32(8)
 comptime GRID_LIMIT = 2048
 
@@ -21,6 +23,25 @@ comptime IDLE = 0
 comptime MOUSE = 1
 comptime TOUCH = 2
 comptime PEN = 3
+
+
+def on_page(area: InkBounds, width: Float32, height: Float32) -> InkBounds:
+    var box = InkBounds(max(Float64(0),area.x0),max(Float64(0),area.y0),
+                        min(Float64(width),area.x1),min(Float64(height),area.y1))
+    if not area.valid() or box.x0 >= box.x1 or box.y0 >= box.y1:
+        return InkBounds.empty()
+    return box
+
+
+def focus_controls(left: Float32, y: Float32, rail: Float32, idle: Bool, layer: Bool,
+                   selection: Bool, panel: UInt32, paper: UInt32):
+    var step = (rail+4)/3
+    h.button(FIT,left,y,step-4,44,"Fit page","",h.STYLE_TOOL,panel,paper,14)
+    h.control_state(FIT,idle,False)
+    h.button(FIT_LAYER,left+step,y,step-4,44,"Fit layer","",h.STYLE_TOOL,panel,paper,14)
+    h.control_state(FIT_LAYER,idle and layer,False)
+    h.button(FIT_SELECTION,left+2*step,y,step-4,44,"Fit selection","",h.STYLE_TOOL,panel,paper,14)
+    h.control_state(FIT_SELECTION,idle and selection,False)
 
 
 def available(scale: Float32) -> Int:
