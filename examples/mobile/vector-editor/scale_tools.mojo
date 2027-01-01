@@ -1,6 +1,9 @@
 """Whole-layer scale, rotation, shear and perspective controls. Keep original samples until Apply."""
 from moxi import app_host as h
 from moxi.pixel_scale import MIN_PERCENT, MAX_PERCENT, scaled, valid_dimension
+from scale_handles import ScaleHandles
+from moxi_vector.ink import InkSample
+from moxi_vector.studio import PixelOrigin
 from warp_tools import WarpHandles, WARP
 from moxi.pixel_tiles import MAX_SIDE
 
@@ -28,6 +31,7 @@ comptime DISPLACEMENT = ZERO+1
 
 comptime WIDTH_PX = 1433
 comptime HEIGHT_PX = 1434
+comptime DRAG_SIZE = 1438
 
 
 def _pixels(text: String) -> Int:
@@ -69,6 +73,7 @@ def _preset(i: Int) -> Int:
 
 struct ResampleSettings(Movable):
     var handles: WarpHandles
+    var grips: ScaleHandles
     var target_width: Int
     var target_height: Int
     # Width can round to one pixel at many distinct scales. Keep the
@@ -90,6 +95,7 @@ struct ResampleSettings(Movable):
 
     def __init__(out self, width: Int, height: Int, mode: Int):
         self.handles = WarpHandles(width,height)
+        self.grips = ScaleHandles()
         self.mode = mode
         self.axis = AXIS_X if width < MAX_SIDE else AXIS_Y
         self.amount = 0
@@ -109,7 +115,7 @@ struct ResampleSettings(Movable):
 
     def input(mut self, id: Int32, text: String, width: Int, height: Int) -> Bool:
         """Keep incomplete text editable without applying a stale preview."""
-        if self.mode == WARP or self.mode == ROTATE or self.mode == SHEAR:
+        if self.grips.dragging or self.mode == WARP or self.mode == ROTATE or self.mode == SHEAR:
             return False
         if id == WIDTH_PX:
             self.width_text = text if text.byte_length() <= 32 else String()
@@ -132,17 +138,34 @@ struct ResampleSettings(Movable):
         if not valid_dimension(height,h):
             self.warning = _range("Height")
             return False
+        return self._set_size(w,h,width,height,self.linked or id == WIDTH_PX,self.linked or id == HEIGHT_PX)
+
+    def _set_size(mut self, w: Int, h: Int, width: Int, height: Int, set_width: Bool, set_height: Bool) -> Bool:
         self.warning = String()
         var changed = self.target_width != w or self.target_height != h
         self.target_width = w
         self.target_height = h
-        if self.linked or id == WIDTH_PX:
+        if set_width:
             self.horizontal = _percent(width,w)
             self.linked_height = h if self.linked else max(1,(height*w+width//2)//width)
             self.linked_percent = _percent(height,self.linked_height)
-        if self.linked or id == HEIGHT_PX:
+        if set_height:
             self.vertical = _percent(height,h)
         return changed
+
+    def drag(mut self, point: InkSample, scale: Float64, origin: PixelOrigin, width: Int, height: Int,
+             pen: Bool, begin: Bool, end: Bool, cancel: Bool) -> Bool:
+        if self.mode == WARP:
+            return self.handles.drag(point,scale,origin,width,height,pen,begin,end,cancel)
+        if self.warning or not self.grips.drag(point,scale,origin,width,height,
+                self.target_width,self.target_height,self.linked,pen,begin,end,cancel):
+            return False
+        var w = self.grips.trial_width
+        var h = self.grips.trial_height
+        self.width_text = String(w)
+        self.height_text = String(h)
+        return self._set_size(w,h,width,height,self.linked or w != self.target_width,
+                              self.linked or h != self.target_height)
 
     def change(mut self, id: Int32, value: Float32, width: Int, height: Int) -> Bool:
         """Return whether to replace the current preview."""
@@ -176,6 +199,11 @@ struct ResampleSettings(Movable):
             elif self.mode == ROTATE and PRESET <= Int(id) < PRESET+4:
                 self.amount = _preset(Int(id)-PRESET)
             return before != self.amount
+        if self.grips.dragging:
+            return False
+        if id == DRAG_SIZE:
+            self.grips.enabled = not self.grips.enabled
+            return False
         if id == NEAREST or id == SMOOTH:
             var changed = self.nearest != (id == NEAREST)
             self.nearest = id == NEAREST
@@ -273,15 +301,17 @@ struct ResampleSettings(Movable):
             h.slider(control,left+108,top+50,rail-108,44,"Shear distance" if shear else "Angle",value,accent,panel)
             h.control_state(control,self.limit > 0,False)
             return
-        for i in range(4):
-            var id = Int32(LINK+i)
+        span = (rail+4)/5
+        var idle = not self.grips.dragging
+        for i in range(5):
+            var id = Int32(DRAG_SIZE if i == 4 else LINK+i)
             var active = (self.linked if id == LINK else self.nearest if id == NEAREST
-                          else not self.nearest if id == SMOOTH else False)
-            var label = ("Link" if id == LINK else "100%" if id == ORIGINAL
+                          else not self.nearest if id == SMOOTH else self.grips.enabled if id == DRAG_SIZE else False)
+            var label = ("Link" if id == LINK else "100%" if id == ORIGINAL else "Drag" if id == DRAG_SIZE
                          else "Smooth" if id == SMOOTH else "Nearest")
             h.button(id,left+Float32(i)*span,top,span-4,44,label,"",h.STYLE_TOOL,
                      accent if active else panel,chrome if active else paper,14)
-            h.control_state(id,True,active)
+            h.control_state(id,idle,active)
         for i in range(2):
             var y = top+50*Float32(i+1)
             var id = Int32(WIDTH+i)
@@ -293,7 +323,8 @@ struct ResampleSettings(Movable):
             var text = self.width_text if i == 0 else self.height_text
             h.text(Int32(5+i),left+4,y,98,44,_caption(label,percent),13,color=paper)
             h.slider(id,left+102,y,rail-218,44,label,value,accent,panel)
-            h.control_state(id,True,False)
+            h.control_state(id,idle,False)
             h.text_field(tag,left+rail-110,y,86,44,text,"Pixels",String(label," in pixels"),16,
                          paper,chrome,accent)
+            h.control_state(tag,idle,False)
             h.text(Int32(7+i),left+rail-20,y,20,44,"px",13,color=paper)

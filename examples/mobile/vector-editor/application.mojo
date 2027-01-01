@@ -925,8 +925,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if page.x != old.x or page.y != old.y or page.scale != old.scale or page.view.angle != old.view.angle:
             self.layer_epoch += 1
             # A grab delta cannot span two different screen-to-page maps.
-            if self.pixel.job and self.pixel.job.value()[].moving_corner():
-                self.pixel.job.value()[].resample.value().handles.dragging = False
+            if self.pixel.job and self.pixel.job.value()[].dragging_handle():
+                ref settings = self.pixel.job.value()[].resample.value()
+                settings.handles.dragging = False
+                settings.grips.dragging = False
             # These previews live entirely in page coordinates.
             if not self.pixel.job and not self.along and not self.blending and not self.stamps and not (self.redraw and
                     (self.redraw.value()[].edges or (self.redraw.value()[].corners and not self.redraw.value()[].active))):
@@ -1075,11 +1077,17 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         page.x,page.y,page.scale,self.viewport.x0,self.viewport.y0,
                         self.viewport.x1,self.viewport.y1):
                     keep_loading = True
-                if self.pixel.job and self.pixel.job.value()[].warping():
-                    var origin = self.studio.layers[self.studio.current_layer].origin
-                    self.pixel.job.value()[].resample.value().handles.overlay(
-                        page.x+Float32(origin.x)*page.scale,page.y+Float32(origin.y)*page.scale,
-                        page.scale,PAPER,CHROME,ACCENT)
+                if self.pixel.job and self.pixel.job.value()[].showing_handles():
+                    ref spec = self.pixel.job.value()[].resample.value()
+                    ref layer = self.studio.layers[self.studio.pixel_target]
+                    var px = page.x+Float32(layer.origin.x)*page.scale
+                    var py = page.y+Float32(layer.origin.y)*page.scale
+                    if spec.grips.enabled:
+                        ref source = self.studio.planes[layer.plane]
+                        spec.grips.overlay(px,py,page.scale,source.width,source.height,
+                            spec.target_width,spec.target_height,min_x,min_y,min_x+w,min_y+ht,PAPER,CHROME,ACCENT)
+                    else:
+                        spec.handles.overlay(px,py,page.scale,PAPER,CHROME,ACCENT)
                 self.pixel.clone.overlay(page.x,page.y,page.scale,
                     self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
                 if not edging and not hide_selection:
@@ -3137,12 +3145,12 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.pixel.abort(self.studio)
                 self.status = String(error)
 
-    def pixel_warp_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
+    def pixel_handle_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
                          begin: Bool, end: Bool, cancel: Bool):
         if begin and not self.paper_top <= y < self.paper_bottom-pixels.PANEL_HEIGHT:
             return
         try:
-            self.pixel.job.value()[].warp_point(self.studio,self.page.sample(id,x,y),
+            self.pixel.job.value()[].handle_point(self.studio,self.page.sample(id,x,y),
                 Float64(self.page.scale),pen,begin,end,cancel)
         except error:
             self.pixel.abort(self.studio)
@@ -6528,11 +6536,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
             elif self.pixel.job.value()[].saved:
                 return
             elif (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves
-                    or self.pixel.job.value()[].warping()) and (
+                    or self.pixel.job.value()[].showing_handles()) and (
                     kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
                     or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
-                if self.pixel.job.value()[].warping():
-                    self.pixel_warp_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                if self.pixel.job.value()[].showing_handles():
+                    self.pixel_handle_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
                                           kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
                     return
                 if self.pixel.job.value()[].curves:
@@ -6541,7 +6549,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     return
                 self.pixel_gradient_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
                                     kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
-            elif action and not self.pixel.gradient.axis.dragging() and not self.pixel.job.value()[].moving_corner():
+            elif action and not self.pixel.gradient.axis.dragging() and not self.pixel.job.value()[].dragging_handle():
                 try:
                     if self.pixel.job.value()[].filters:
                         ref job = self.pixel.job.value()[]
@@ -6716,13 +6724,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                 event.phase == h.INK_BEGIN,event.phase == h.INK_END,event.phase == h.INK_CANCEL)
             return
         if self.pixel.job and (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves
-                               or self.pixel.job.value()[].warping()):
+                               or self.pixel.job.value()[].showing_handles()):
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
                     (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
                 var inverted = (event.flags & h.INK_INVERTED) != 0
                 if not inverted or event.phase != h.INK_BEGIN:
-                    if self.pixel.job.value()[].warping():
-                        self.pixel_warp_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                    if self.pixel.job.value()[].showing_handles():
+                        self.pixel_handle_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
                                               event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
                         return
                     if self.pixel.job.value()[].curves:

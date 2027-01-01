@@ -7,7 +7,7 @@ from moxi.pixel_mask import LayerMask
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.studio import Studio, LayerStyle, PixelOrigin
-from moxi_vector.ink import InkVertex
+from moxi_vector.ink import InkVertex, InkSample
 from moxi_vector.archive import encode_archive
 from recovery import Recovery, UNDO_RECORD, REDO_RECORD, LAYER_RECORD
 import scale_tools as sizes
@@ -507,6 +507,40 @@ def check_rotation_and_shear() raises:
                 cold.apply(book,[UNDO_RECORD])
                 assert book.cursor == cursor and book.layers[1].origin == origin
                 assert book.planes[0].mask == hidden and book.planes[0].width == 129
+
+
+def check_size_drags():
+    var spec = sizes.ResampleSettings(200,100,SCALE)
+    var o = PixelOrigin(0,0)
+    var grip = InkSample(7,50,25)
+    var release = InkSample(7,30,15)
+    assert not spec.change(sizes.DRAG_SIZE,0,200,100)
+    assert spec.grips.enabled
+    assert not spec.drag(grip,2,o,200,100,True,True,False,False)
+    assert not spec.drag(release,2,o,200,100,True,False,False,False)
+    assert spec.grips.dragging and spec.grips.trial_width == 140
+    assert not spec.input(sizes.WIDTH_PX,"42",200,100)
+    assert not spec.change(sizes.LINK,0,200,100)
+    assert not spec.change(sizes.NEAREST,0,200,100)
+    assert spec.linked and not spec.nearest and spec.width_text == "100"
+    assert spec.drag(release,2,o,200,100,True,False,True,False)
+    assert spec.width_text == "140" and spec.height_text == "70"
+    assert spec.horizontal == 70 and spec.vertical == 70
+    assert not spec.change(sizes.LINK,0,200,100)
+    var top = InkSample(8,100,15)
+    assert not spec.drag(top,2,o,200,100,False,True,False,False)
+    assert spec.drag(InkSample(8,150,5),2,o,200,100,False,False,True,False)
+    assert spec.width_text == "140" and spec.height_text == "90"
+    assert spec.linked_height == 70 and spec.vertical == 90
+    assert spec.change(sizes.LINK,0,200,100)
+    assert spec.height_text == "70"
+    assert not spec.input(sizes.WIDTH_PX,"",200,100)
+    assert not spec.drag(grip,2,o,200,100,True,True,False,False)
+    assert spec.warning and not spec.grips.dragging
+    assert spec.change(sizes.ORIGINAL,0,200,100)
+    assert not spec.warning and spec.target_width == 200
+    assert not spec.change(sizes.DRAG_SIZE,0,200,100)
+    assert not spec.grips.enabled
 
 
 def check_size_controls():
@@ -1336,6 +1370,7 @@ def main() raises:
     check_layer_batches()
     check_crop()
     check_rotation_and_shear()
+    check_size_drags()
     check_size_controls()
     check_scale()
     check_mask_turn()

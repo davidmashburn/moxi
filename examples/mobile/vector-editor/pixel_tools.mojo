@@ -369,18 +369,18 @@ struct PixelJob(Movable):
         book.cancel_pixels()
         return True
 
-    def warping(self) -> Bool:
-        return self.resample and self.resample.value().mode == WARP
+    def showing_handles(self) -> Bool:
+        return self.resample and (self.resample.value().mode == WARP or self.resample.value().grips.enabled)
 
-    def moving_corner(self) -> Bool:
-        return self.warping() and self.resample.value().handles.dragging
+    def dragging_handle(self) -> Bool:
+        return self.resample and (self.resample.value().handles.dragging or self.resample.value().grips.dragging)
 
-    def warp_point(mut self, book: Studio, point: InkSample, scale: Float64, pen: Bool,
+    def handle_point(mut self, book: Studio, point: InkSample, scale: Float64, pen: Bool,
                    begin: Bool, end: Bool, cancel: Bool) raises:
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
-        if self.resample.value().handles.drag(point,scale,layer.origin,source.width,source.height,
-                                              pen,begin,end,cancel):
+        if self.resample.value().drag(point,scale,layer.origin,source.width,source.height,
+                                      pen,begin,end,cancel):
             self.rebuild_preview(book)
 
     def advance_turn(mut self, source: PixelPlane) raises:
@@ -415,7 +415,7 @@ struct PixelJob(Movable):
             self.rebuild_preview(book)
 
     def can_apply_turn(self) -> Bool:
-        return (self.ready and Bool(self.turn) and not self.moving_corner()
+        return (self.ready and Bool(self.turn) and not self.dragging_handle()
                 and (not self.resample or not self.resample.value().warning))
 
     def change_resample(mut self, book: Studio, id: Int32, value: Float32) raises:
@@ -497,6 +497,8 @@ struct PixelJob(Movable):
             ref spec = self.resample.value()
             if spec.warning:
                 return spec.warning
+            if spec.grips.dragging:
+                return String("Release · Scale ",spec.grips.trial_width," × ",spec.grips.trial_height)
             if spec.preview_error:
                 return spec.preview_error
             if spec.mode == WARP:
