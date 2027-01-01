@@ -14762,6 +14762,81 @@ def exercise(page, args):
     assert len(paths(export()))==2
     print("Passed arbitrary pivot, recenter, width policy, cancel, apply, copy, undo and replay")
 
+    # Two unequal motifs rotate around their own painted centers.
+    pair_art = (SVG+b'<path fill="#2a8650" d="M160 120H240L160 160Z"/>'
+                    b'<path fill="#c44929" d="M600 180H720L600 260Z"/></svg>')
+    load(pair_art)
+    initial = export()
+    click("Edit","Box","Select all","Transform")
+    expect(button("Each object")).to_have_attribute("aria-pressed","false")
+    page.mouse.click(450,246)
+    expect(button("Recenter")).to_be_enabled()
+    click("Each object")
+    expect(button("Recenter")).to_be_disabled()
+    page.mouse.click(550,325)
+    expect_guide(217,160,6,70,35)
+    expect_guide(697,222,6,105,50)
+    capture("each-rotate")
+    click("Grid","Stretch")
+    expect(button("Each object")).to_have_attribute("aria-pressed","true")
+    click("Each object")
+    expect_guide(445,241,10,10,8)
+    click("Each object","Flip X")
+    click("Copy")
+    copies = paths(export())
+    assert len(copies)==4 and copies[:2]==paths(initial)
+    check_close(numbers(copies[2]),[240,120,160,120,240,160])
+    check_close(numbers(copies[3]),[720,180,600,180,720,260])
+    click("Undo")
+    assert export()==initial
+    load(pair_art)
+    click("Edit","Box","Select all")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    click("Transform","Stretch","Each object","Flip X")
+    for label in ("Stretch","Each object","Flip X","Cancel","Copy","Apply"):
+        expect(button(label)).to_be_in_viewport()
+    capture("each-compact")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Transform","Each object","½×","Apply")
+    result = export("each-applied")
+    turns = paths(result)
+    check_close(numbers(turns[0]),[210,120,210,160,190,120])
+    check_close(numbers(turns[1]),[680,190,680,250,640,190])
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    print("Passed Transform Each preview, distinct centers, shared pivot retention, flip, copy, scale, apply and replay")
+
+    # Preview a bounded sample, then transform even the objects between samples.
+    row = 64
+    count = row*row
+    dots = SVG+b''.join(
+        f'<path d="M{20+i%row*15} {10+i//row*10}h8v4z"/>'.encode()
+        for i in range(count))+b'</svg>'
+    load(dots)
+    first = export()
+    click("Edit","Box","Select all","Transform","Each object")
+    expect(page.get_by_text("Preview 128 of 4096",exact=True)).to_be_visible()
+    capture("each-dense")
+    click("Apply")
+    full = export()
+    turned = paths(full)
+    assert len(turned) == count
+    for i, path in enumerate(turned):
+        x,y = 20+i%row*15,10+i//row*10
+        check_close(numbers(path),[x+6,y-2,x+6,y+6,x+2,y+6])
+    click("Undo")
+    assert export()==first
+    click("Redo")
+    reload()
+    assert export()==full
+    print("Passed bounded preview, every one of 4096 rotations, one undo and recovery")
+
     # Reflect a motif around its whole painted bounds or a line through the page.
     wing = SVG+b'<path fill="#1C8875" d="M400 280H440L400 320Z"/></svg>'
     for side, points in (("",[480,280,440,280,480,320]),

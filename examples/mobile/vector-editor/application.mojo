@@ -1257,6 +1257,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             title = "Grid repeat" if mode == tp.GRID else ("Tap to set center" if mode == tp.RADIAL else "Tap to set pivot")
             if mode == mp.SHOW:
                 title = "Tap to move axis"
+            elif self.transform_draft.value().individual():
+                title = String("Transform each · ",len(self.transform_draft.value().slots))
         elif self.choosing_match:
             title = "Match first selected object" if selection_size > 1 else "Select same on this layer"
         elif self.matching:
@@ -3789,6 +3791,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
 
     def pick_pivot(mut self, x: Float32, y: Float32):
         if (self.repeating or self.transform_draft.value().mode == tp.GRID
+                or self.transform_draft.value().individual()
                 or not self.paper_top <= y < self.paper_bottom-Float32(self.transform_draft.value().panel_height()+7)
                 or not self.page.contains(x,y)):
             return
@@ -3841,10 +3844,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
             var matrix = draft.matrix()
             if matrix.identity():
                 return
-            var copied = transform.stage_transform(self.studio,draft.slots,matrix,replacing=replace)
+            var pivots = draft.pivots(self.studio)
+            var copied = transform.stage_transform(self.studio,draft.slots,matrix,replacing=replace,pivots=pivots)
             if replace:
                 var layer = self.studio.current_layer
-                var command = transform_wire.encode(draft.slots,layer,matrix)
+                var command = transform_wire.encode(draft.slots,layer,matrix,pivots)
                 if not self.journal.admit(len(command)):
                     return
                 self.studio.replace_geometry(draft.slots,copied^,layer)
