@@ -5,7 +5,7 @@ from .bezier import BezierSvgCursor
 from .svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
 from .svg_pixels import SvgPixels, pixel_extent
 from .layer_slots import LayerSlots
-from .visibility import InkBounds, PaintVisibility, ink_bounds, paint_position
+from .visibility import InkBounds, PaintVisibility, ink_bounds, paint_position, VISIBILITY_BLOCK
 from .fill import fill_bounds, fill_valid
 from .bezier import BezierPath, BezierKnot, BezierKind, flatten_bezier, bezier_fill_valid, bezier_bounds
 from .stacking import Depth, StackEdit, STACK_LIMIT, STACK_HISTORY_WORDS, plan_stack
@@ -2028,6 +2028,10 @@ struct Studio(Movable):
         self.paint_cursor += 1
 
     def _exchange_geometry(mut self, index: Int):
+        # The exchange is synchronous. Coalesce consecutive replacements
+        # in one paint block, including descending slots from a cut.
+        var pending_layer = -1
+        var pending_block = -1
         for i in range(len(self.geometry_edits[index].slots)):
             var slot = self.geometry_edits[index].slots[i]
             ref edit = self.geometry_edits[index]
@@ -2050,7 +2054,19 @@ struct Studio(Movable):
                         self.gradients.put(row,edit.gradients.get(j))
                         edit.gradients.put(j,old)
                 swap(self.curve_info[row],edit.info[j])
-            self.refresh_bounds(slot)
+            var layer = mark.layer
+            var pos = paint_position(self.layers[layer].slots,slot)
+            if 0 <= pos < self.layers[layer].visibility.count():
+                var block = pos//VISIBILITY_BLOCK
+                if layer != pending_layer or block != pending_block:
+                    if pending_layer >= 0:
+                        self.layers[pending_layer].visibility.finish_block(pending_block)
+                    pending_layer = layer
+                    pending_block = block
+                var box = self.bounds(slot)
+                self.layers[layer].visibility.insert_box(pos,box)
+        if pending_layer >= 0:
+            self.layers[pending_layer].visibility.finish_block(pending_block)
 
     def cut_ink(mut self, gaps: List[Gap]) raises:
         """Prepare all survivors and check the expanded paint span before publication."""

@@ -10,7 +10,8 @@ from std.sys import size_of, argv
 from std.testing import assert_equal, assert_true
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkVertex, ink_quad
-from moxi_vector.studio import Studio, Mark, LayerStyle
+from moxi_vector.stacking import Depth
+from moxi_vector.studio import Studio, Mark, LayerStyle, Layer
 from moxi_vector.visibility import InkBounds, PaintVisibility, VisibilityCursor, ink_bounds, paint_position, BOUNDS_PAGE, VISIBILITY_BLOCK
 from visibility_grid import FixtureGrid, QueryDigest
 
@@ -195,6 +196,64 @@ def model_contracts() raises:
         failed = True
     assert_true(failed)
     print("PASS actual Studio hidden/erase inversion, point undo/redo, transient/cancel, slot reuse, layer style, cursor start/generation")
+
+
+def check_exchange(book: Studio, layer: Int, cached: Int, moved: Bool) raises:
+    ref index = book.layers[layer].visibility
+    assert_equal(index.count(),cached)
+    for pos in range(cached):
+        var slot = book.layers[layer].slots[pos]
+        assert_equal(paint_position(book.layers[layer].slots,slot),pos)
+        assert_true(index.cached_bounds(pos) == book.bounds(slot))
+        var box = book.bounds(slot)
+        assert_true(index.prefix_overlaps(box))
+        if index.use_blocks:
+            assert_true(index.block_overlaps(pos//VISIBILITY_BLOCK,box))
+    # A block spanning old and new positions must not lose either. Rows
+    # outside the prefix always appear, even if they miss the viewport.
+    for y in range(2):
+        var view = InkBounds(-20,Float64(y*1000)-10,4000,Float64(y*1000)+10)
+        var cursor = VisibilityCursor(index,view,len(book.layers[layer].slots))
+        for pos in range(len(book.layers[layer].slots)):
+            var shifted = moved and (pos < 34 or pos == 77 or pos >= 96)
+            if pos>=cached or shifted == Bool(y):
+                assert_equal(cursor.next(index),pos)
+        assert_equal(cursor.next(index),-1)
+
+
+def exchange_contracts(blocks: Bool, cached: Int, layer: Int = 0) raises:
+    var book = Studio()
+    book.layers.append(Layer(LayerStyle(True,False,100)))
+    book.current_layer = layer
+    book.layers[layer].visibility = PaintVisibility(use_blocks=blocks)
+    var stage = Studio()
+    var slots = List[Int]()
+    for i in range(103):
+        if i%7 == 6:
+            book.append_mark(Mark(points_at(9,9),0xffffffff,1-layer))
+        var x = Float64(i*24)
+        var slot = len(book.marks)
+        book.append_mark(Mark(points_at(x,0),0xffffffff,layer))
+        if i < 34 or i == 77 or i >= 96:
+            slots.append(slot)
+            stage.append_mark(Mark(points_at(x,1000),0xffffffff))
+    if layer:
+        var first: List[Int] = [slots[0]]
+        assert_true(book.restack(first,Depth.FRONT))
+        assert_equal(first[0],slots[len(slots)-1])
+    book.layers[layer].visibility.truncate(cached)
+    var held = book.layers[layer].visibility.retained_bytes()
+    var generation = book.layers[layer].visibility.generation()
+    check_exchange(book,layer,cached,False)
+    book.replace_geometry(slots,stage^,layer)
+    assert_equal(book.layers[layer].visibility.generation() != generation,cached > 0)
+    check_exchange(book,layer,cached,True)
+    book.undo()
+    check_exchange(book,layer,cached,False)
+    book.redo()
+    check_exchange(book,layer,cached,True)
+    assert_equal(book.layers[layer].visibility.retained_bytes(),held)
+    print("PASS dense and sparse geometry exchange, undo, redo, blocks",blocks,"cached",cached)
 
 
 def memory_contracts() raises:
@@ -447,6 +506,11 @@ def main() raises:
     geometry_contracts()
     model_contracts()
     memory_contracts()
+    exchange_contracts(True,103)
+    exchange_contracts(True,99)
+    exchange_contracts(True,0)
+    exchange_contracts(True,99,1)
+    exchange_contracts(False,99)
     page_contracts(False)
     page_contracts(True)
     var args = argv()

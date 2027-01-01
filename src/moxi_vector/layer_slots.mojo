@@ -96,6 +96,9 @@ struct LayerSlots(Movable, Sized):
         """Find the block by its first slot, then resolve gaps within it."""
         if not self._count or slot < Int(self._blocks[0].first):
             return -1
+        # A contiguous prefix on the first layer needs no directory search.
+        if slot < self._count and self[slot] == slot:
+            return slot
         var lo = 0
         var hi = len(self._blocks)
         while lo+1 < hi:

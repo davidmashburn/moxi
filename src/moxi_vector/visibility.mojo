@@ -302,7 +302,7 @@ struct PaintVisibility(Movable):
         if not self.use_blocks:
             return
         var box = InkBounds.empty()
-        for i in range(block*32,min(len(self._boxes),(block+1)*32)):
+        for i in range(block*VISIBILITY_BLOCK,min(len(self._boxes),(block+1)*VISIBILITY_BLOCK)):
             box = box.union(self._boxes[i])
         self._blocks[block] = box
 
@@ -325,10 +325,15 @@ struct PaintVisibility(Movable):
                 self._all = InkBounds.uncullable()
 
     def insert_box(mut self, target: Int, bounds: InkBounds):
-        """Grow the coarse bounds now. Finish the batch with finish_rotation."""
+        """Grow coarse bounds now. Finish with finish_block or finish_rotation."""
         if target < len(self._boxes):
             self._boxes[target] = bounds.safe()
             self._all = self._all.union(self._boxes[target])
+
+    def finish_block(mut self, block: Int):
+        """Publish consecutive insert_box changes to one cached block."""
+        self._rebuild_block(block)
+        self._generation += 1
 
     def finish_rotation(mut self, first: Int, total: Int):
         # A complete cached layer has the same union after a permutation.
@@ -360,12 +365,8 @@ struct PaintVisibility(Movable):
         """Replace one row; at most 32 bounds merge after source-bound computation."""
         if position<0 or position>=len(self._boxes):
             return False
-        var box = bounds.safe()
-        self._boxes[position] = box
-        self._rebuild_block(position//32)
-        # Grow-only shortcut bound; stale supersets are conservative after edits.
-        self._all = self._all.union(box)
-        self._generation += 1
+        self.insert_box(position,bounds)
+        self.finish_block(position//VISIBILITY_BLOCK)
         return True
 
     def invalidate(mut self, position: Int) -> Bool:
