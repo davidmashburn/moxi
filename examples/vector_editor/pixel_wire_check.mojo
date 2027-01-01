@@ -2,6 +2,7 @@
 from moxi.pixel_lasso import PixelVertex
 import moxi.pixel_marquee as modes
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_scale import ScaleAnchor
 import moxi.pixel_transform as turns
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_channel import PixelChannel, ChannelRef
@@ -588,6 +589,83 @@ def check_size_controls():
     assert small.target_width == 1 and small.target_height == 3
     assert sizes._caption("Height",sizes._percent(MAX_SIDE,1)) == "Height <1%"
     assert sizes._caption("Height",sizes._percent(1000,73)) == "Height 7%"
+
+
+def check_scale_anchors() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,128,64))
+    book.add_pixel_layer(7,6)
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0xFF0000FF)
+    book.planes[0].put(6,5,0x00FF0000)
+    assert book.commit_pixels()
+    var channel = PixelChannel(7,6,False)
+    channel.add(0,0,1)
+    var hidden = LayerMask(ChannelRef(channel^),False).inverted()
+    book.set_mask(1,hidden)
+    var origin = PixelOrigin(-8,7)
+    book.move_pixels(1,origin)
+    var before = book.pixel_bytes()
+    for kind in [turns.SMOOTH,turns.NEAREST]:
+        var op = turns.PixelTransform(book.planes[0],kind,8*TILE_BYTES,width=12,height=3)
+        var centered = pixel_wire.transform(1,op)
+        assert op.dx == -3 and op.dy == 2
+        assert len(centered) == pixel_wire.SCALE_BYTES and Int(centered[3]) == kind
+        assert not op.advance(book.planes[0],1)
+        op.pin(ScaleAnchor(0))
+        while not op.advance(book.planes[0],1):
+            pass
+        var mask = op.result.mask
+        assert mask.present()
+        for i in range(ScaleAnchor.COUNT):
+            op.pin(ScaleAnchor(i))
+            var dx = 0 if i%3 == 0 else -3 if i%3 == 1 else -5
+            var dy = 0 if i < 3 else 2 if i < 6 else 3
+            assert op.dx == dx and op.dy == dy
+            assert op.result.mask == mask
+            var command = pixel_wire.transform(1,op)
+            if i == ScaleAnchor.CENTER:
+                assert command == centered
+            else:
+                assert len(command) == pixel_wire.PIN_BYTES and Int(command[pixel_wire.SCALE_BYTES]) == i
+                for bad_anchor in [ScaleAnchor.CENTER,ScaleAnchor.COUNT,255]:
+                    var bad = command.copy()
+                    bad[pixel_wire.SCALE_BYTES] = UInt8(bad_anchor)
+                    refused(book,cold,bad^)
+                var short = command.copy()
+                _ = short.pop()
+                refused(book,cold,short^)
+                var extra = command.copy()
+                extra[3] = UInt8(kind)
+                refused(book,cold,extra^)
+            cold.apply(book,command^)
+            for redo in range(2):
+                if redo:
+                    cold.apply(book,[REDO_RECORD])
+                assert book.layers[1].origin == PixelOrigin(origin.x+dx,origin.y+dy)
+                var retained = before+book.planes[0].payload_bytes()
+                assert book.pixel_bytes() == retained
+                var replay = book.planes[0].mask
+                assert replay.present() and replay.channel.base and not replay.enabled
+                for y in range(3):
+                    for x in range(12):
+                        assert book.planes[0].sample(x,y) == op.result.sample(x,y)
+                        assert replay.channel.coverage(x,y,0) == mask.channel.coverage(x,y,0)
+                cold.apply(book,[UNDO_RECORD])
+                assert book.layers[1].origin == origin and book.planes[0].mask == hidden
+                assert book.planes[0].width == 7 and book.planes[0].height == 6
+                assert book.pixel_bytes() == retained  # Redo still owns the resized layer.
+        for index in [-1,9]:
+            var rejected = False
+            try:
+                op.pin(ScaleAnchor(index))
+            except:
+                rejected = True
+            assert rejected and op.anchor.index == 8 and op.dx == -5 and op.dy == 3
+        book.move_pixels(1,PixelOrigin(-MAX_SIDE,0))
+        refused(book,cold,pixel_wire.transform(1,op))
+        book.move_pixels(1,origin)
 
 
 def check_scale() raises:
@@ -1372,6 +1450,7 @@ def main() raises:
     check_rotation_and_shear()
     check_size_drags()
     check_size_controls()
+    check_scale_anchors()
     check_scale()
     check_mask_turn()
     check_turn_batches()

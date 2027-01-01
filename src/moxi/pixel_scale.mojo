@@ -11,6 +11,36 @@ comptime _SPAN = 5*TILE_SIDE+2
 comptime _Sum = SIMD[DType.int64,4]
 
 
+struct ScaleAnchor(ImplicitlyCopyable, Equatable):
+    """Fixed point on a 3 by 3 grid, numbered across each row from the top."""
+    var index: Int
+    comptime CENTER = 4
+    comptime COUNT = 9
+
+    def __init__(out self, index: Int = Self.CENTER):
+        self.index = index
+
+    def valid(self) -> Bool:
+        return 0 <= self.index < Self.COUNT
+
+    def horizontal(self) -> Int:
+        return self.index%3-1
+
+    def vertical(self) -> Int:
+        return self.index//3-1
+
+    @staticmethod
+    def _shift(side: Int, source: Int, target: Int) -> Int:
+        # Match the legacy whole-pixel center, including odd/even pairs.
+        return 0 if side < 0 else source-target if side > 0 else source//2-target//2
+
+    def dx(self, source: Int, target: Int) -> Int:
+        return Self._shift(self.horizontal(),source,target)
+
+    def dy(self, source: Int, target: Int) -> Int:
+        return Self._shift(self.vertical(),source,target)
+
+
 def scaled(side: Int, percent: Int) -> Int:
     return max(1,(side*percent+50)//100)
 

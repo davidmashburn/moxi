@@ -18,6 +18,7 @@ from moxi_vector.saved_selections import SELECTION_SLOTS
 from moxi_vector.pixel_table import SLOT_BYTES, append_selection, read_selection
 from moxi_vector.pixel_table import LOCK_ALPHA, SRGB8_V1, ORIGIN_BYTES, append_origin, read_origin
 from moxi.pixel_warp import WarpCorners, WarpPoint, CORNER_LIMIT
+from moxi.pixel_scale import ScaleAnchor
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, PixelPatch, TileBounds, TILE_SIDE, MAX_SIDE, TILE_BYTES
@@ -43,6 +44,10 @@ comptime SHEAR_BIAS = 1 << 20
 comptime ROTATE_BYTES = TRANSFORM_BYTES+2
 comptime ANGLE_BIAS = 180
 comptime SCALE_BYTES = TRANSFORM_BYTES+8
+# Only off-center scaling sets the high bit and appends one anchor byte.
+# Legacy readers reject the new length instead of recentering the layer.
+comptime PIN_SCALE = 1 << 7
+comptime PIN_BYTES = SCALE_BYTES+1
 comptime CROP_BYTES = TRANSFORM_BYTES+16
 comptime DUPLICATE_BYTES = 3
 comptime MOVE_BYTES = 3+ORIGIN_BYTES
@@ -303,6 +308,11 @@ def transform(layer: Int, turn: turns.PixelTransform) raises -> List[UInt8]:
         var scaled: List[UInt8] = [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(turn.kind)]
         _put(scaled,UInt64(turn.result.width),4)
         _put(scaled,UInt64(turn.result.height),4)
+        if turn.anchor.index != ScaleAnchor.CENTER:
+            if not turn.anchor.valid():
+                raise Error("Invalid scale anchor")
+            scaled[3] |= UInt8(PIN_SCALE)
+            scaled.append(UInt8(turn.anchor.index))
         return scaled^
     if turn.kind != turns.CROP:
         return transform(layer,turn.kind)
@@ -379,13 +389,17 @@ struct LayerReader(Movable):
             if len(data) < TRANSFORM_BYTES or not book.pixel_editable(layer):
                 raise Error("Invalid pixel transform record")
             var kind = Int(data[3])
+            var pinned = kind == (turns.SMOOTH | PIN_SCALE) or kind == (turns.NEAREST | PIN_SCALE)
+            if pinned:
+                kind -= PIN_SCALE
             var scaling = kind == turns.SMOOTH or kind == turns.NEAREST
             var rotating = kind == turns.ROTATE or kind == turns.ROTATE_NEAREST
             var shearing = turns.is_shear(kind)
             var warping = turns.is_warp(kind)
             var size = (BOUNDARY_BYTES if kind == turns.BOUNDARY else WARP_BYTES if warping
                         else SHEAR_BYTES if shearing else ROTATE_BYTES if rotating
-                        else SCALE_BYTES if scaling else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES)
+                        else PIN_BYTES if pinned else SCALE_BYTES if scaling
+                        else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES)
             if len(data) != size:
                 raise Error("Invalid pixel transform size")
             var box = TileBounds(0,0,0,0)
@@ -420,7 +434,19 @@ struct LayerReader(Movable):
                 var height = Int(_unsigned(data,8,4))
                 if source.width == width and source.height == height:
                     raise Error("Scale must change the layer size")
-                self._turn = turns.PixelTransform(source,kind,free,width=width,height=height)
+                var anchor = ScaleAnchor()
+                if pinned:
+                    anchor = ScaleAnchor(Int(data[SCALE_BYTES]))
+                    if not anchor.valid() or anchor.index == ScaleAnchor.CENTER:
+                        raise Error("Invalid scale anchor")
+                var origin = book.layers[layer].origin
+                if not PixelOrigin(origin.x+anchor.dx(source.width,width),
+                                   origin.y+anchor.dy(source.height,height)).valid():
+                    raise Error("Scale moves this layer too far")
+                var op = turns.PixelTransform(source,kind,free,width=width,height=height)
+                if pinned:
+                    op.pin(anchor)
+                self._turn = op^
             else:
                 self._turn = turns.PixelTransform(source,kind,free,box)
             self._cursor = len(data)

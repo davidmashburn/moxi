@@ -8,7 +8,7 @@ from .pixel_mask_transform import MaskSampler
 from .pixel_rotation import PixelRotation
 from .pixel_warp import PixelWarp, WarpCorners
 from .pixel_warp_sampler import WarpSampler, MAX_FANOUT
-from .pixel_scale import PixelScaler, MAX_PERCENT, scaled
+from .pixel_scale import ScaleAnchor, PixelScaler, MAX_PERCENT, scaled
 from .pixel_scale_gather import ScaleGather
 from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TileBounds
 
@@ -93,6 +93,7 @@ struct PixelTransform(Movable):
     var result: PixelPlane
     var dx: Int
     var dy: Int
+    var anchor: ScaleAnchor
     var _width: Int
     var _height: Int
     var _keys: List[Int]
@@ -121,6 +122,7 @@ struct PixelTransform(Movable):
         if not FLIP_X <= kind <= BOUNDARY or (kind != BOUNDARY and not source.tile_count()):
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
+        self.anchor = ScaleAnchor()
         self._width = source.width
         self._height = source.height
         var turn = kind == LEFT or kind == RIGHT
@@ -162,8 +164,8 @@ struct PixelTransform(Movable):
             # newly admitted enlargements can spread a tile arbitrarily far.
             if width > scaled(source.width,MAX_PERCENT) or height > scaled(source.height,MAX_PERCENT):
                 self._scale_limit = min(32768,max(8192,budget//2048))
-            self.dx = source.width//2-width//2
-            self.dy = source.height//2-height//2
+            self.dx = self.anchor.dx(source.width,width)
+            self.dy = self.anchor.dy(source.height,height)
             self.result = PixelPlane(width,height,budget)
         elif changes_bounds(kind):
             if kind == CROP:
@@ -203,6 +205,14 @@ struct PixelTransform(Movable):
         self._seen = Dict[Int,Bool]()
         self._dest = List[Int]()
         self._cursor = 0
+
+    def pin(mut self, anchor: ScaleAnchor) raises:
+        """Reposition a scale preview without resampling color or coverage."""
+        if not self._scale or not anchor.valid():
+            raise Error("Invalid scale anchor")
+        self.anchor = anchor
+        self.dx = anchor.dx(self._width,self.result.width)
+        self.dy = anchor.dy(self._height,self.result.height)
 
     def _schedule(mut self, x: Int, y: Int):
         var u = self._width-1-x if self.kind == FLIP_X else x
