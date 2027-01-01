@@ -16,8 +16,18 @@ visible mark byte for byte after duplicate deltas and full retries.
 Use a fresh writer namespace for each independently editable opening,
 including restores and copied files. A state vector identifies occupied
 clock ranges. It cannot compare the content occupying those ranges.
-The explicit IDs here are deterministic fixtures. This trial doesn't test
-allocation, automatic ID rotation or recovery of an already forked history.
+The first pair uses fixed IDs. A separate control let ymo choose an
+automatic ID, then gave only the peer that same ID to force a collision.
+Restoring before the first edit rotated the automatic ID and preserved
+both strokes. Writing offline first occupied the same clock on both sides.
+Repeated full updates left stroke 20 on one side and 10 on the other.
+A later stroke 30 advanced the peer clock and caused rotation. The two
+drawings still began differently.
+
+Restore the available history before enabling edits. Use a fresh writer
+for every independent opening. Automatic rotation can avoid a collision
+visible at restore time. It cannot recover a fork after two writers used
+the same item ID. This test measures no natural collision rate.
 
 Duet's current two local pages use fixed writers 11 and 22. The trial
 loads prior teal work into the first page through `Strokes.receive`.
