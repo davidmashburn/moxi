@@ -756,7 +756,7 @@ struct PixelJob(Movable):
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
             comptime assert EFFECT+adjust.COUNT <= texture_panel.OPEN
-            comptime assert texture_panel.STAMP < gradients.SOLID
+            comptime assert texture_panel.COLOR < gradients.SOLID
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
