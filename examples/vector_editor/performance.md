@@ -661,6 +661,22 @@ overlap. The mean RGB pair time within a run ranged from 196.0 to
 much faster. This test measures CPU work on a Mac and excludes screen
 updates and input latency.
 
+## Sampled brush tips
+
+Turning on **Stamp** prepares a one-channel summed-area table from the
+captured image. A 256 × 256 sample uses 262,144 bytes of RGBA plus
+264,196 bytes for the table, excluding headers and allocator overhead.
+Rotated and mirrored copies share the same storage. The table stays at
+the captured resolution when brush diameter, pressure or zoom changes.
+
+Each destination pixel averages an area of the sample, including clear
+space beyond its edges. The number of table lookups per pixel stays
+bounded even when the brush shrinks to one pixel. At oblique angles
+the filter uses a box of equal area aligned to the sample axes. This
+approximates the rotated pixel footprint. Test coverage and the stroke
+pipeline with `tests/vector_editor/pixel_stamp_check.mojo` and
+`tests/vector_editor/stamp_stroke_check.mojo`.
+
 ## Brush previews between vector layers
 
 The same 24 px dab took 37.5 µs before and 25 µs after the brush began
@@ -783,6 +799,10 @@ Moving the layer or the viewport changes placement without changing its
 pixels. Editing pixels, masks or effects invalidates the entire set, as
 does switching to a different reduction level. Live edits and previews
 use the normal presenter. A cached host image can skip submission entirely.
+
+A host memory warning releases the directory, reduced pixels and scratch.
+The next redraw of the same view draws directly. Zooming lets Ink cache reduced
+tiles again.
 
 A miss examines one replacement candidate. Tiles drawn in the current
 or preceding pass stay protected. This keeps part of an oversized view

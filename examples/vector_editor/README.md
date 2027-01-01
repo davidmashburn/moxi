@@ -154,6 +154,26 @@ captured texture while painting a mask, then return to a pixel layer to
 capture another. Reloading restores the painted pixels and clears the
 temporary sample.
 
+Choose **Stamp** after capturing to carry the shape with each mark.
+The preview shows the unrotated tip. For a row of distinct marks, set
+**Brush spacing** to 150%, tap **Done**, then **Deselect** and draw.
+At automatic spacing, each step is 10% of the brush diameter or one
+layer pixel, whichever is larger. Pressure changes the size of each mark.
+You can also stamp along a guide or a selection outline.
+
+The longer side of the sample fits the brush diameter. In **Tip**, use
+**Fixed** to turn the shape or **Follow** to turn with the stroke.
+At 100% roundness the sample keeps its proportions. Lower roundness
+squeezes the sample vertically before rotation. **Round** uses the
+original proportions and angle. Each side stays at least one layer
+pixel wide, so very thin samples can appear thicker at small sizes.
+Mirrors reflect the shape too.
+
+**Alpha** and **Darkness** use the current ink color. The sample supplies
+the edges, so hardness is disabled, and **Pencil** snaps placement
+without removing intermediate shades. Tap **Stamp** again to return to
+the repeating texture with its previous depth and scale.
+
 Open **Pixel brush → Stroke** and raise **Steady** to smooth out small
 wobbles. The tip trails your pointer by up to 32 screen points at any
 zoom. Lift to finish at the pointer. Spaced brushes still leave their
