@@ -54,4 +54,6 @@ for name, colors in expected.items():
         raise SystemExit(f"{name} has unexpected marks or editable data: {marks}")
 print("PASS four editable saves during review, after approval, after Undo and while paused")
 PY
+    nice -n 15 "${MOJO:-mojo}" build "${args[@]}" "$dest/duet_reopen.mojo" -o "$work/reopen"
+    "$work/reopen" "$2" "$work/edited.ink.svg"
 fi

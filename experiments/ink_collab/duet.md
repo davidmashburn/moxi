@@ -114,5 +114,11 @@ The host redirects Save to the capture directory. A Python 3 check reads
 the four SVGs. Expect two marks during review, four after acceptance and
 three each after the two artists undo different marks. The saved pictures
 have different colors in the two three-mark cases. This check skips the
-native file chooser. The separate [codec test](duet_export.md) opens
-copies with the Ink reader and edits individual points.
+native file chooser.
+
+The [reopen test](duet_reopen.mojo) reads those four files with Ink.
+It compares every byte with the drawing expected from the scripted
+gestures, moves a point on every stroke and saves each edited drawing
+to a temporary file. Another read checks every mark and a further
+edit and Undo. The [headless codec test](duet_export.md) also covers
+a tap and a line of varying width.

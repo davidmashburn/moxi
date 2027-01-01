@@ -24,7 +24,7 @@ def _line() -> Mark:
 def _reopen(path: String, svg: String, expected: Studio) raises:
     with open(path, "w") as f:
         f.write(svg)
-    var stored = String()
+    var stored: String
     with open(path, "r") as f:
         stored = f.read()
     assert_true(stored == svg)
