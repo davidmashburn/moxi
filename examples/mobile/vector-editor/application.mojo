@@ -962,6 +962,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.paint(dt)
                 if isolated:
                     h.end_ink_opacity()
+                if painting:
+                    self.hand.draw_grid(self.viewport,page.x,page.y,page.scale)
                 if self.preset == PENCIL_PRESET and self.studio.active and self.pencil.target(self.studio.live.points):
                     var start = self.studio.live.points[0]
                     pencil_ui.target(page.px(start),page.py(start),self.pencil.radius,
@@ -1104,7 +1106,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if result >= files.FILE_EXPORT_SAVED:
             files.acknowledge_hosted_file_export()
         if self.hand.active:
-            self.hand.controls(page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
+            self.hand.controls(painting,page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         var idle = not self.busy() and not self.camera.navigating and self.journal.status != log.WAITING

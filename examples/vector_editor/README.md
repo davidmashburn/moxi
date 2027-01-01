@@ -23,6 +23,12 @@ Select a vector layer again to edit paths. Reorder layers, hide or lock them,
 and adjust opacity or blending in the same Layers panel. Undo follows the
 order you made edits across both kinds of layer.
 
+To see pixel edges, open **Layers → Zoom → Pan** on a pixel layer and
+turn on **Pixel grid**. Use **+** to reach 800% or higher. Choose **Done**
+to draw with the grid still visible. It follows the page as you pan or
+rotate and disappears below 800% or on a vector layer. The grid stays
+out of the artwork, undo history and exports.
+
 The diameter slider runs from 1 to 256 pixels, with extra room for small
 sizes. Lower **Hardness** to fade the edge of the brush or clone stamp.
 Light pressure narrows the stroke and can soften the center of a soft tip.
