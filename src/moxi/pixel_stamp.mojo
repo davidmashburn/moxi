@@ -2,7 +2,7 @@
 from std.math import isfinite
 from std.memory import ArcPointer
 from .pixel_nib import PixelNib
-from .pixel_pattern import PixelPattern
+from .pixel_pattern import MAX_PATTERN_SIDE, PixelPattern
 from .pixel_tone import luma
 
 
@@ -19,24 +19,37 @@ struct _Coverage(Movable):
     var width: Int
     var height: Int
     var darkness: Bool
+    var rgb_stride: Int
     var sums: List[UInt32]
 
-    def __init__(out self, pattern: PixelPattern, darkness: Bool):
+    def __init__(out self, pattern: PixelPattern, darkness: Bool, colored: Bool):
         self.width = pattern.width()
         self.height = pattern.height()
         self.darkness = darkness
         var pitch = self.width+1
-        # A zero border and a single channel, at most 257² entries.
-        # The largest possible integral is 256² * 255.
-        self.sums = List[UInt32](length=pitch*(self.height+1),fill=0)
+        # The optional RGB planes sum channel * alpha without rounding.
+        # Even 256² opaque white cells fit in a UInt32 (4,261,478,400).
+        comptime assert MAX_PATTERN_SIDE <= 256
+        var size = pitch*(self.height+1)
+        self.rgb_stride = size if colored else 0
+        self.sums = List[UInt32](length=size+3*self.rgb_stride,fill=0)
         for y in range(self.height):
             var row = UInt32(0)
+            var rgb = SIMD[DType.uint32,4](0)
             for x in range(self.width):
-                row += UInt32(sampled_weight(pattern.sample(x,y),darkness))
+                var pixel = pattern.sample(x,y)
+                var alpha = UInt32(sampled_weight(pixel,darkness))
+                row += alpha
                 var i = pitch*y+x+1
                 self.sums[i+pitch] = self.sums[i]+row
+                if colored:
+                    comptime for c in range(3):
+                        var j = i+(c+1)*size
+                        rgb[c] += ((pixel >> UInt32(24-8*c)) & 255)*alpha
+                        self.sums[j+pitch] = self.sums[j]+rgb[c]
 
-    def _box(self, left: Float64, top: Float64, right: Float64, bottom: Float64) -> Float64:
+    def _box(self, left: Float64, top: Float64, right: Float64, bottom: Float64,
+             offset: Int = 0) -> Float64:
         """Integral over a clipped box. Resolve each fractional boundary once."""
         var l = max(0.0,left)
         var r = min(Float64(self.width),right)
@@ -50,8 +63,8 @@ struct _Coverage(Movable):
         var gx = r-Float64(x1)
         var fy = t-Float64(y0)
         var gy = b-Float64(y1)
-        var start = y0*(self.width+1)
-        var end = y1*(self.width+1)
+        var start = offset+y0*(self.width+1)
+        var end = offset+y1*(self.width+1)
         return (self._corner(end+x1,gx,gy)-self._corner(end+x0,fx,gy)
                 -self._corner(start+x1,gx,fy)+self._corner(start+x0,fx,fy))
 
@@ -72,10 +85,10 @@ struct SampledTip(ImplicitlyCopyable):
     def __init__(out self):
         self._data = None
 
-    def __init__(out self, pattern: PixelPattern, darkness: Bool):
+    def __init__(out self, pattern: PixelPattern, darkness: Bool, colored: Bool = False):
         self._data = None
         if pattern.active():
-            self._data = Optional(ArcPointer(_Coverage(pattern,darkness)))
+            self._data = Optional(ArcPointer(_Coverage(pattern,darkness,colored and not darkness)))
 
     def active(self) -> Bool:
         return Bool(self._data)
@@ -83,8 +96,20 @@ struct SampledTip(ImplicitlyCopyable):
     def darkness(self) -> Bool:
         return self.active() and self._data.value()[].darkness
 
+    def colored(self) -> Bool:
+        return self.active() and self._data.value()[].rgb_stride > 0
+
     def weight(self, left: Float64, top: Float64, right: Float64, bottom: Float64) -> UInt8:
         """Average over the whole box. Everything outside the sample is clear."""
+        return UInt8(self._sample[False](left,top,right,bottom))
+
+    def rgba(self, left: Float64, top: Float64, right: Float64, bottom: Float64) -> UInt32:
+        """Unpremultiply only after filtering so clear cells cannot tint edges."""
+        if not self.colored():
+            return 0
+        return self._sample[True](left,top,right,bottom)
+
+    def _sample[rgb: Bool](self, left: Float64, top: Float64, right: Float64, bottom: Float64) -> UInt32:
         if not self.active() or not (left < right and top < bottom):
             return 0
         ref data = self._data.value()[]
@@ -94,7 +119,15 @@ struct SampledTip(ImplicitlyCopyable):
         if not isfinite(area) or area <= 0:
             return 0
         var total = data._box(left,top,right,bottom)
-        return UInt8(Int(min(255.0,max(0.0,total/area+0.50000001))))
+        var alpha = UInt32(Int(min(255.0,max(0.0,total/area+0.50000001))))
+        if not rgb or not alpha:
+            return alpha
+        var result = alpha
+        comptime for c in range(3):
+            var mass = data._box(left,top,right,bottom,(c+1)*data.rgb_stride)
+            var value = Int(min(255.0,max(0.0,mass/total+0.50000001)))
+            result |= UInt32(value) << UInt32(24-8*c)
+        return result
 
 
 struct StampFrame(ImplicitlyCopyable):
@@ -131,10 +164,18 @@ struct StampFrame(ImplicitlyCopyable):
 
     def coverage(self, dx: Float64, dy: Float64) -> UInt8:
         """Filter in source axes, approximating a rotated pixel by an equal-area box."""
+        var left,top,right,bottom = self._window(dx,dy)
+        return self.tip.weight(left,top,right,bottom)
+
+    def rgba(self, dx: Float64, dy: Float64) -> UInt32:
+        var left,top,right,bottom = self._window(dx,dy)
+        return self.tip.rgba(left,top,right,bottom)
+
+    def _window(self, dx: Float64, dy: Float64) -> Tuple[Float64,Float64,Float64,Float64]:
         var u = dx*self._axis.x+dy*self._axis.y
         var v = (dy*self._axis.x-dx*self._axis.y)*self._hand
-        return self.tip.weight(self._center_x+(u-0.5)*self._sx,self._center_y+(v-0.5)*self._sy,
-                               self._center_x+(u+0.5)*self._sx,self._center_y+(v+0.5)*self._sy)
+        return (self._center_x+(u-0.5)*self._sx,self._center_y+(v-0.5)*self._sy,
+                self._center_x+(u+0.5)*self._sx,self._center_y+(v+0.5)*self._sy)
 
     def _span(self, x: Float64, dy: Float64, left: Int, right: Int) -> Tuple[Int,Int]:
         """Intersect the rotated tip's two source strips with a destination row."""
