@@ -370,7 +370,8 @@ struct PixelJob(Movable):
         return True
 
     def showing_handles(self) -> Bool:
-        return self.resample and (self.resample.value().mode == WARP or self.resample.value().grips.enabled)
+        return (self.resample and not self.resample.value().choosing_pin
+                and (self.resample.value().mode == WARP or self.resample.value().grips.enabled))
 
     def dragging_handle(self) -> Bool:
         return self.resample and (self.resample.value().handles.dragging or self.resample.value().grips.dragging)
@@ -416,12 +417,21 @@ struct PixelJob(Movable):
 
     def can_apply_turn(self) -> Bool:
         return (self.ready and Bool(self.turn) and not self.dragging_handle()
-                and (not self.resample or not self.resample.value().warning))
+                and (not self.resample or (not self.resample.value().warning
+                                           and not self.resample.value().choosing_pin)))
 
     def change_resample(mut self, book: Studio, id: Int32, value: Float32) raises:
         ref source = book.planes[book.layers[book.pixel_target].plane]
+        var pin = self.resample.value().grips.pin
         if self.resample.value().change(id,value,source.width,source.height):
             self.rebuild_preview(book)
+        elif self.resample.value().grips.pin != pin:
+            # Repin the pending or finished result in place. A rejected
+            # placement has no preview, so retry it at the new origin.
+            if self.turn:
+                self._pin_preview(book.layers[book.pixel_target].origin)
+            else:
+                self.rebuild_preview(book)
 
     def rebuild_preview(mut self, book: Studio) raises:
         # Drop the previous result before allocating the next preview.
@@ -458,10 +468,14 @@ struct PixelJob(Movable):
         if not self.ready:
             self.turn = turns.PixelTransform(source,turns.NEAREST if spec.nearest else turns.SMOOTH,
                 book.pixel_budget-book.pixel_bytes(),width=w,height=h)
-            if not self.preview_origin(layer.origin).valid():
-                self.turn = None
-                self.ready = True
-                spec.preview_error = "Scale · Move layer closer first"
+            self._pin_preview(layer.origin)
+
+    def _pin_preview(mut self, origin: PixelOrigin) raises:
+        self.turn.value().pin(self.resample.value().grips.pin)
+        if not self.preview_origin(origin).valid():
+            self.turn = None
+            self.ready = True
+            self.resample.value().preview_error = "Scale · Move layer closer first"
 
     def preview_origin(self, var origin: PixelOrigin) -> PixelOrigin:
         origin.x += self.turn.value().dx
@@ -495,6 +509,8 @@ struct PixelJob(Movable):
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
         if self.resample:
             ref spec = self.resample.value()
+            if spec.choosing_pin:
+                return "Scale · Choose fixed point"
             if spec.warning:
                 return spec.warning
             if spec.grips.dragging:

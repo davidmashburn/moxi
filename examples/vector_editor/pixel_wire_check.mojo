@@ -519,6 +519,8 @@ def check_size_drags():
     assert spec.grips.enabled
     assert not spec.drag(grip,2,o,200,100,True,True,False,False)
     assert not spec.drag(release,2,o,200,100,True,False,False,False)
+    assert not spec.change(sizes.PIN,0,200,100)
+    assert not spec.choosing_pin
     assert spec.grips.dragging and spec.grips.trial_width == 140
     assert not spec.input(sizes.WIDTH_PX,"42",200,100)
     assert not spec.change(sizes.LINK,0,200,100)
@@ -540,6 +542,22 @@ def check_size_drags():
     assert spec.warning and not spec.grips.dragging
     assert spec.change(sizes.ORIGINAL,0,200,100)
     assert not spec.warning and spec.target_width == 200
+    assert spec.grips.pin == ScaleAnchor()
+    assert not spec.change(sizes.PIN_FIRST,0,200,100)
+    assert spec.grips.pin == ScaleAnchor()
+    for i in range(ScaleAnchor.COUNT):
+        assert not spec.change(sizes.PIN,0,200,100)
+        assert spec.choosing_pin
+        assert not spec.change(sizes.LINK,0,200,100)
+        assert not spec.input(sizes.WIDTH_PX,"10",200,100)
+        assert not spec.drag(grip,2,o,200,100,True,True,False,False)
+        assert spec.linked and spec.width_text == "200" and not spec.grips.dragging
+        assert not spec.change(Int32(sizes.PIN_FIRST+i),0,200,100)
+        assert not spec.choosing_pin and spec.grips.pin.index == i
+        assert spec.input(sizes.WIDTH_PX,"150",200,100)
+        assert spec.target_height == 75 and spec.grips.pin.index == i
+        assert spec.change(sizes.ORIGINAL,0,200,100)
+        assert spec.grips.pin.index == i
     assert not spec.change(sizes.DRAG_SIZE,0,200,100)
     assert not spec.grips.enabled
 
