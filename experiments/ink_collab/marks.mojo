@@ -16,18 +16,24 @@ def _check(mark: Mark) raises:
 
 struct Strokes(Movable):
     var _doc: Doc
+    # Local view invalidation only. Equal revisions on different sessions
+    # have no relationship. Every mutation, even a duplicate, invalidates.
+    var revision: Int
 
     def __init__(out self, client: Int) raises:
+        self.revision = 0
         self._doc = Doc(client, ROOT, "array")
         manager(self._doc, capture_timeout_ms=0)
 
     @no_inline
     def append(mut self, stroke: Mark) raises:
         _check(stroke)
+        self.revision += 1
         self._doc.array_push([any_bytes(encode_mark(stroke))])
 
     @no_inline
     def receive(mut self, data: List[UInt8]) raises:
+        self.revision += 1
         self._doc.apply_update(data, "peer")
 
     def update(self) raises -> List[UInt8]:
@@ -35,10 +41,12 @@ struct Strokes(Movable):
 
     @no_inline
     def undo(mut self) raises:
+        self.revision += 1
         undo_local(self._doc)
 
     @no_inline
     def redo(mut self) raises:
+        self.revision += 1
         redo_local(self._doc)
 
     @no_inline

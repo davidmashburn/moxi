@@ -2,7 +2,10 @@
 
 **[Draw together in Duet](duet.md)** to try freehand collaboration.
 Draw on either page, combine the strokes and ask a script to mirror
-one of them. A preview stays private until you accept it.
+one of them. A preview stays private until you accept it. **Save SVG**
+makes an [editable copy](duet_export.md) of either page without the
+preview or Undo history. **Link pages** exchanges full histories and
+[can disclose undone strokes](stroke_privacy.md).
 
 For the **paired color demo**, paint one moth in two offline copies. Connect them, inspect a scripted color
 suggestion, and recover a color after simultaneous edits. The paired demo runs both artists
@@ -172,11 +175,18 @@ Each note includes reproduction instructions.
 - [One entry per stroke](marks.md) compares sharing editable marks with
   replacing the whole freehand layer. Only the first kept both drawings.
   [A Yjs round trip](marks_oracle.md) verifies that both readers can add
-  editable strokes.
+  editable strokes. [An independent check of the outgoing bytes](stroke_privacy.md)
+  found an undone stroke and an old position that moved after Redo.
+  [The page cache comparison](duet_latency.md) measures dense drag frames
+  and verifies the bitmap after a same-count replacement.
 - [Filtering outgoing history](filtered.md) checks whether an independent
   Yjs reader can recover colors an artist undid before sharing.
   [Checking the outgoing bytes](visible_update.md) reports the cost of
   verifying a full room and the cases that must stop publication.
+  [Reading the SQLite rows](publish_clean.md) shows what happens
+  when one artist starts filtering in an existing room.
+- [Revoking permission](sharing.md) compares checking once on Share
+  with checking the grant before every publication.
 - [An interrupted Share](live-crash.md) tests both sides of a local
   outbox commit while the other artist stays open.
 - [Palette permissions](worker.md) separate a local read, a suggestion and

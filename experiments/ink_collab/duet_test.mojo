@@ -9,7 +9,7 @@ from ymo.binary import bytes_equal
 from ymo.doc import get_item
 from duet import (
     Duet, FIRST, SECOND, SYNC, UNDO, REDO, REFLECT, ACCEPT, DISMISS, SIDE,
-    TEAL, VIOLET, CORAL, DRAW, READ, PROPOSE, APPLY, BACK, FORWARD, LINK, EXCHANGE,
+    TEAL, VIOLET, CORAL, DRAW, READ, PROPOSE, APPLY, BACK, FORWARD, LINK, EXCHANGE, SAVE,
 )
 
 
@@ -166,6 +166,12 @@ def _permissions() raises:
     assert_equal(app._bus.approval_counter, 0)
     assert_false(app._allow(READ, FIRST, CALLER_AGENT, False))
     assert_equal(app._bus.last_result.status, CAPABILITY_REQUIRES_APPROVAL)
+    assert_false(app.approve_save(-1))
+    assert_false(app._allow(SAVE, SECOND, CALLER_AGENT, False))
+    app.set_enabled(SAVE, False)
+    assert_false(app.approve_save(FIRST))
+    app.set_enabled(SAVE, True)
+    assert_true(app.approve_save(SECOND))
     app.set_enabled(DRAW, False)
     app.draw(FIRST, _stroke(TEAL))
     assert_false(app.can_undo(FIRST))

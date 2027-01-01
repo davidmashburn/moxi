@@ -11,7 +11,7 @@ from duet import Duet, FIRST, SECOND, SYNC, UNDO, REDO, REFLECT, ACCEPT, DISMISS
 from duet_sample import wing, body
 from duet_view import (
     WIDTH, HEIGHT, PAPER_X, PAPER_Y, PANE_STRIDE, LINK_X, LINK_Y,
-    BRUSH_WIDTH, button_id,
+    BRUSH_WIDTH, PAUSE_X, button_id, SAVE_COPY,
 )
 
 
@@ -37,7 +37,10 @@ comptime INTERRUPT = 18
 comptime DENSE = 19
 comptime DENSE_PREVIEW = 20
 comptime DENSE_UNDO = 21
-comptime FINISHED = 22
+comptime FOCUS_PAUSE = 22
+comptime KEY_PAUSE = 23
+comptime AFTER_PAUSE = 24
+comptime FINISHED = 25
 
 
 @no_inline
@@ -61,8 +64,8 @@ def _drag(x: Float32, y: Float32):
     external_call["duet_drag", NoneType](x, y)
 
 
-def _press(artist: Int, action: Int):
-    external_call["moxi_lifecycle_press", NoneType](Int32(button_id(artist, action)))
+def _press(artist: Int, action: Int, ticket: Int = 0):
+    external_call["moxi_lifecycle_press", NoneType](Int32(button_id(artist, action, ticket)))
 
 
 def _key(key: Int):
@@ -73,11 +76,15 @@ struct Rehearsal:
     var step: Int
     var cursor: Int
     var review: Int
+    var saved_step: Int
+    var saving: Bool
 
     def __init__(out self):
         self.step = EMPTY
         self.cursor = 0
         self.review = 0
+        self.saved_step = -1
+        self.saving = False
 
     @no_inline
     def drive(mut self, mut app: Duet, metrics: SurfaceMetrics) raises:
@@ -85,6 +92,21 @@ struct Rehearsal:
         var dy = (metrics.size.height - HEIGHT) / 2
         var x = dx + PAPER_X
         var y = dy + PAPER_Y
+        # Save at the previous frame, once per checkpoint. Exercise keyboard,
+        # accessibility and pointer activation on both linked and paused pages.
+        if self.saved_step != self.step and self.step in [SPOT, REMOVE, RESTORE, RESUME]:
+            self.saved_step = self.step
+            self.saving = True
+            if self.step == SPOT:
+                _key(ord("s"))
+            elif self.step == REMOVE:
+                _press(SECOND, SAVE_COPY)
+            elif self.step == RESTORE:
+                _pointer(x + 350, y - 26, True)
+                _pointer(x + 350, y - 26, False)
+            else:
+                _key(ord("f"))
+            return
         if self.step == CANCEL:
             _pointer(x + 80, y + 100, True)
             _drag(x + 115, y + 90)
@@ -114,13 +136,17 @@ struct Rehearsal:
             _pointer(x + PANE_STRIDE + 200, y + 137, True)
             _pointer(x + PANE_STRIDE + 200, y + 137, False)
         elif self.step == APPLY:
-            _press(FIRST, ACCEPT)
+            external_call["duet_hold_accept", NoneType](Int32(button_id(FIRST, ACCEPT, self.review)))
+            _press(FIRST, ACCEPT, self.review)
         elif self.step == REMOVE:
             _key(ord("z"))
         elif self.step == RESTORE:
             _press(FIRST, REDO)
         elif self.step == PAUSE:
+            _pointer(x + 100, y + 200, True)
+            _drag(x + 130, y + 230)
             _key(ord("u"))
+            _pointer(x + 130, y + 230, False)
         elif self.step == LOCAL_UNDO:
             _press(SECOND, UNDO)
         elif self.step == RESUME:
@@ -128,9 +154,12 @@ struct Rehearsal:
         elif self.step == TRY_AGAIN:
             _press(SECOND, REFLECT)
         elif self.step == DISCARD:
-            _press(SECOND, DISMISS)
+            _press(SECOND, DISMISS, app.ticket(SECOND))
         elif self.step == REPEAT_PAUSE:
-            _key(ord("u"))
+            _pointer(x + 100, y + 200, True)
+            _drag(x + 130, y + 230)
+            _press(SECOND, SYNC)
+            _pointer(x + 130, y + 230, False)
             _key(ord("u"))
         elif self.step == STAY_PAUSED:
             _key(ord("u"))
@@ -146,10 +175,30 @@ struct Rehearsal:
         elif self.step == DENSE_PREVIEW:
             _key(ord("r"))
         elif self.step == DENSE_UNDO:
+            external_call["duet_check_retired", NoneType](
+                Int32(button_id(FIRST, ACCEPT, app.ticket(FIRST)))
+            )
             _key(ord("z"))
+        elif self.step == FOCUS_PAUSE:
+            # Set focus without activating. Lift outside the button.
+            _pointer(dx + PAUSE_X, dy + LINK_Y, True)
+            _pointer(dx + PAUSE_X, dy + LINK_Y + 28, False)
+        elif self.step == KEY_PAUSE:
+            _pointer(x + 100, y + 200, True)
+            _drag(x + 130, y + 230)
+            _key(32)
+            _pointer(x + 130, y + 230, False)
+        elif self.step == AFTER_PAUSE:
+            _pointer(x + 330, y + 370, True)
+            _pointer(x + 330, y + 370, False)
 
     @no_inline
     def check(mut self, app: Duet) raises:
+        if self.saving:
+            self.saving = False
+            assert_true(app.status.startswith("Saved Artist "))
+            assert_equal(app.ticket(FIRST), self.review if self.step == SPOT else 0)
+            return
         var step = self.step
         var a = app.picture(FIRST)
         var b = app.picture(SECOND)
@@ -158,16 +207,18 @@ struct Rehearsal:
             assert_equal(len(a.marks), Int(step == BODY))
             assert_equal(len(b.marks), 0)
             return
-        var counts = [0, 0, 1, 1, 2, 2, 3, 4, 3, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 20, 20, 19]
+        var counts = [0, 0, 1, 1, 2, 2, 3, 4, 3, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 20, 20, 19, 19, 19, 20]
         assert_equal(len(a.marks), counts[step])
         var other = counts[step]
         if step == WING:
             other = 0
         if step == LOCAL_UNDO:
             other = 3
+        if step == AFTER_PAUSE:
+            other = 19
         assert_equal(len(b.marks), other)
         assert_equal(app.linked, (LINK <= step and step < PAUSE) or RESUME <= step < REPEAT_PAUSE
-                     or step >= DENSE)
+                     or DENSE <= step < KEY_PAUSE)
         if app.linked:
             for i in range(len(a.marks)):
                 assert_true(bytes_equal(encode_mark(a.marks[i]), encode_mark(b.marks[i])))

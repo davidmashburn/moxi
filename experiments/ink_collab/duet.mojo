@@ -32,6 +32,7 @@ comptime APPLY = "duet.apply"
 comptime BACK = "duet.undo"
 comptime FORWARD = "duet.redo"
 comptime LINK = "duet.link"
+comptime SAVE = "duet.save"
 comptime EXCHANGE = "duet.exchange"
 
 
@@ -90,10 +91,11 @@ struct Duet(Movable):
 
     def __init__(out self) raises:
         self.linked = False
-        self.status = "Draw on either side. Link to share both drawings."
+        self.status = "Save SVG keeps an editable picture without Undo history. Save before closing."
         self._artists = [_Artist(11), _Artist(22)]
         self._serial = 0
         self._bus = CapabilityBus()
+        self._register(SAVE, "Save this page as editable Ink SVG")
         self._register(DRAW, "Draw a stroke")
         self._register(READ, "Release one of my strokes to the local script")
         self._register(PROPOSE, "Suggest a reflection privately", False)
@@ -136,6 +138,12 @@ struct Duet(Movable):
             self.status = "Permission denied."
             return False
         return True
+
+    def approve_save(mut self, artist: Int) -> Bool:
+        return artist in [FIRST, SECOND] and self._allow(SAVE, artist, CALLER_UI, True)
+
+    def revision(self, artist: Int) -> Int:
+        return self._artists[artist].strokes.revision
 
     def ticket(self, artist: Int) -> Int:
         return self._artists[artist].ticket
