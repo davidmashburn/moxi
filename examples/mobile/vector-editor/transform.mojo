@@ -9,6 +9,12 @@ from moxi_vector.visibility import InkBounds
 import replica
 
 
+# Apply journals the matrix and slot numbers. It never encodes a copy of
+# every mark. Allow a full point budget of dots, still bounded by undo.
+comptime APPLY_MARKS = replica.COPY_POINTS
+comptime APPLY_SOURCE_BYTES = 3*1024*1024
+
+
 struct TransformLimits(ImplicitlyCopyable):
     var max_marks: Int
     var max_geometry: Int
@@ -21,18 +27,33 @@ struct TransformLimits(ImplicitlyCopyable):
         self.max_geometry = max_geometry
         self.max_bytes = max_bytes
 
-    def valid(self) -> Bool:
-        return (1 <= self.max_marks <= replica.COPY_MARKS
+    @staticmethod
+    def apply() -> Self:
+        return Self(APPLY_MARKS,replica.COPY_POINTS,APPLY_SOURCE_BYTES)
+
+    def valid(self, replacing: Bool = False) -> Bool:
+        return (1 <= self.max_marks <= (APPLY_MARKS if replacing else replica.COPY_MARKS)
                 and 1 <= self.max_geometry <= replica.COPY_POINTS
-                and replica.HEADER < self.max_bytes <= replica.COPY_BYTES)
+                and replica.HEADER < self.max_bytes <= (APPLY_SOURCE_BYTES if replacing else replica.COPY_BYTES))
+
+
+@fieldwise_init
+struct SelectionExtent(ImplicitlyCopyable):
+    var box: InkBounds
+    var fits_copy: Bool
 
 
 def selection_bounds(source: Studio, slots: List[Int],
                      limits: TransformLimits = TransformLimits(),
                      replacing: Bool = False, layer: Int = -1) raises -> InkBounds:
-    """World width-expanded selection box. Sorted unique current-layer slots."""
+    return measure_selection(source,slots,limits,replacing,layer).box
+
+
+def measure_selection(source: Studio, slots: List[Int], limits: TransformLimits,
+                      replacing: Bool, layer: Int = -1) raises -> SelectionExtent:
+    """World width-expanded selection box and copy capacity from one scan."""
     var target = source.current_layer if layer == -1 else layer
-    if (not limits.valid() or source.active or not 0 < len(slots) <= limits.max_marks
+    if (not limits.valid(replacing) or source.active or not 0 < len(slots) <= limits.max_marks
             or not source.editable(target) or (not replacing and len(source.marks)+len(slots) > MAX_DRAWING_MARKS)):
         raise Error("Invalid transform selection")
     var previous = -1
@@ -65,7 +86,10 @@ def selection_bounds(source: Studio, slots: List[Int],
         if not box.valid():
             raise Error("Invalid source bounds")
         result = result.union(box)
-    return result
+    var fits_copy = (len(slots) <= replica.COPY_MARKS and upper_bytes <= replica.COPY_BYTES
+                     and len(source.marks)+len(slots) <= MAX_DRAWING_MARKS
+                     and source.curve_knots_used+knots <= MAX_DOCUMENT_KNOTS)
+    return SelectionExtent(result,fits_copy)
 
 
 def selection_transform(source: Studio, slots: List[Int], angle_degrees: Float64,
@@ -141,7 +165,7 @@ def stage_transform(source: Studio, slots: List[Int], transform: Affine,
 
 def encode_transform(stage: Studio, layer: Int,
                      limits: TransformLimits = TransformLimits()) raises -> List[UInt8]:
-    if not limits.valid() or not 0 <= layer < 64:
+    if not limits.valid() or not 0 <= layer < 64 or not 0 < len(stage.marks) <= limits.max_marks:
         raise Error("Invalid transform destination")
     var data = replica.encode(stage,layer)
     if len(data)>limits.max_bytes:

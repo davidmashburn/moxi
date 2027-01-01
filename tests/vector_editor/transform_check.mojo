@@ -12,7 +12,7 @@ from moxi_vector.studio import Studio, Mark, LayerStyle, Translation, Placement
 from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
 from moxi_vector.bezier import BezierSvgCursor
 from moxi_vector.affine import Affine, WidthPolicy, Axes, Pivot
-from transform import TransformLimits, selection_bounds, selection_transform, stage_transform, encode_transform, apply_transform
+from transform import TransformLimits, measure_selection, selection_bounds, selection_transform, stage_transform, encode_transform, apply_transform
 import transform_wire
 from recovery import Recovery
 from moxi_vector.studio import GEOMETRY_HISTORY_BYTES, MAX_DOCUMENT_KNOTS
@@ -400,7 +400,7 @@ def measure_apply(mut book: Studio, slots: List[Int], matrix: Affine,
     if each:
         for slot in slots:
             pivots.append(Pivot.center(book.bounds(slot)))
-    var stage = stage_transform(book,slots,matrix,replacing=True,pivots=pivots)
+    var stage = stage_transform(book,slots,matrix,TransformLimits.apply(),replacing=True,pivots=pivots)
     var frame = transform_wire.encode(slots,book.current_layer,matrix,pivots)
     book.replace_geometry(slots,stage^,book.current_layer)
     var elapsed = Int(perf_counter_ns()-start)
@@ -410,6 +410,10 @@ def measure_apply(mut book: Studio, slots: List[Int], matrix: Affine,
     var history = book.geometry_bytes
     book.undo()
     assert digest(book,len(slots)) == before
+    book.redo()
+    assert digest(book,len(slots)) == after and book.geometry_bytes == history
+    book.undo()
+    assert digest(book,len(slots)) == before
     start = perf_counter_ns()
     transform_wire.decode(book,frame)
     var replay = Int(perf_counter_ns()-start)
@@ -417,8 +421,60 @@ def measure_apply(mut book: Studio, slots: List[Int], matrix: Affine,
     book.undo()
     assert digest(book,len(slots)) == before
     if trial > 0:
-        print("BATCH",trial,"each",Int(each),"edit_ns",elapsed,"replay_ns",replay,
+        print("BATCH",trial,"marks",len(slots),"each",Int(each),"edit_ns",elapsed,"replay_ns",replay,
               "pivot_B",pivots.capacity()*size_of[Pivot](),"wire_B",len(frame),"history_B",history)
+
+
+def large_edits(samples: Int) raises:
+    # Fill the point budget with the most possible small marks. Exercise
+    # both the directory of full MarkTable pages and the flat undo buffer.
+    var book = Studio()
+    var count = replica.COPY_POINTS//samples
+    var slots = List[Int](capacity=count+1)
+    for i in range(count):
+        var points = List[InkVertex](capacity=samples)
+        for j in range(samples):
+            points.append(InkVertex(Float64(i%256*3+j),Float64(i//256*3+j),1+Float64(j)/2))
+        book.append_mark(Mark(points^,0x4070A0CC))
+        slots.append(i)
+    var bounds = measure_selection(book,slots,TransformLimits.apply(),True)
+    assert not bounds.fits_copy
+    var matrix = Affine(37,1.25,384,384)
+    reject_stage(book,slots,matrix)
+    reject_stage(book,slots,matrix,TransformLimits.apply())
+    var before = digest(book,count)
+    var trials = 10 if len(argv()) > 1 and argv()[1] == "--bench" else 2
+    for i in range(trials):
+        measure_apply(book,slots,matrix,before,i%2==0,i)
+        measure_apply(book,slots,matrix,before,i%2!=0,i)
+    # An extra point must not become a valid edit just because the mark
+    # count still fits. Refusal must leave all the geometry untouched.
+    var points: List[InkVertex] = [InkVertex(0,0,1)]
+    book.append_mark(Mark(points^,0x4070A0CC))
+    slots.append(count)
+    var version = book.revision
+    var failed = False
+    try:
+        _ = stage_transform(book,slots,matrix,TransformLimits.apply(),replacing=True)
+    except:
+        failed = True
+    assert failed and book.revision == version and digest(book,count) == before
+    if samples == 1:
+        failed = False
+        try:
+            _ = transform_wire.encode(slots,0,matrix)
+        except:
+            failed = True
+        assert failed
+    else:
+        var frame = transform_wire.encode(slots,0,matrix)
+        failed = False
+        try:
+            transform_wire.decode(book,frame)
+        except:
+            failed = True
+        assert failed and book.revision == version and digest(book,count) == before
+    print("LARGE EDITS",count,"marks",samples,"samples per mark, copy rejection and point limit PASS")
 
 
 def batch_performance() raises:
@@ -757,6 +813,8 @@ def main() raises:
     wire_safety()
     performance()
     batch_performance()
+    large_edits(1)
+    large_edits(2)
     if len(argv())>1 and argv()[1] == "--export":
         export_fixtures()
     print("TRANSFORM_CHECK PASS")

@@ -2,8 +2,7 @@
 from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_unsigned as _unsigned, read_float64 as _float
 from moxi_vector.studio import Studio
 from moxi_vector.affine import Affine, WidthPolicy, Axes, Pivot
-from transform import stage_transform
-from replica import COPY_MARKS
+from transform import stage_transform, TransformLimits, APPLY_MARKS
 
 comptime RECORD = UInt8(22)
 comptime STRETCH_RECORD = UInt8(30)
@@ -20,7 +19,7 @@ def accepts(tag: UInt8) -> Bool:
 
 def encode(slots: List[Int], layer: Int, t: Affine,
            pivots: List[Pivot] = List[Pivot]()) raises -> List[UInt8]:
-    if (not 0 < len(slots) <= COPY_MARKS or t.translate_x != 0 or t.translate_y != 0
+    if (not 0 < len(slots) <= APPLY_MARKS or t.translate_x != 0 or t.translate_y != 0
             or not 0 <= layer < 64 or t.identity()):
         raise Error("Invalid transform record")
     var each = len(pivots) > 0
@@ -63,7 +62,7 @@ def decode(mut studio: Studio, data: List[UInt8]) raises:
     var start = COMMON if each else HEADER
     var header = start+(AXIS_BYTES if stretched else 0)
     var count = n if each else 0
-    if not 1 <= n <= COPY_MARKS or len(data) != header+4*n+PIVOT_BYTES*count:
+    if not 1 <= n <= APPLY_MARKS or len(data) != header+4*n+PIVOT_BYTES*count:
         raise Error("Invalid transform size")
     var axes = Axes(1,1,0,False)
     if stretched:
@@ -81,5 +80,5 @@ def decode(mut studio: Studio, data: List[UInt8]) raises:
         var pos = header+4*n+PIVOT_BYTES*i
         pivots.append(Pivot(_float(data,pos),_float(data,pos+8)))
     # Layer focus changes need no journal record. Replay against the recorded layer.
-    var stage = stage_transform(studio,slots,t,replacing=True,layer=layer,pivots=pivots)
+    var stage = stage_transform(studio,slots,t,TransformLimits.apply(),replacing=True,layer=layer,pivots=pivots)
     studio.replace_geometry(slots,stage^,layer)
