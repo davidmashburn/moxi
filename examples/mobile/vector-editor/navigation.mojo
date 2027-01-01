@@ -1,4 +1,5 @@
 """Inspect a document without giving navigation contacts to the drawing tools."""
+from moxi import tool_icons as icons
 from moxi import app_host as h
 from moxi_vector.visibility import InkBounds
 from camera import Camera, Contact, MIN_SCALE, MAX_SCALE, zoom_label
@@ -16,6 +17,7 @@ comptime BOX = 1431
 comptime PREVIOUS = 1432
 comptime FIT_LAYER = 1435
 comptime FIT_SELECTION = 1436
+comptime FIT_DRAWING = 1437
 comptime GRID_SCALE = Float32(8)
 comptime GRID_LIMIT = 2048
 
@@ -34,14 +36,19 @@ def on_page(area: InkBounds, width: Float32, height: Float32) -> InkBounds:
 
 
 def focus_controls(left: Float32, y: Float32, rail: Float32, idle: Bool, layer: Bool,
-                   selection: Bool, panel: UInt32, paper: UInt32):
-    var step = (rail+4)/3
+                   drawing: Bool, pixels: Bool, selection: Bool, panel: UInt32, paper: UInt32):
+    var step = (rail+4)/Float32(4 if pixels else 3)
     h.button(FIT,left,y,step-4,44,"Fit page","",h.STYLE_TOOL,panel,paper,14)
     h.control_state(FIT,idle,False)
     h.button(FIT_LAYER,left+step,y,step-4,44,"Fit layer","",h.STYLE_TOOL,panel,paper,14)
     h.control_state(FIT_LAYER,idle and layer,False)
-    h.button(FIT_SELECTION,left+2*step,y,step-4,44,"Fit selection","",h.STYLE_TOOL,panel,paper,14)
-    h.control_state(FIT_SELECTION,idle and selection,False)
+    h.button(FIT_DRAWING,left+2*step,y,step-4,44,"Fit drawing",icons.EXPAND if step < 95 else "",
+             h.STYLE_TOOL,panel,paper,14)
+    h.control_state(FIT_DRAWING,idle and drawing,False)
+    if pixels:
+        h.button(FIT_SELECTION,left+3*step,y,step-4,44,"Fit selection",icons.TARGET if step < 100 else "",
+                 h.STYLE_TOOL,panel,paper,14)
+        h.control_state(FIT_SELECTION,idle and selection,False)
 
 
 def available(scale: Float32) -> Int:

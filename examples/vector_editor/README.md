@@ -23,6 +23,13 @@ Select a vector layer again to edit paths. Reorder layers, hide or lock them,
 and adjust opacity or blending in the same Layers panel. Undo follows the
 order you made edits across both kinds of layer.
 
+On a vector layer, choose **Layers → Zoom → Fit layer** to frame the
+objects on that layer. **Fit drawing** includes all visible layers. It
+uses the bounds of unerased marks and the frames of bitmaps with stored
+tiles, clipped to the page. Masks and clipping paths can leave extra space.
+On large drawings these buttons become available as measurement finishes.
+You can keep using the other controls while Ink scans the drawing.
+
 On a bitmap, choose **Layers → Zoom → Fit layer** to frame the part of
 the layer on the page, including transparent margins. **Fit selection**
 frames one rectangle, ellipse or lasso with its feathered edges. It is

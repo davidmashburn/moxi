@@ -23,6 +23,7 @@ from moxi_vector.fill import fill_valid
 from moxi_vector.tilt import TiltNib, TiltState, tilt_nib
 from moxi_vector.paint_match import Attribute, PaintReference
 import match_panel as match_ui
+from moxi_vector.drawing_extent import DrawingExtent
 from moxi_vector.same_paint import SamePaintScan
 from moxi_vector.arrange import Alignment, arrange, pick_key, MAX_ARRANGE
 from moxi_vector.hit_probe import HitProbe
@@ -631,6 +632,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var outline_cache: Bool
     var contacts: h.ActiveContacts
     var hand: nav.Hand
+    var extent: OwnedPointer[DrawingExtent]
     var zoom_editing: Bool
     var zoom_text: String
     var showing_layers: Bool
@@ -754,6 +756,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.release_requested = False
         self.nodes = Nodes()
         self.camera = Camera()
+        self.extent = OwnedPointer(DrawingExtent())
         self.zoom_editing = False
         self.zoom_text = String()
         self.contacts = h.ActiveContacts()
@@ -1503,6 +1506,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         if self.showing_layers:
+            if self.zoom_editing and not self.extent[].advance(self.studio,self.page_bounds()):
+                keep_loading = True
             self.layer_controls(left, bottom, rail, idle)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
@@ -2743,6 +2748,19 @@ struct App(h.HostedApp, docs.HostedDocuments):
         h.slider(SIZE,left+112,bottom+8,rail-112,44,"Brush diameter",self.pixel.size_value(),ACCENT,PANEL)
         h.control_state(SIZE,idle,False)
 
+    def page_bounds(self) -> InkBounds:
+        return InkBounds(0,0,Float64(self.page.width),Float64(self.page.height))
+
+    def zoom_subject(self, id: Int32) -> InkBounds:
+        if id == nav.FIT_DRAWING:
+            if self.extent[].matches(self.studio,self.page_bounds()):
+                return self.extent[].drawing
+        elif self.on_pixels():
+            return self.pixel_subject(id)
+        elif id == nav.FIT_LAYER and self.extent[].matches(self.studio,self.page_bounds()):
+            return self.extent[].layer
+        return InkBounds.empty()
+
     def pixel_subject(self, id: Int32) -> InkBounds:
         # The paper clips both layer pixels and selection guides. Work in
         # page space throughout, independent of the current camera.
@@ -2784,9 +2802,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                idle and self.journal.writable() and self.studio.pixel_editable(index),
                                style.alpha_locked,left,y-100-extra,rail,PANEL,PAPER,ACCENT,CHROME)
         var ready = idle and self.journal.writable()
-        if self.zoom_editing and self.on_pixels():
-            nav.focus_controls(left,y-100,rail,idle,not self.pixel_subject(nav.FIT_LAYER).is_empty(),
-                               not self.pixel_subject(nav.FIT_SELECTION).is_empty(),PANEL,PAPER)
+        if self.zoom_editing:
+            nav.focus_controls(left,y-100,rail,idle,not self.zoom_subject(nav.FIT_LAYER).is_empty(),
+                               not self.zoom_subject(nav.FIT_DRAWING).is_empty(),self.on_pixels(),
+                               not self.zoom_subject(nav.FIT_SELECTION).is_empty(),PANEL,PAPER)
         else:
             var add = min(Float32(100),rail/5)
             h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ Image","",h.STYLE_TOOL,PANEL,PAPER,14)
@@ -5136,12 +5155,12 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.shape.letters.action(Int(id),x)
         elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE or SPIRAL <= Int(id) <= SPIRAL_LAST:
             self.shape.action(Int(id),x)
-        elif self.showing_layers and self.zoom_editing and self.on_pixels() and (
-                id == nav.FIT or id == nav.FIT_LAYER or id == nav.FIT_SELECTION):
+        elif self.showing_layers and self.zoom_editing and (
+                id == nav.FIT or id == nav.FIT_LAYER or id == nav.FIT_DRAWING or id == nav.FIT_SELECTION):
             if id == nav.FIT:
                 self.camera.reset()
             else:
-                var box = self.pixel_subject(id)
+                var box = self.zoom_subject(id)
                 if box.is_empty():
                     return
                 self.camera.frame_area(box,self.page.width,self.page.height,
@@ -5153,6 +5172,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.zoom_editing = False
             self.hand.enter(self.camera)
         elif self.showing_layers and id == VIEW_ZOOM:
+            self.extent[] = DrawingExtent()
             self.zoom_editing = not self.zoom_editing
             self.zoom_text = zoom_label(self.page.scale)
         elif self.showing_layers and self.zoom_editing and (id == ZOOM_ACTUAL or id == ZOOM_SET):

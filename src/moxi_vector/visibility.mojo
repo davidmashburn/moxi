@@ -63,6 +63,17 @@ struct InkBounds(ImplicitlyCopyable, Equatable):
                     max(self.x1,other.x1),max(self.y1,other.y1))
 
 
+def ink_vertex_bounds(p: InkVertex) -> InkBounds:
+    if (not isfinite(p.x) or not isfinite(p.y) or not isfinite(p.width)
+            or abs(p.x)>1e12 or abs(p.y)>1e12 or p.width<0 or p.width>1e6):
+        return InkBounds.uncullable()
+    var radius = p.width/2
+    # Outward numerical guard covers normal/quad arithmetic at large coords.
+    var guard = 8e-15*max(1.0,max(radius,max(abs(p.x),abs(p.y))))
+    return InkBounds(p.x-radius-guard,p.y-radius-guard,
+                     p.x+radius+guard,p.y+radius+guard)
+
+
 def ink_bounds(points: List[InkVertex]) -> InkBounds:
     """O(points), constant scratch. Disc AABBs also contain every quad vertex.
 
@@ -71,14 +82,10 @@ def ink_bounds(points: List[InkVertex]) -> InkBounds:
     """
     var result = InkBounds.empty()
     for p in points:
-        if (not isfinite(p.x) or not isfinite(p.y) or not isfinite(p.width)
-                or abs(p.x)>1e12 or abs(p.y)>1e12 or p.width<0 or p.width>1e6):
-            return InkBounds.uncullable()
-        var radius = p.width/2
-        # Outward numerical guard covers normal/quad arithmetic at large coords.
-        var guard = 8e-15*max(1.0,max(radius,max(abs(p.x),abs(p.y))))
-        result = result.union(InkBounds(p.x-radius-guard,p.y-radius-guard,
-                                       p.x+radius+guard,p.y+radius+guard))
+        var box = ink_vertex_bounds(p)
+        if not box.valid():
+            return box
+        result = result.union(box)
     return result
 
 
