@@ -37,6 +37,11 @@ unavailable for inverted, combined or channel selections. Both keep the
 current rotation. **Fit page** restores the upright page. These controls
 change the view only. Choose **Pan → Previous** to return to the prior view.
 
+At 25% zoom or below, Ink averages blocks of pixels for display. Transparent
+pixels contribute no color. Very fine patterns can still change as you pan,
+since the screen samples this smaller preview. Painting, undo and export
+continue to use the full-resolution layer.
+
 To see pixel edges, open **Layers → Zoom → Pan** on a pixel layer and
 turn on **Pixel grid**. Use **+** to reach 800% or higher. Choose **Done**
 to draw with the grid still visible. It follows the page as you pan or

@@ -3932,6 +3932,59 @@ def exercise(page, args):
     expect_red((180,240,210,210),(320,240,210,210),(420,240,210,210))
     print("Passed alpha lock, transparent and partial coverage, history, replay and copy")
 
+    # Two opaque columns in each group of eight. The hidden
+    # green must not contaminate the visible pink in the reduced preview.
+    overview_header = struct.pack(">IIBBBBB",1024,1024,8,6,0,0,0)
+    overview_clear = bytes.fromhex("00ff0000")
+    overview_pink = bytes.fromhex("ec2080ff")
+    overview_rows = (b"\0"+(overview_pink*2+overview_clear*6)*128)*2
+    overview_grid = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",overview_header)
+                     +png_chunk(b"IDAT",zlib.compress(overview_rows*512))+png_chunk(b"IEND"))
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1")
+    place_png(overview_grid)
+    expect(button("Move layer")).to_be_visible()
+    page.evaluate("""() => {
+      const proto=CanvasRenderingContext2D.prototype, put=proto.putImageData;
+      window.uploads={};
+      window.restoreUploads=()=>{proto.putImageData=put;delete window.uploads;delete window.restoreUploads};
+      proto.putImageData=function(src,...args) {
+        window.uploads[src.width]=(window.uploads[src.width]||0)+1;
+        return put.call(this,src,...args);
+      };
+    }""")
+    def overview_zoom(text):
+        click("Layers, layer 2","Zoom")
+        field = button("Zoom percent")
+        field.fill(text)
+        expect(field).to_have_value(text)
+        page.evaluate("window.uploads={}")
+        click("Apply")
+        expect(button("Fit")).to_be_visible()
+        page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))")
+        data = page.evaluate("""() => {
+            const ctx=document.querySelector('canvas').getContext('2d');
+            const rgba=ctx.getImageData(512,382,1,1).data;
+            return [window.uploads,Array.from(rgba)];
+        }""")
+        return data
+
+    before_overview = export(title=MIXED_EDITABLE)
+    for text, side, red in (("25",32,134),("12.5",16,83),("6.25",8,83),
+                            ("3.12",4,83),("1",2,83),("100",64,236),("6.25",8,83)):
+        uploads, rgba = overview_zoom(text)
+        assert set(uploads)=={str(side)} and abs(rgba[0]-red)<=1 and rgba[2:] == [128,255], (text, uploads, rgba)
+    page.evaluate("window.restoreUploads()")
+    click("Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(40/255))
+    page.mouse.click(512,382)
+    expect_red((512,382,210,210))
+    click("Undo")
+    expect_red((512,382,82,84))
+    assert export(title=MIXED_EDITABLE) == before_overview
+
+    print("Passed reduced bitmap uploads, transparent stripes, painting and exact undo")
+
     # Moving a pixel layer should never resample its tiles or its vector backdrop.
     load(PAIR)
     click("Layers, layer 1")
