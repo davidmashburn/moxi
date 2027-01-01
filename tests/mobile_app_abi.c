@@ -559,6 +559,7 @@ void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, u
 }
 #if MOXI_TEST_VECTOR_EDITOR
 static int zoom_fields;
+static const uint8_t *expected_effect_pixel;
 static float expected_tile_extent;
 #endif
 void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
@@ -568,6 +569,10 @@ void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
     moxi_host_bitmap(pixels, byte_count, pixel_width, pixel_height,
                      left, top, right-left, bottom-top, 1);
 #if MOXI_TEST_VECTOR_EDITOR
+    if (expected_effect_pixel) {
+        assert(byte_count >= 4 && !memcmp(pixels, expected_effect_pixel, 4));
+        expected_effect_pixel = NULL;
+    }
     if (expected_tile_extent) {
         const int step = expected_tile_extent >= 32 ? 1 : (int)(32 / expected_tile_extent);
         const int area = step * step;
@@ -908,6 +913,11 @@ static void near(float a, float b) { assert(fabsf(a-b) < 0.0001f); }
 #endif
 
 #if MOXI_TEST_VECTOR_EDITOR
+static void check_effect_pixel(const uint8_t *rgba, int records) {
+    expected_effect_pixel = rgba;
+    assert(!frame(0) && scene_bitmaps == 1 && !expected_effect_pixel && ink_records == records);
+}
+
 static void check_pixel_zoom(int command, float extent) {
     expected_tile_extent = extent;
     moxi_app_input(MOXI_APP_SHORTCUT, command, 0, 0);
@@ -1936,8 +1946,26 @@ int main(void) {
     }
     check_pixel_zoom(MOXI_INK_COMMAND_ACTUAL, 64);
     assert(!frame(0) && ink_cursor == 2);
-    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
-    assert(!frame(0) && ink_records == 3 && ink_journal[2][0] == 1);
+    // The effect slider previews without journaling. Half an inversion
+    // yields gray on all three channels and preserves the PNG alpha.
+    const uint8_t original_rgba[] = {210, 20, 120, 128};
+    const uint8_t faded_rgba[] = {128, 128, 128, 128};
+    moxi_app_input(MOXI_APP_ACTION, 108, 0, 0);  // Layers
+    moxi_app_input(MOXI_APP_ACTION, 1280, 0, 0); // Effects
+    moxi_app_input(MOXI_APP_ACTION, 1297, 0, 0); // Invert RGB
+    moxi_app_input(MOXI_APP_ACTION, 1308, .5f, 0);
+    check_effect_pixel(faded_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 917, 0, 0);  // Apply
+    check_effect_pixel(faded_rgba, 3);
+    assert(ink_lengths[2] == 10 && ink_journal[2][0] == 99 && ink_journal[2][5] == 50);
+    ink_cursor = 0;
+    moxi_app_reset();
+    check_effect_pixel(faded_rgba, 3);
+    assert(ink_cursor == 3);
+    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);  // Undo effect
+    check_effect_pixel(original_rgba, 4);
+    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);  // Undo placement
+    assert(!frame(0) && ink_records == 5 && ink_journal[4][0] == 1);
     ink_cursor = ink_records = 0;
     const char *ordinary = "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
         "<path fill='#E69D23' transform='translate(100 100)' d='M0 0 q60 60 110 0 l-25 35 Z'/>";
