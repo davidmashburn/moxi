@@ -1,7 +1,9 @@
 # What crosses a Duet link
 
-Duet sends a checked full update from a private outgoing copy per artist and
-opening. The live document keeps Undo and Redo. The outgoing document has no
+Each artist has a private outgoing copy for the life of the window.
+Duet checks that copy and sends a difference against the other page’s
+current state vector. Both artists prepare their updates before either
+receives. The live document keeps Undo and Redo. The outgoing document has no
 Undo manager and advances from the live document's state-vector difference.
 Only the sender sees that intermediate difference. Equal insertion clocks
 still require this step because Undo can change only the deletion set.
@@ -25,15 +27,16 @@ comparison branches only in that copy.
 | --- | --- |
 | 0 | Original unfiltered full update |
 | 1 | Full update rebuilt through a fresh reader for every send |
-| 2 | Duet's checked full update from a persistent outgoing copy |
-| 3 | Checked copy encoded against the receiving artist's state vector |
+| 2 | Checked full update from a persistent outgoing copy |
+| 3 | Duet’s checked difference against the receiving artist’s state vector |
 
 Add `--yjs` for the independent Yjs 13.6.33 reader. It uses `NODE_PATH` or
-the offline npm cache. The script writes only the three full modes as
-`author-mode-index.bin` in a disposable directory. A fresh Yjs reader can
-open each of these independently. Mode 3 requires the receiver's prior state
-and is checked by the Mojo pair. Combine `--yjs --cost` to run all checks in
-one build.
+the offline npm cache. The script writes all 160 frames as
+`author-mode-index.bin` in a disposable directory. For each mode 3
+difference, start from the other artist’s mode 2 frame in the same
+exchange. This gives the receiver’s state before delivery. Compare
+applying the difference once and twice to merging both full updates.
+Combine `--yjs --cost` to run all checks in one build.
 
 Each author undoes a tap and a 1,024-point stroke during Pause while both
 artists make separate public additions. The test decodes all 20 sends per
@@ -71,7 +74,9 @@ after the retained-item fault. Local Undo and Redo still worked.
 
 Yjs 13.6.33 independently checked the 120 full sends, including raw deleted
 payloads before receiver cleanup, visible order, IDs, geometry, clocks and
-deletions. It did not check the 40 differences.
+deletions. All 40 differences contained exactly the missing live strokes.
+Applying each twice yielded the same drawing, IDs, deletion set and
+clocks as merging the two full updates. No dependencies were pending.
 
 ## Measuring the cost
 
@@ -97,7 +102,7 @@ one gesture at a time.
 
 ### Observed cost with deletion validation on macOS
 
-One run of each case used Mojo `-O1 -j 1` with assertions. Times are in
+The comparison before switching Duet to mode 3 used Mojo `-O1 -j 1` with assertions. Times are in
 milliseconds. Parentheses give the observed range of the seven linked taps.
 The link column is one initial two-way exchange. RSS is the peak for the
 whole process in MiB.
@@ -124,6 +129,13 @@ time from 11.158 ms for the checked full mirror to 0.114 ms. It still took
 262 ms to link and 127 ms for the slowest linked tap. Both outgoing copies
 must still import the other artist's initial work on the next send. The
 reported range does not identify which sample was slowest.
+
+After switching Duet to mode 3, the same comparison again sent 59 bytes
+for the last exchange on ten long strokes. The median linked tap took
+0.137 ms against 9.884 ms with the checked full copy. The slowest took
+139 ms and the initial link took 275 ms. This is a reason to send
+differences for ongoing edits and to measure the first interaction
+separately.
 
 ## Limits
 

@@ -196,7 +196,10 @@ struct Duet(Movable):
     @no_inline
     def _prepare(mut self, artist: Int) raises -> List[UInt8]:
         _advance(self._outgoing[artist], self._artists[artist].strokes._doc)
-        return self._outgoing[artist].encode_update()
+        # Both live vectors are sampled before either receive. Even when
+        # clocks match, encode_diff must still send the deletion set.
+        var peer = self._artists[1 - artist].strokes._doc.encode_state_vector()
+        return self._outgoing[artist].encode_diff(peer)
 
     @no_inline
     def _exchange(mut self) raises:

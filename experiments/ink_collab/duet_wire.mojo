@@ -100,6 +100,10 @@ def _audit(app: Duet, author: Int) raises:
                             offer_clocks += 1
         # Each peer prepares its send before receiving the other's deletion.
         if app.mode == DIFF:
+            if i == 14 + author:
+                # Undo of the restored long stroke changes no insertion clock.
+                assert_equal(len(packet.blocks), 0)
+                assert_true(len(packet.deletes) > 0)
             assert_equal(tap, i == 10 + author)
             assert_equal(long_mark, i == 12 + author)
         else:
@@ -177,7 +181,7 @@ def _trial(a: Int, mode: Int, folder: String) raises -> List[Int]:
     app.act(b, SYNC, 0)
     _settled(app, 3, trace)
     _audit(app, a)
-    if folder.byte_length() > 0 and mode != DIFF:
+    if folder.byte_length() > 0:
         for i in range(len(app.sent)):
             with open(String(folder, "/", a, "-", mode, "-", i, ".bin"), "w") as f:
                 f.write_bytes(app.sent[i][:])
@@ -187,7 +191,7 @@ def _trial(a: Int, mode: Int, folder: String) raises -> List[Int]:
 @no_inline
 def _reject_mismatch() raises:
     var app = Duet()
-    app.mode = MIRROR
+    assert_equal(app.mode, DIFF)
     app.draw(FIRST, _stroke(FIRST, BASE))
     # Simulate stale scratch ahead of its owner as the second send prepares.
     var wrong = app._artists[FIRST].strokes.update()
@@ -204,6 +208,7 @@ def _reject_mismatch() raises:
 @no_inline
 def _reject_retained() raises:
     var app = Duet()
+    assert_equal(app.mode, DIFF)
     app.draw(FIRST, _stroke(FIRST, BASE))
     app.draw(SECOND, _stroke(SECOND, PEER))
     app.draw(SECOND, _stroke(SECOND, TAP))

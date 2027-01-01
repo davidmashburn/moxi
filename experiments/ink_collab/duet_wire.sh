@@ -30,13 +30,12 @@ for anchor, addition in (
     ("        self._serial = 0", """        self.timed = False
         self.elapsed = 0
         self.size = 0
-        self.mode = MIRROR
+        self.mode = DIFF
         self.sent = List[List[UInt8]]()"""),
     ("    def _prepare(mut self, artist: Int) raises -> List[UInt8]:", """        if self.mode != MIRROR and self.mode != DIFF:
             return baseline(self._artists[artist].strokes, self.mode)"""),
-    ("        _advance(self._outgoing[artist], self._artists[artist].strokes._doc)", """        if self.mode == DIFF:
-            var peer = self._artists[1 - artist].strokes._doc.encode_state_vector()
-            return self._outgoing[artist].encode_diff(peer)"""),
+    ("        _advance(self._outgoing[artist], self._artists[artist].strokes._doc)", """        if self.mode == MIRROR:
+            return self._outgoing[artist].encode_update()"""),
     ("    def _exchange(mut self) raises:", "        var started = Int(perf_counter_ns()) if self.timed else 0"),
     ("            var right = self._prepare(SECOND)", """            self.size = len(left) + len(right)
             if not self.timed:
@@ -57,6 +56,11 @@ nice -n 19 "${MOJO:-mojo}" build -O1 -j 1 -D ASSERT=all -I src -I "${YMO_ROOT:-.
 if [[ $yjs == 1 ]]; then
     mkdir "$work/frames"
     nice -n 19 "$work/check" "$work/frames"
+    frames=("$work/frames/"*.bin)
+    if [[ ${#frames[@]} != 160 ]]; then
+        echo "Expected 20 frames per author and mode." >&2
+        exit 1
+    fi
     if [[ -z ${NODE_PATH:-} ]]; then
         npm install --offline --ignore-scripts --no-audit --no-fund --logs-max=0 \
             --prefix "$work" yjs@13.6.33
