@@ -113,6 +113,18 @@ def main():
     last.resize(500,50,400,500,350)
     last.revert()
     assert last.page_scale(0.5) == 4 and last.dx == 200 and last.angle == QUARTER
+    var inset = Camera()
+    inset.frame_area(InkBounds(0,0,800,600),800,600,760,452,108)
+    inset.resize(800,0,600,800*inset.zoom,600*inset.zoom)
+    assert inset.dy == -54
+    inset.revert()
+    assert inset.at_fit() and inset.dy == 0
+    inset.revert()
+    inset.resize(800,0,600,800*inset.zoom,600*inset.zoom)
+    assert inset.dy == -54
+    inset.reset()
+    inset.resize(800,0,600,800,600)
+    assert inset.dy == 0
     var c = Camera()
     c.resize(1000,50,750,1000,700)
     c.first = Contact(1,500,420)

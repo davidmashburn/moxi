@@ -13,7 +13,7 @@ static void bindings(void) {
                 {'z', 2, 1}, {'z', 3, 2}, {'b', 0, 3}, {'e', 0, 4},
                 {'n', 0, 5}, {'0', 2, 6}, {'l', 0, 7}, {9, 0, 8}, {'e', 3, 9},
                 {'p', 0, 10}, {'v', 0, 11}, {'d', 2, 12}, {127, 0, 13}, {27, 0, 14},
-                {'h', 0, 15}, {'=', 0, 16}, {'-', 0, 17}, {'1', 0, 18}
+                {'h', 0, 15}, {'=', 0, 16}, {'-', 0, 17}, {'1', 0, 18}, {'3', 0, 19}
             };
             uint32_t lower = key >= 'A' && key <= 'Z' ? key + 32 : key;
             for (unsigned i = 0; i < sizeof(chords)/sizeof(chords[0]); ++i)
@@ -22,7 +22,7 @@ static void bindings(void) {
             matched += actual != MOXI_INK_COMMAND_NONE;
         }
     }
-    assert(matched == 29); /* Eleven letter chords have upper/lower spellings. */
+    assert(matched == 30); /* Eleven letter chords have upper/lower spellings. */
     assert(moxi_ink_command_resolve(0x10062, 0) == MOXI_INK_COMMAND_NONE);
     assert(moxi_ink_command_resolve('b', UINT32_MAX) == MOXI_INK_COMMAND_NONE);
     assert(!moxi_ink_command_mask((MoxiInkCommand)-1));
@@ -69,6 +69,6 @@ static void releases_and_repeats(void) {
 }
 int main(void) {
     bindings(); gates(); releases_and_repeats();
-    puts("PASS 4096 logical chords, 75497472 gate combinations, all 256 physical keys/repeats/releases/cancel-reset");
+    puts("PASS 4096 logical chords, 159383552 gate combinations, all 256 physical keys/repeats/releases/cancel-reset");
     return 0;
 }

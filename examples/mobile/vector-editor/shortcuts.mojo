@@ -19,8 +19,9 @@ comptime KEY_HAND = 15
 comptime KEY_LARGER = 16
 comptime KEY_SMALLER = 17
 comptime KEY_ACTUAL = 18
-comptime ALL = (1 << KEY_ACTUAL)-1
-comptime NAVIGATION = ALL ^ ((1 << KEY_ESCAPE)-1)
+comptime KEY_SELECTION = 19
+comptime ALL = (1 << KEY_SELECTION)-1
+comptime NAVIGATION = (1 << KEY_ACTUAL)-(1 << KEY_ESCAPE)
 
 
 def publish(mask: Int):
@@ -43,4 +44,5 @@ def publish(mask: Int):
         h.shortcut(KEY_LARGER, ord("="), 0, "Zoom In")
         h.shortcut(KEY_SMALLER, ord("-"), 0, "Zoom Out")
         h.shortcut(KEY_ACTUAL, ord("1"), 0, "Actual Size")
+        h.shortcut(KEY_SELECTION, ord("3"), 0, "Fit Selection")
     h.enable_shortcuts(mask)

@@ -1141,6 +1141,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             keys &= ~((1 << (shortcuts.KEY_NODES-1)) | (1 << (shortcuts.KEY_PEN-1))
                       | (1 << (shortcuts.KEY_BOX-1)))
         keys &= ~shortcuts.NAVIGATION | (nav.available(page.scale) if self.can_navigate() else 0)
+        if not self.has_subject():
+            keys &= ~(1 << (shortcuts.KEY_SELECTION-1))
         if not self.studio.cursor or not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_UNDO-1))
         if not self.studio.can_redo() or not self.journal.writable():
@@ -1358,9 +1360,14 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif title != "Moxi Ink":
             h.rect(0, top+50, width, 30, 0, CHROME)
             h.text(1, 12, top+50, width-24, 30, title, 14, weight=h.WEIGHT_BOLD, color=PAPER)
-        var zoom_title = String("2×") if self.camera.at_fit() else String("Fit")
-        h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
-        h.control_state(ZOOM, idle, False)
+        if self.camera.at_fit() and not painting and self.has_subject():
+            h.button(nav.FIT_SELECTION,tool_x,top,step_top-4,44,"Fit selection",icons.TARGET,
+                     h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(nav.FIT_SELECTION,idle,False)
+        else:
+            var zoom_title = String("2×") if self.camera.at_fit() else String("Fit")
+            h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
+            h.control_state(ZOOM, idle, False)
         var layer_bg = ACCENT if self.showing_layers else PANEL
         var layer_fg = CHROME if self.showing_layers else PAPER
         var layer_name = String("Layers, layer ", index+1)
@@ -2679,15 +2686,20 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.eraser.selected = False
         self.nodes = Nodes()
 
+    def vector_panel_height(self) -> Float32:
+        if not self.selection.enabled:
+            return Float32(pp.PANEL_HEIGHT if self.nodes.panel else 52)
+        ref layout = self.selection.layout
+        if layout.shown:
+            return Float32(154 if layout.combining else (54 if layout.transferring else 104))
+        return 106
+
     def below_panel(self, x: Float32, y: Float32) -> Bool:
         return ((self.file_menu and y >= room.file_layout(self.paper_top, self.paper_bottom).top)
-                or (not self.focused and self.nodes.panel and self.nodes.slot >= 0
-                    and not self.selection.enabled and y >= self.paper_bottom-pp.PANEL_HEIGHT)
-                or (not self.focused and self.selection.layout.shown and self.selected_slot() >= 0
-                    and y >= self.paper_bottom-Float32(154 if self.selection.layout.combining else (54 if self.selection.layout.transferring else 104)))
-                or (not self.focused and self.selection.enabled and not self.selection.layout.shown
-                    and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
-                or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
+                or (not self.focused and self.selected_slot() >= 0
+                    and y >= self.paper_bottom-self.vector_panel_height())
+                or (not self.focused and self.selection.enabled and self.selected_slot() < 0
+                    and y >= self.paper_bottom-52)
                 or (self.showing_layers and self.layers_left <= x < self.layers_right and y >= self.layers_top)
                 or (self.pixel.positioning and y >= self.paper_bottom-pixels.TURN_HEIGHT)
                 or (self.pixel.panel and y >= self.paper_bottom-self.pixel.panel_height())
@@ -5156,6 +5168,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.camera.turn((x*4-2)*QUARTER,True)
             else:
                 self.camera.turn(self.camera.angle+Float32(1 if id == TURN_RIGHT else -1)*QUARTER,False)
+        elif id == nav.FIT_SELECTION:
+            self.frame_selection()
         elif id == ZOOM:
             self.zoom_editing = False
             self.camera.toggle()
@@ -5224,6 +5238,44 @@ struct App(h.HostedApp, docs.HostedDocuments):
         return (self.file_menu or self.showing_layers or self.showing_brushes or self.pixel.panel or self.pixel.positioning
                 or (self.on_pixels() and self.pixel.marquee.region.active())
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
+
+    def has_subject(self) -> Bool:
+        if not self.can_navigate():
+            return False
+        if self.on_pixels():
+            return (not self.pixel.quick and not self.pixel_subject(nav.FIT_SELECTION).is_empty()
+                    and self.paper_bottom-self.paper_top > self.pixel_inset()+40)
+        return self.selected_slot() >= 0 and self.vector_frame_height() > 0
+
+    def vector_frame_margin(self) -> Float32:
+        return min(Float32(20),min(self.hand.width,self.paper_bottom-self.paper_top)/8)
+
+    def vector_frame_height(self) -> Float32:
+        return self.paper_bottom-self.paper_top-self.vector_panel_height()-8-2*self.vector_frame_margin()
+
+    def pixel_inset(self) -> Float32:
+        if self.pixel.positioning:
+            return Float32(pixels.TURN_HEIGHT)
+        return self.pixel.panel_height() if self.pixel.panel else 0
+
+    def frame_selection(mut self):
+        if not self.has_subject():
+            return
+        if self.on_pixels():
+            var inset = self.pixel_inset()
+            self.camera.frame_area(self.pixel_subject(nav.FIT_SELECTION),self.page.width,self.page.height,
+                                   self.hand.width,self.paper_bottom-self.paper_top-inset,inset)
+            return
+        # Use the existing selection union. Only measure an individual
+        # node-editing target on demand, never on every frame.
+        var box = self.selection.result.bounds if self.selection.enabled else self.studio.bounds(self.selected_slot())
+        box = nav.on_page(box,self.page.width,self.page.height)
+        if box.is_empty():
+            self.status = "Selection outside page"
+            return
+        # Reserve space for selection handles and the rows of editing tools.
+        self.camera.frame_area(box,self.page.width,self.page.height,self.hand.width-2*self.vector_frame_margin(),
+                               self.vector_frame_height(),self.vector_panel_height()+8)
 
     def can_navigate(self) -> Bool:
         return not (self.focused or self.file_menu or self.showing_layers or self.showing_brushes
@@ -5302,6 +5354,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.action(POINTS, 0)
         elif key == shortcuts.KEY_FIT:
             self.camera.reset()
+        elif key == shortcuts.KEY_SELECTION:
+            self.frame_selection()
         elif shortcuts.KEY_HAND <= Int(key) <= shortcuts.KEY_ACTUAL and self.can_navigate():
             self.hand.shortcut(self.camera,self.page.scale,key)
         elif key == shortcuts.KEY_LAYERS:

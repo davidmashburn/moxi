@@ -62,6 +62,7 @@ weakly. Ink currently declares the following bindings on Apple platforms.
 | 16 | Zoom in | = |
 | 17 | Zoom out | - |
 | 18 | Actual size | 1 |
+| 19 | Fit selection | 3 |
 
 Enable only available operations using `enabledMask` and
 `moxi_ink_command_mask(command)`. Reassigning the same
@@ -124,7 +125,7 @@ helper bypasses that missing path through existing semantic app actions.
 
 Verified on the local Apple Silicon host with the installed Xcode SDK:
 
-- C17 ASan/UBSan test: 4,096 logical key/modifier pairs, 75,497,472 mask/focus/text/
+- C17 ASan/UBSan test: 4,096 logical key/modifier pairs, 159,383,552 mask/focus/text/
   gesture/foreground combinations, all 256 physical latch identities with
   repeated begin, consumed release, cancellation/reset, invalid and null input.
 - Real headless Mac Catalyst UIKit command construction and copies, per-command
@@ -137,7 +138,7 @@ Verified on the local Apple Silicon host with the installed Xcode SDK:
   and the exact owner-forwarding example; strict Catalyst compilation/linking.
 
 The helper holds up to 32 slots per window, one handler and a weak canvas.
-Ink uses fourteen slots. Each query appends at most fourteen entries to a
+Ink uses nineteen slots. Each query appends at most nineteen entries to a
 temporary array; Foundation's allocator overhead is not a hard memory bound.
 No input history or document data accumulates. The raw latch is exactly 64
 bytes. UI event dispatch, actual text controls, system focus, physical keyboard

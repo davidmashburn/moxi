@@ -90,6 +90,7 @@ struct SavedView(ImplicitlyCopyable):
     var zoom: Float32
     var angle: Float32
     var dx: Float32
+    var inset: Float32
     var dy: Float32
 
 
@@ -107,6 +108,7 @@ struct Camera(ImplicitlyCopyable):
     var dx: Float32
     var dy: Float32
     var angle: Float32
+    var _inset: Float32
     var _start_angle: Float32
     var _axis_x: Float32
     var _axis_y: Float32
@@ -131,6 +133,7 @@ struct Camera(ImplicitlyCopyable):
         self.dx = 0
         self.dy = 0
         self.angle = 0
+        self._inset = 0
         self._start_angle = 0
         self._axis_x = 0
         self._axis_y = 0
@@ -142,7 +145,7 @@ struct Camera(ImplicitlyCopyable):
         self._center_y = 0
 
     def snapshot(self) -> SavedView:
-        return SavedView(self._fit,self._absolute,self.zoom,self.angle,self.dx,self.dy)
+        return SavedView(self._fit,self._absolute,self.zoom,self.angle,self.dx,self._inset,self.dy)
 
     def remember(mut self):
         self._before = self.snapshot()
@@ -163,6 +166,7 @@ struct Camera(ImplicitlyCopyable):
         self.previous = self.snapshot()
         self._before = None
         self.turning = False
+        self._inset = saved.inset
         self._absolute = saved.absolute
         self.angle = saved.angle
         # Relative views follow the new fit after a resize. Absolute
@@ -177,7 +181,12 @@ struct Camera(ImplicitlyCopyable):
                page_width: Float32, page_height: Float32):
         self._center_x = width/2
         self._center_y = (top+bottom)/2
-        self._clamp(width,top,bottom,page_width,page_height)
+        # A selection can have editing tools across the bottom. Constrain
+        # the page around the center of the remaining drawing area.
+        var inset = min(self._inset,max(Float32(0),bottom-top-1))
+        self.dy += inset/2
+        self._clamp(width,top,bottom-inset,page_width,page_height)
+        self.dy -= inset/2
         # Commit once, after bounds checks. A tap or a pan against the
         # page edge must not overwrite the last useful view.
         if self._before:
@@ -226,11 +235,12 @@ struct Camera(ImplicitlyCopyable):
         var ratio = scale/(self._fit*self.zoom)
         self.dx *= ratio
         self.dy *= ratio
+        self._inset = 0
         self._absolute = scale
         self.zoom = scale/self._fit
 
     def frame_area(mut self, area: InkBounds, page_width: Float32, page_height: Float32,
-                   width: Float32, height: Float32):
+                   width: Float32, height: Float32, inset: Float32 = 0):
         """Center a page-space subject and fit its rotated extent on screen."""
         if not area.valid() or width <= 0 or height <= 0:
             return
@@ -246,7 +256,8 @@ struct Camera(ImplicitlyCopyable):
         var x = (page_width-Float32(area.x0+area.x1))*scale/2
         var y = (page_height-Float32(area.y0+area.y1))*scale/2
         self.dx = basis.c*x-basis.s*y
-        self.dy = basis.s*x+basis.c*y
+        self._inset = inset
+        self.dy = basis.s*x+basis.c*y-inset/2
 
     def zoom_box(mut self, start: Contact, finish: Contact, width: Float32, height: Float32):
         """Fit a viewport rectangle while preserving the paper rotation."""
@@ -278,6 +289,7 @@ struct Camera(ImplicitlyCopyable):
         self.tracking = False
         self.navigating = False
         self.zoom = 1
+        self._inset = 0
         self._absolute = FIT_RELATIVE
         self.angle = 0
         self.dx = 0

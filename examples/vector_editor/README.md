@@ -966,6 +966,12 @@ until you leave the angle controls. Choose **Previous** again to switch back.
 You can compare a detail with the whole page even after painting. Undo and Redo
 still apply to the drawing. Opening a document starts a fresh view history.
 
+With the page fitted, select a path in **Nodes** or a group with **Box**
+or **Lasso**. **Fit selection** takes the place of **2×**. It leaves room
+for the editing controls and keeps the selection active. Choose **Fit**
+to return to the page. Press **3** on the canvas to frame a selection at
+any zoom, including a simple pixel selection.
+
 For keyboard navigation, press **H** to enter Pan and **H** again to
 return to your tool. Use **=** to zoom in, **−** (the minus key) to zoom
 out or **1** for actual size. These zoom keys also work directly on the
