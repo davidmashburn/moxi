@@ -4,8 +4,9 @@
 Draw on either page, combine the strokes and ask a script to mirror
 one of them. A preview stays private until you accept it. **Save SVG**
 makes an [editable copy](duet_export.md) of either page without the
-preview or Undo history. **Link pages** exchanges full histories and
-[can disclose undone strokes](stroke_privacy.md).
+preview or Undo history. **Link pages** [checks outgoing updates](duet_wire.md)
+to keep deleted stroke geometry off the link. Undo cannot recall a stroke
+the other artist already received.
 
 For the **paired color demo**, paint one moth in two offline copies. Connect them, inspect a scripted color
 suggestion, and recover a color after simultaneous edits. The paired demo runs both artists
@@ -180,7 +181,9 @@ Each note includes reproduction instructions.
   replacing the whole freehand layer. Only the first kept both drawings.
   [A Yjs round trip](marks_oracle.md) verifies that both readers can add
   editable strokes. [An independent check of the outgoing bytes](stroke_privacy.md)
-  found an undone stroke and an old position that moved after Redo.
+  found an undone stroke in an unfiltered update and an old position
+  that moved after Redo. [Duet’s outgoing copies](duet_wire.md) keep
+  deleted stroke data out of the exchange without losing local Redo.
   [The page cache comparison](duet_latency.md) measures dense drag frames
   and verifies the bitmap after a same-count replacement.
 - [Filtering outgoing history](filtered.md) checks whether an independent

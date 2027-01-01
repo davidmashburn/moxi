@@ -1,4 +1,4 @@
-"""Inspect both full sends at every Duet exchange, before either receive."""
+"""Inspect both sends at every Duet exchange, before either receive."""
 
 from std.sys import argv
 from std.time import perf_counter_ns
@@ -8,9 +8,11 @@ from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Mark
 from ymo.any import AnyValue, any_bytes, any_bytes_data, payload_bytes
 from ymo.binary import bytes_equal
-from ymo.doc import decode_update, relative_from_index
-from duet_wire_filter import Outbound, RAW, REBUILD, MIRROR, MISMATCH
-from wire_model import Duet, FIRST, SECOND, TEAL, VIOLET, SYNC, UNDO, REDO, REFLECT, ACCEPT
+from ymo.delete_set import delete_sets_equal
+from ymo.doc import Doc, create_delete_set_from_store, decode_update, get_item, relative_from_index
+from marks import ROOT
+from duet_wire_filter import RAW, REBUILD, MIRROR, DIFF
+from wire_model import Duet, FIRST, SECOND, TEAL, VIOLET, SYNC, UNDO, REDO, REFLECT, ACCEPT, PAUSED_ERROR
 
 
 comptime BASE = 10
@@ -97,8 +99,12 @@ def _audit(app: Duet, author: Int) raises:
                         if span.clock <= clock and clock < span.clock + span.length:
                             offer_clocks += 1
         # Each peer prepares its send before receiving the other's deletion.
-        assert_equal(tap, i == 10 + author or (i >= 12 and i < 16) or i == 16 + peer)
-        assert_equal(long_mark, i == 12 + author or i == 14 + peer)
+        if app.mode == DIFF:
+            assert_equal(tap, i == 10 + author)
+            assert_equal(long_mark, i == 12 + author)
+        else:
+            assert_equal(tap, i == 10 + author or (i >= 12 and i < 16) or i == 16 + peer)
+            assert_equal(long_mark, i == 12 + author or i == 14 + peer)
     assert_equal(offer_clocks, 2)
     assert_equal(offer_hidden, 2 if app.mode == RAW else 0)
     if app.mode != RAW:
@@ -110,7 +116,7 @@ def _audit(app: Duet, author: Int) raises:
 
 
 @no_inline
-def _trial(a: Int, mode: Int) raises -> List[Int]:
+def _trial(a: Int, mode: Int, folder: String) raises -> List[Int]:
     var b = 1 - a
     var trace = List[Int]()
     var app = Duet()
@@ -157,20 +163,24 @@ def _trial(a: Int, mode: Int) raises -> List[Int]:
     assert_equal(app.ticket(a), fresh)
     assert_equal(len(app.sent), 14)
     var clocks = app._artists[a].strokes._doc.encode_state_vector()
-    if mode == MIRROR:
-        assert_true(bytes_equal(clocks, app.outgoing[a]._doc.encode_state_vector()))
+    if mode == MIRROR or mode == DIFF:
+        assert_true(bytes_equal(clocks, app._outgoing[a].encode_state_vector()))
     app.act(a, UNDO, 0)
     assert_true(bytes_equal(clocks, app._artists[a].strokes._doc.encode_state_vector()))
     _settled(app, 4, trace)
     app.act(a, UNDO, 0)
     _settled(app, 3, trace)
     app.act(b, SYNC, 0)
-    if mode == MIRROR:
+    if mode == MIRROR or mode == DIFF:
         # Lose only outgoing scratch while paused. The live history survives.
-        app.outgoing = [Outbound(), Outbound()]
+        app._outgoing.clear()
     app.act(b, SYNC, 0)
     _settled(app, 3, trace)
     _audit(app, a)
+    if folder.byte_length() > 0 and mode != DIFF:
+        for i in range(len(app.sent)):
+            with open(String(folder, "/", a, "-", mode, "-", i, ".bin"), "w") as f:
+                f.write_bytes(app.sent[i][:])
     return trace^
 
 
@@ -181,16 +191,65 @@ def _reject_mismatch() raises:
     app.draw(FIRST, _stroke(FIRST, BASE))
     # Simulate stale scratch ahead of its owner as the second send prepares.
     var wrong = app._artists[FIRST].strokes.update()
-    app.outgoing[SECOND]._doc.apply_update(wrong, "peer")
-    var rejected = False
-    try:
-        app.act(FIRST, SYNC, 0)
-    except err:
-        assert_equal(String(err), String(MISMATCH))
-        rejected = True
-    assert_true(rejected and not app.linked)
+    app._outgoing = [Doc(103, ROOT, "array"), Doc(104, ROOT, "array")]
+    app._outgoing[SECOND].apply_update(wrong, "peer")
+    app.act(FIRST, SYNC, 0)
+    assert_true(not app.linked)
+    assert_equal(app.status, String(PAUSED_ERROR))
+    assert_equal(len(app._outgoing), 0)
     assert_equal(len(app.sent), 0)
     assert_equal(len(app._artists[SECOND].strokes._doc.array_slice()), 0)
+
+
+@no_inline
+def _reject_retained() raises:
+    var app = Duet()
+    app.draw(FIRST, _stroke(FIRST, BASE))
+    app.draw(SECOND, _stroke(SECOND, PEER))
+    app.draw(SECOND, _stroke(SECOND, TAP))
+    app.act(SECOND, UNDO, 0)
+    # Seed a clean tombstone followed by a retained deleted binary. These
+    # adjacent clocks are one delete range, so checking only its start fails.
+    var clean = Doc(104, ROOT, "array")
+    clean.apply_update(app._artists[SECOND].strokes.update(), "peer")
+    app.draw(SECOND, _stroke(SECOND, LONG))
+    app.act(SECOND, UNDO, 0)
+    app._outgoing = [Doc(103, ROOT, "array"), Doc(104, ROOT, "array", gc=False)]
+    app._outgoing[SECOND].apply_update(clean.encode_update(), "peer")
+    app._outgoing[SECOND].apply_update(app._artists[SECOND].strokes.update(), "peer")
+    var owner = app._artists[SECOND].strokes._doc.store.client_id
+    assert_equal(get_item(app._outgoing[SECOND], owner, 1).kind, DELETED)
+    var retained = get_item(app._outgoing[SECOND], owner, 2)
+    assert_true(retained.deleted and retained.kind == BINARY and retained.payload.byte_length() > 0)
+    var before = app._artists[SECOND].strokes.update()
+    assert_true(bytes_equal(app._outgoing[SECOND].encode_state_vector(),
+                            app._artists[SECOND].strokes._doc.encode_state_vector()))
+    var spans = create_delete_set_from_store(app._artists[SECOND].strokes._doc)
+    assert_true(delete_sets_equal(spans, create_delete_set_from_store(app._outgoing[SECOND])))
+    assert_equal(len(spans.ranges_by_client[0]), 1)
+    assert_equal(spans.ranges_by_client[0][0].length, 2)
+    app.act(FIRST, SYNC, 0)
+    assert_true(not app.linked)
+    assert_equal(app.status, String(PAUSED_ERROR))
+    assert_equal(len(app._outgoing), 0)
+    assert_equal(len(app.sent), 0)
+    assert_true(bytes_equal(before, app._artists[SECOND].strokes.update()))
+    assert_true(app.can_undo(SECOND) and app.can_redo(SECOND))
+    assert_equal(len(app._artists[FIRST].strokes._doc.array_slice()), 1)
+    app.act(FIRST, SYNC, 0)
+    assert_true(app.linked)
+    assert_equal(len(app.sent), 2)
+    var sent = decode_update(app.sent[SECOND])
+    for item in sent.blocks:
+        if item.clock > 0:
+            assert_equal(item.kind, DELETED)
+    var trace = List[Int]()
+    _settled(app, 2, trace)
+    app.act(SECOND, UNDO, 0)
+    _settled(app, 1, trace)
+    app.act(SECOND, REDO, 0)
+    _settled(app, 2, trace)
+    print("Retained content in the second deleted block paused both sends. Explicit relink and Undo passed.")
 
 
 comptime SAMPLES = 7
@@ -258,13 +317,20 @@ def main() raises:
             mode = REBUILD
         elif args[2] == "mirror":
             mode = MIRROR
+        elif args[2] == "diff":
+            mode = DIFF
         elif args[2] != "raw":
             raise Error("Unknown send path")
         _cost(args[1], mode)
         return
+    var folder = String()
+    if len(args) == 2:
+        folder = String(args[1])
     for author in [FIRST, SECOND]:
-        var raw = _trial(author, RAW)
-        assert_equal(raw, _trial(author, REBUILD))
-        assert_equal(raw, _trial(author, MIRROR))
+        var raw = _trial(author, RAW, folder)
+        assert_equal(raw, _trial(author, REBUILD, folder))
+        assert_equal(raw, _trial(author, MIRROR, folder))
+        assert_equal(raw, _trial(author, DIFF, folder))
     _reject_mismatch()
+    _reject_retained()
     print("Both orders matched on live mark IDs and geometry after each exchange.")

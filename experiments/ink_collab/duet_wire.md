@@ -1,75 +1,90 @@
 # What crosses a Duet link
 
-Run `experiments/ink_collab/duet_wire.sh` from the repository root with Mojo on
-PATH and ymo in `../ymo` (or set `MOJO` and `YMO_ROOT`). This headless trial
-stages the current Duet module in a temporary directory. It copies both outgoing
-updates before either receive. Each path sends full updates and leaves both
-live Undo and Redo stacks intact.
+Duet sends a checked full update from a private outgoing copy per artist and
+opening. The live document keeps Undo and Redo. The outgoing document has no
+Undo manager and advances from the live document's state-vector difference.
+Only the sender sees that intermediate difference. Equal insertion clocks
+still require this step because Undo can change only the deletion set.
 
-- Mode 0 sends the original bytes.
-- Mode 1 rebuilds a fresh ymo array document without an Undo manager for each
-  full update, then encodes that document.
-- Mode 2 keeps one private outgoing document per artist and opening, without an
-  Undo manager. Each send advances it from the live document using the outgoing
-  document's state vector and then encodes a full snapshot. Only the sender
-  handles this intermediate difference. Even equal vectors need that step
-  because Undo can change only the deletion set.
+Both sends must pass before either receive. Duet compares insertion clocks and
+the complete deletion sets. For each deleted range it walks every covering
+block in the outgoing copy, requiring a deleted item with no payload or text.
+A preparation failure pauses the link, discards both copies and keeps the
+local edit. An explicit Link retries with fresh copies. There is no fallback
+to raw bytes. The two receives are sequential. A failure during the second
+receive cannot roll back the first.
 
-For each author, the test decodes all 20 sent frames in each mode. A tap and a
-1,024-point stroke are undone during Pause while each artist adds a different
-public mark. It checks the first offer's deletion spans, duplicate delivery,
-relinking, peer Undo and Redo, two deliberate restores, stale preview rejection
-and a final linked Undo of each restored mark. Every binary payload must match
-a fixture byte for byte. Both peers must agree on live order, geometry and item
-IDs, and all three paths must produce the same trace. The pre-Redo column
-counts payload occurrences across frames, including repeated sends.
+## Reproduce
 
-The control must expose both undone marks on the first offer. Both filtered
-variants must send zero deleted binary payloads, including from the other peer.
-Deletion clocks remain visible. After deliberate restoration the peer already
-has the geometry. On linked Undo its simultaneous outgoing update still carries
-that mark as live once, because both updates precede either receive. No send
-filter can withdraw a copy already shared.
+Run `experiments/ink_collab/duet_wire.sh` from the repository root with Mojo
+on PATH and ymo in `../ymo` (or set `MOJO` and `YMO_ROOT`). The script stages
+Duet in a temporary directory, captures both sends before delivery, and adds
+comparison branches only in that copy.
 
-This trial covers trusted, complete updates from the two fixed writers. A fresh
-reader cannot in general reconstruct a differential update without its base.
-The mirror test discards both outgoing copies before the last relink. It also
-injects an extra writer into the second outgoing copy in a separate run.
-A clock mismatch must pause the link before either frame leaves. The clock
-check cannot detect unrelated openings that reused identical writer IDs and
-clocks. Never reuse an outgoing copy across openings. No path retries a failed
-filtered send with raw bytes.
+| Mode | What crosses the link |
+| --- | --- |
+| 0 | Original unfiltered full update |
+| 1 | Full update rebuilt through a fresh reader for every send |
+| 2 | Duet's checked full update from a persistent outgoing copy |
+| 3 | Checked copy encoded against the receiving artist's state vector |
+
+Add `--yjs` for the independent Yjs 13.6.33 reader. It uses `NODE_PATH` or
+the offline npm cache. The script writes only the three full modes as
+`author-mode-index.bin` in a disposable directory. A fresh Yjs reader can
+open each of these independently. Mode 3 requires the receiver's prior state
+and is checked by the Mojo pair. Combine `--yjs --cost` to run all checks in
+one build.
+
+Each author undoes a tap and a 1,024-point stroke during Pause while both
+artists make separate public additions. The test decodes all 20 sends per
+mode and author. It compares visible item IDs, order and geometry after each
+exchange, including duplicate delivery, relinking, peer Undo and Redo, two
+deliberate restores, stale preview rejection and linked Undo of each restored
+stroke. It also discards both outgoing copies before the last relink.
+
+Two separate faults affect the second sender. One outgoing copy contains an
+extra writer. Another has matching clocks and deletions but a clean tombstone
+followed by a retained binary stroke in the same deleted range. Checking only
+the first block would miss it. The trial requires zero deliveries, a pause
+and cleared copies. For the retained stroke it also checks explicit retry and
+subsequent Undo and Redo.
 
 ## Observed frames
 
-Both writer orders passed all three paths on macOS. Each row gives
+All four paths passed for both writer orders on macOS. Each row gives
 the same counts for either choice of author, across 20 frames per run. The two
 sizes are the author's first offer after Pause and the author's subsequent
 merged offer, each in bytes. Payload counts include both directions.
 
 | Send path | First offer | Merged offer | Before deliberate Redo | All deleted payloads |
 | --- | ---: | ---: | ---: | ---: |
-| Current full update | 24,750 | 24,797 | 9 | 30 |
+| Raw full update | 24,750 | 24,797 | 9 | 30 |
 | Full update through a fresh reader | 112 | 159 | 0 | 0 |
-| Full update from an incremental mirror | 112 | 159 | 0 | 0 |
+| Checked full update from the mirror | 112 | 159 | 0 | 0 |
+| Checked difference from the mirror | 57 | 6 | 0 | 0 |
 
-The traces agreed on visible item IDs, order and geometry. Undo and Redo still
-worked on both sides. Both filters retained the original deletion clocks.
-The linked Undo with matching state vectors, scratch restart and stale preview
-checks passed. The mismatched second mirror paused the link with no deliveries.
+Mojo checked 160 frames. The traces agreed on visible item IDs, order and
+geometry. All filtered modes retained the deletion clocks and sent zero
+deleted payloads. The stale preview, equal-vector Undo, duplicate delivery,
+scratch restart and both fault tests passed. A clean relink restored exchange
+after the retained-item fault. Local Undo and Redo still worked.
+
+Yjs 13.6.33 independently checked the 120 full sends, including raw deleted
+payloads before receiver cleanup, visible order, IDs, geometry, clocks and
+deletions. It did not check the 40 differences.
 
 ## Measuring the cost
 
 Run `experiments/ink_collab/duet_wire.sh --cost`. After the correctness checks,
 each mode and fixture starts a separate process. The small drawing has eight
-16-point strokes, the line
-drawing has ten 1,024-point strokes, and the dot drawing has 1,000 taps.
+16-point strokes, the line drawing has ten 1,024-point strokes, and the dot
+drawing has 1,000 taps.
 Each artist starts with half the items inserted as one offline ymo batch.
 The first artist then draws and undoes one extra stroke of the same size
 through Duet. The test times the first link separately and keeps that artist's
 Redo available while the other adds seven taps through Duet.
 
-The exchange timer covers authorization, both full encodes, optional filtering
+The exchange timer covers authorization, both outgoing encodes, optional filtering
 and both receives. The outer timer also includes the draw action and local
 append. Both report median, minimum and maximum in microseconds. The last
 byte count is the sum of both outgoing frames. No packet copies are retained
@@ -80,7 +95,7 @@ on a shared machine, with no rendering, network or stress to a memory limit.
 Offline batches also have fewer Undo entries than a page drawn
 one gesture at a time.
 
-### Observed cost on macOS
+### Observed cost with deletion validation on macOS
 
 One run of each case used Mojo `-O1 -j 1` with assertions. Times are in
 milliseconds. Parentheses give the observed range of the seven linked taps.
@@ -89,39 +104,41 @@ whole process in MiB.
 
 | Drawing | Send | First link | Exchange median (range) | Linked draw median (range) | Peak RSS |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Small | Raw | 1.505 | 0.215 (0.207–0.225) | 0.241 (0.232–0.249) | 10.3 |
-| Small | Rebuild | 2.966 | 3.244 (3.154–3.351) | 3.269 (3.183–3.377) | 10.6 |
-| Small | Mirror | 2.763 | 0.252 (0.241–1.574) | 0.275 (0.264–1.604) | 10.4 |
-| Lines | Raw | 126.637 | 10.786 (10.336–10.838) | 10.815 (10.365–10.865) | 22.1 |
-| Lines | Rebuild | 249.875 | 264.885 (258.008–279.110) | 264.916 (258.047–279.145) | 26.5 |
-| Lines | Mirror | 269.945 | 10.435 (10.324–149.015) | 10.469 (10.354–149.063) | 25.9 |
-| Dots | Raw | 18.269 | 4.194 (4.190–4.272) | 4.367 (4.351–4.470) | 12.7 |
-| Dots | Rebuild | 35.679 | 41.700 (39.873–42.386) | 41.879 (40.074–42.561) | 13.8 |
-| Dots | Mirror | 35.089 | 4.728 (4.721–22.000) | 4.910 (4.892–22.211) | 14.2 |
+| Small | Raw | 1.498 | 0.215 (0.205–0.225) | 0.242 (0.230–0.249) | 10.4 |
+| Small | Rebuild | 2.738 | 3.023 (2.928–3.118) | 3.046 (2.957–3.141) | 10.6 |
+| Small | Mirror | 2.599 | 0.244 (0.231–1.493) | 0.266 (0.254–1.520) | 10.5 |
+| Small | Diff | 2.576 | 0.078 (0.075–1.329) | 0.099 (0.098–1.356) | 10.5 |
+| Lines | Raw | 125.261 | 10.283 (10.275–10.304) | 10.311 (10.302–10.352) | 21.8 |
+| Lines | Rebuild | 252.980 | 290.113 (285.762–308.873) | 290.152 (285.794–308.928) | 26.2 |
+| Lines | Mirror | 370.916 | 11.116 (11.095–167.522) | 11.158 (11.125–167.580) | 25.9 |
+| Lines | Diff | 262.199 | 0.089 (0.087–126.685) | 0.114 (0.112–126.743) | 24.7 |
+| Dots | Raw | 15.747 | 4.014 (3.992–4.110) | 4.176 (4.158–4.282) | 12.9 |
+| Dots | Rebuild | 33.912 | 37.839 (37.645–42.012) | 38.031 (37.812–42.170) | 13.9 |
+| Dots | Mirror | 38.307 | 5.797 (4.851–24.000) | 6.118 (5.042–24.211) | 14.3 |
+| Dots | Diff | 49.796 | 0.626 (0.598–27.434) | 0.854 (0.822–27.706) | 13.9 |
 
-All nine processes completed. For the lines, both filters reduced the final
-two-way transfer from 517,202 to 492,608 bytes. The mirror kept the median
-linked draw near the raw result while avoiding roughly 254 ms per draw
-compared with rebuilding. Its 270 ms first link and 149 ms slowest linked
-draw could still interrupt drawing. The initial exchange prepares both
-snapshots before receiving either one, so the outgoing copies still need
-the other artist's initial work on the next send. The timer records a range
-and does not identify which sample was slowest.
+All twelve processes completed. On ten long strokes the final two-way
+transfer was 517,202 bytes raw, 492,608 bytes with either full filter and
+59 bytes with the checked difference. The latter cut median linked draw
+time from 11.158 ms for the checked full mirror to 0.114 ms. It still took
+262 ms to link and 127 ms for the slowest linked tap. Both outgoing copies
+must still import the other artist's initial work on the next send. The
+reported range does not identify which sample was slowest.
 
-## Decision for the local demo
+## Limits
 
-Prefer the mirror for these two trusted pages if occasional stalls on large
-drawings are acceptable. Keep each mirror private to its artist and opening.
-On a send failure, pause and preserve the local edit. Require a new link
-action to retry with fresh scratch. The test exercises rejection before
-delivery, without simulating a failure between the two receives.
+The two artists are fixed, trusted writers. Mode 3 uses each actual peer's
+current state vector, sampled before either receive. It still sends deletions
+when clocks match. A different recipient or a restarted page needs its own
+current vector. Never reuse an outgoing copy across openings. Clocks and
+deletion sets cannot identify unrelated drawings with the same writers and
+histories.
 
-The evidence depends on this ymo version collecting deleted binary items in
-an untracked array. State vectors only check clocks. Before offering a stronger
-privacy guarantee, verify that every deleted live-document range maps to
-content-free blocks in the mirror. The ymo helpers
-`create_delete_set_from_store` and `get_item` expose those ranges and blocks.
-That extra runtime check was not benchmarked here. These measurements do not
-cover native input latency, retained memory over long sessions, concurrent
-writers outside the fixed pair, missing dependencies or erasure of data that
-has already been shared.
+The full modes echo a previously shared stroke once on linked Undo because
+each artist encodes before receiving the other's deletion. The difference
+omitted that echo in this schedule. No update can erase what a peer already
+saw. Clock and deletion metadata still cross the link.
+
+This headless trial does not measure native input latency, retained memory over
+long sessions, pages with many fragmented deletion ranges, missing dependencies
+or writers beyond the fixed pair.

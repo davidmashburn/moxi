@@ -1,5 +1,8 @@
 # Sharing committed strokes in an existing drawing
 
+This compares two ways to share strokes. [Duet now checks outgoing
+copies](duet_wire.md) before sharing.
+
 Run `experiments/ink_collab/stroke_privacy.sh` with Mojo and the sibling
 ymo checkout. The test uses Yjs 13.6.33 via `NODE_PATH` or npm’s offline
 cache with scripts disabled. It keeps the trial files in a temporary

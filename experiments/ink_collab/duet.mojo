@@ -8,8 +8,13 @@ from moxi_vector.archive import decode_mark, encode_mark
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Mark, Studio
 from ymo.any import any_bytes_data
-from ymo.doc import can_undo as has_undo, can_redo as has_redo, get_item, relative_from_index
-from marks import Strokes
+from ymo.binary import bytes_equal
+from ymo.delete_set import delete_sets_equal
+from ymo.doc import (
+    Doc, can_undo as has_undo, can_redo as has_redo, create_delete_set_from_store,
+    get_item, relative_from_index,
+)
+from marks import ROOT, Strokes
 
 
 comptime FIRST = 0
@@ -34,6 +39,8 @@ comptime FORWARD = "duet.redo"
 comptime LINK = "duet.link"
 comptime SAVE = "duet.save"
 comptime EXCHANGE = "duet.exchange"
+comptime CONTENT_DELETED = 1
+comptime PAUSED_ERROR = "Link paused. Your work is here. Link again to retry."
 
 
 def _color(artist: Int) -> UInt32:
@@ -82,10 +89,33 @@ struct _Artist(Movable):
         return self.ticket > 0 and not get_item(doc, doc.store.client_id, self.clock).deleted
 
 
+@no_inline
+def _advance(mut mirror: Doc, live: Doc) raises:
+    # Even equal insertion clocks can hide a new Undo. Only this sender sees
+    # the unfiltered difference. The mirror has no Undo manager or local edits.
+    mirror.apply_update(live.encode_diff(mirror.encode_state_vector()), "peer")
+    if not bytes_equal(mirror.encode_state_vector(), live.encode_state_vector()):
+        raise Error("Incomplete outgoing history")
+    var deletions = create_delete_set_from_store(live)
+    if not delete_sets_equal(deletions, create_delete_set_from_store(mirror)):
+        raise Error("Outgoing deletions differ")
+    for i in range(len(deletions.clients)):
+        for span in deletions.ranges_by_client[i]:
+            var clock = span.clock
+            while clock < span.clock + span.length:
+                var block = get_item(mirror, deletions.clients[i], clock)
+                if (not block.deleted or block.kind != CONTENT_DELETED
+                        or block.payload.byte_length() != 0 or block.text.byte_length() != 0
+                        or block.clock + block.length <= clock):
+                    raise Error("Outgoing history retained deleted content")
+                clock = block.clock + block.length
+
+
 struct Duet(Movable):
     var linked: Bool
     var status: String
     var _artists: List[_Artist]
+    var _outgoing: List[Doc]
     var _bus: CapabilityBus
     var _serial: Int
 
@@ -93,6 +123,7 @@ struct Duet(Movable):
         self.linked = False
         self.status = "Save SVG keeps an editable picture without Undo history. Save before closing."
         self._artists = [_Artist(11), _Artist(22)]
+        self._outgoing = List[Doc]()
         self._serial = 0
         self._bus = CapabilityBus()
         self._register(SAVE, "Save this page as editable Ink SVG")
@@ -118,6 +149,7 @@ struct Duet(Movable):
         if not enabled:
             if name == LINK or name == EXCHANGE:
                 self.linked = False
+                self._outgoing.clear()
             if name == READ or name == PROPOSE or name == APPLY:
                 for i in range(2):
                     self._artists[i].clear()
@@ -162,16 +194,30 @@ struct Duet(Movable):
         return decode_mark(self._artists[artist].preview)
 
     @no_inline
+    def _prepare(mut self, artist: Int) raises -> List[UInt8]:
+        _advance(self._outgoing[artist], self._artists[artist].strokes._doc)
+        return self._outgoing[artist].encode_update()
+
+    @no_inline
     def _exchange(mut self) raises:
         if not self.linked:
             return
         if not self._allow(EXCHANGE, -1, CALLER_SYSTEM, False):
             self.linked = False
+            self._outgoing.clear()
             return
-        var left = self._artists[FIRST].strokes.update()
-        var right = self._artists[SECOND].strokes.update()
-        self._artists[FIRST].strokes.receive(right)
-        self._artists[SECOND].strokes.receive(left)
+        try:
+            if len(self._outgoing) == 0:
+                # Scratch readers belong only to this pair of fixed writers.
+                self._outgoing = [Doc(103, ROOT, "array"), Doc(104, ROOT, "array")]
+            var left = self._prepare(FIRST)
+            var right = self._prepare(SECOND)
+            self._artists[FIRST].strokes.receive(right)
+            self._artists[SECOND].strokes.receive(left)
+        except:
+            self.linked = False
+            self._outgoing.clear()
+            self.status = PAUSED_ERROR
 
     @no_inline
     def draw(mut self, artist: Int, var stroke: Mark) raises:

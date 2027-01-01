@@ -281,7 +281,7 @@ struct DuetView:
         _label(packet, 10, "Ink duet", Rect(dx + PAPER_X, dy + 15, 151, 50), 28, _INK, 700)
         _label(packet, 11, "Draw on either page. Reflect mirrors your last stroke.",
                Rect(dx + 182, dy + 13, 440, 28), 15, _MUTED)
-        _label(packet, 12, "Linked · both pages receive edits and history" if app.linked else "Separate pages · Link can share undone strokes",
+        _label(packet, 12, "Linked · strokes and Undo reach both pages" if app.linked else "Separate pages · Link shares edits from both pages",
                Rect(dx + 182, dy + 39, 440, 28), 14, _ACCENT if app.linked else _MUTED, 600)
         _control(packet, self.input, SECOND, SYNC, "Pause", "U", dx + PAUSE_X, dy + LINK_Y, 106, app.linked, app.linked)
         _control(packet, self.input, FIRST, SYNC, "Link pages", "L", dx + LINK_X, dy + LINK_Y, 130, not app.linked, not app.linked)

@@ -58,10 +58,15 @@ macOS save panel. Large exports can block the window.
 ## What gets shared
 
 Each pen-up adds one native [mark](marks.md) to that artist’s ymo array.
-Link exchanges complete updates. [An undone stroke can still be read
-from those bytes](stroke_privacy.md). Pause stops new exchanges until
-Link, which sends retained history from the paused interval. While linked,
-each committed edit and history operation exchanges updates again. The
+Pause stops exchanges until you link again. Link shares the visible
+strokes on both pages. While linked, each committed edit, Undo and
+Redo sends another update. [Duet checks both outgoing copies](duet_wire.md)
+for deleted stroke data before either page receives anything. If a check
+fails, both pages pause. Your local edits and Undo history survive.
+
+A stroke you draw and undo while paused leaves a clock and a deletion
+record. Its shape stays local unless you restore it. Undo cannot take
+back a stroke the other artist already saw. The
 [model](duet.mojo) checks each operation through Moxi’s capability bus.
 The trusted window supplies the caller and maps gestures to approvals.
 
