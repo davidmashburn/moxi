@@ -158,6 +158,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/quick_mask_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/mask_paint_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_rotation_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_scale_gather_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/scale_handles_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/mask_transform_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/mask_history_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/mask_runs_check.mojo
