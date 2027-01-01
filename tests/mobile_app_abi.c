@@ -557,12 +557,32 @@ void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, u
     }
     wave_circles++;
 }
+#if MOXI_TEST_VECTOR_EDITOR
+static float expected_tile_extent;
+#endif
 void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
                            int32_t pixel_width, int32_t pixel_height,
                            float left, float top, float right, float bottom, int32_t replace) {
     (void)replace;
     moxi_host_bitmap(pixels, byte_count, pixel_width, pixel_height,
                      left, top, right-left, bottom-top, 1);
+#if MOXI_TEST_VECTOR_EDITOR
+    if (expected_tile_extent) {
+        const int step = expected_tile_extent >= 32 ? 1 : (int)(32 / expected_tile_extent);
+        const int area = step * step;
+        // In the 402 by 662 page fixture, the tile starts at page (0,0).
+        const float scale = expected_tile_extent / 64;
+        assert(left == 201 * (1 - scale) && top == 118 + 331 * (1 - scale));
+        assert(right - left == expected_tile_extent && bottom - top == expected_tile_extent);
+        assert(pixel_width == 64 / step && pixel_height == pixel_width);
+        assert(byte_count == pixel_width * pixel_height * 4 && !replace);
+        // The one placed pixel sits at the corner of a zero-padded tile.
+        assert(pixels[3] == (128 + area / 2) / area);
+        if (pixels[3]) assert(pixels[0] == 210 && pixels[1] == 20 && pixels[2] == 120);
+        for (int i = 7; i < byte_count; i += 4) assert(!pixels[i]);
+        expected_tile_extent = 0;
+    }
+#endif
 }
 
 void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
@@ -881,6 +901,14 @@ static void exercise_hosted_layout_viewport(void) {
 
 #if MOXI_TEST_SPRING
 static void near(float a, float b) { assert(fabsf(a-b) < 0.0001f); }
+#endif
+
+#if MOXI_TEST_VECTOR_EDITOR
+static void check_pixel_zoom(int command, float extent) {
+    expected_tile_extent = extent;
+    moxi_app_input(MOXI_APP_SHORTCUT, command, 0, 0);
+    assert(!frame(0) && scene_bitmaps == 1 && !expected_tile_extent && ink_records == 2);
+}
 #endif
 
 int main(void) {
@@ -1878,6 +1906,10 @@ int main(void) {
     assert(!frame(0) && scene_bitmaps == 1);
     cache_enabled = 0;
     assert(!frame(0) && scene_bitmaps == 1);
+    // Zoom through every reduced source size and return to full resolution.
+    check_pixel_zoom(MOXI_INK_COMMAND_ACTUAL, 64);
+    for (int i = 0; i <= 6; i++) check_pixel_zoom(MOXI_INK_COMMAND_SMALLER, 32.f / (1 << i));
+    check_pixel_zoom(MOXI_INK_COMMAND_ACTUAL, 64);
     assert(!frame(0) && ink_cursor == 2);
     moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
     assert(!frame(0) && ink_records == 3 && ink_journal[2][0] == 1);

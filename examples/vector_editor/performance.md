@@ -755,3 +755,35 @@ at `74adea4b` and once with the updated sources. Each line reports the
 case, PNG byte count, call count and elapsed nanoseconds. The separate
 `png_lines_check.mojo` and `png_lines_validate.py` checks in
 `scripts/test_vector_editor.sh` compare decoded pixels at 20 widths.
+
+## Bitmap previews at low zoom
+
+Ink reduces each visible 64 × 64 bitmap tile after applying its mask and
+effects. The host receives the same destination edges at every resolution.
+The source size changes in powers of two. Each preview sample averages
+alpha over its square block and weights color by alpha. The host then samples
+the preview. Filtering depends on the host and view transform. Aliasing
+is still possible.
+
+| Zoom | Source per tile | Bytes for 1,024 tile submissions |
+| ---: | ---: | ---: |
+| Above 25% | 64 × 64 | 16 MiB |
+| 25% | 32 × 32 | 4 MiB |
+| 12.5% | 16 × 16 | 1 MiB |
+| 6.25% | 8 × 8 | 256 KiB |
+| 3.125% | 4 × 4 | 64 KiB |
+| 1.5625% | 2 × 2 | 16 KiB |
+| 0.78125% and below | 1 × 1 | 4 KiB |
+
+These are RGBA payload sizes before host clipping. A presenter reuses up
+to 4 KiB of scratch space. Reducing the source saves transfer and host
+copying work. It still reads the full tile on each submission. Drawing a
+cached layer without changes can skip those submissions altogether.
+
+Run `mojo run -j 2 -D ASSERT=all -I src tests/vector_editor/pixel_overview_check.mojo`
+to compare every output channel against an independent calculation and
+time 1,024 reductions per level. The timing loop reuses one tile and
+changes its alpha values. It excludes masks, effects, display, input and
+storage. The native ABI check follows a translucent pixel from actual size
+through all six reductions and back. The browser workflow checks stripes
+over a vector background, brush edits and undo at 6.25%.
