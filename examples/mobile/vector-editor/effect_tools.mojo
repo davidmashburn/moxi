@@ -2,7 +2,7 @@
 from moxi import app_host as h
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
-from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
+from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, FULL_OPACITY, BRIGHTNESS,
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER)
 from curve_tools import CurvePanel
 from moxi.pixel_curves import PixelCurves
@@ -37,6 +37,7 @@ comptime RAISE = LOWER+1
 comptime PICK = RAISE+1
 comptime CHOICES = 12
 comptime BAKE = PICK+CHOICES
+comptime OPACITY = BAKE+1
 
 
 def _name(kind: Int) -> String:
@@ -229,6 +230,9 @@ struct EffectPanel(Movable):
                 else:
                     return
                 stack.replace(self.index,item)
+            elif id == OPACITY:
+                item.opacity = Int(h.clamp(x,0,1)*Float32(FULL_OPACITY)+0.5)
+                stack.replace(self.index,item)
             elif id == PREVIOUS or id == NEXT or id == EARLIER or id == LATER:
                 var target = self.index+(-1 if id == PREVIOUS or id == EARLIER else 1)
                 if not 0 <= target < len(stack):
@@ -271,7 +275,8 @@ struct EffectPanel(Movable):
 
     def controls(self, mut curves: Optional[CurvePanel], left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
-        var top = bottom-Float32(244 if self.picking else 144)
+        var show_opacity = len(self.draft) > 0 and not self.picking and not self.editing and not self.confirming
+        var top = bottom-Float32(244 if self.picking else 194 if show_opacity else 144)
         h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
         if self.confirming:
             h.text(4,left+4,top,rail-8,30,"Visible effects become pixels.",14,weight=h.WEIGHT_BOLD,color=paper)
@@ -375,3 +380,8 @@ struct EffectPanel(Movable):
         h.control_state(EDIT,count > 0,False)
         h.button(BAKE,left+3*cell,top+100,cell-4,44,"Bake","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(BAKE,self.can_bake(),False)
+        if show_opacity:
+            h.text(5,left+4,top+150,110,44,String("Opacity ",item.opacity,"%"),14,color=paper)
+            h.slider(OPACITY,left+116,top+150,rail-116,44,"Effect opacity",
+                     Float32(item.opacity)/Float32(FULL_OPACITY),accent,panel)
+            h.control_state(OPACITY,True,False)
