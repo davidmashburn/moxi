@@ -3081,6 +3081,60 @@ def exercise(page, args):
     expect_red((513,382,210,210),(512,382,32,32))
     print("Passed single-pixel painting, layer movement and masks at 6400%")
 
+    # Pan and inspect without handing any contacts to the active pencil.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(12/255))
+    page.mouse.click(512,382)
+    expect_red((512,382,210,210))
+    before_pan = export(title=MIXED_EDITABLE)
+    click("Layers, layer 2","Zoom","Pan","+")
+    expect(page.get_by_text("200%",exact=True)).to_be_visible()
+    drag(500,300,580,340)
+    expect_red((592,422,210,210),(512,382,32,32))
+    click("+")
+    expect_red((672,462,210,210))
+    click("−")
+    expect_red((592,422,210,210))
+    def pan_contact(device, events):
+        page.evaluate("""([device,events])=>{
+            const c=document.querySelector("canvas");
+            for (const [id,kind,x,y] of events)
+                c.dispatchEvent(new PointerEvent("pointer"+kind,{pointerType:device,pointerId:id,
+                    clientX:x,clientY:y,button:0,buttons:kind==="up"||kind==="cancel"?0:1,pressure:.5}));
+        }""",[device,events])
+    pan_contact("pen",[[79,"down",300,380],[79,"move",220,340],[79,"cancel",0,0]])
+    expect_red((512,382,210,210))
+    pan_contact("touch",[[71,"down",412,382],[72,"down",612,382],
+                         [71,"move",312,382],[72,"move",712,382],[71,"up",312,382],
+                         [72,"move",760,362],[72,"up",760,362]])
+    expect(page.get_by_text("400%",exact=True)).to_be_visible()
+    expect_red((560,362,210,210),(512,382,32,32))
+    capture("zoom-pan")
+    click("Done")
+    expect(button("Layers, layer 2")).to_be_visible()
+    assert export(title=MIXED_EDITABLE) == before_pan
+    page.mouse.click(432,362)
+    expect_red((432,362,210,210))
+    click("Fit")
+    expect_red((480,382,210,210),(512,382,210,210))
+    click("Undo")
+    assert export(title=MIXED_EDITABLE) == before_pan
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    click("Layers, layer 2","Zoom")
+    capture("pan-entry-compact")
+    click("Pan","1:1")
+    expect(page.get_by_text("100%",exact=True)).to_be_visible()
+    for name in ("−","+","Fit","Done","1:1"):
+        expect(button(name)).to_be_in_viewport()
+    capture("pan-compact")
+    page.keyboard.press("Escape")
+    expect(button("Layers, layer 2")).to_be_visible()
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    print("Passed mouse pan, stylus cancel, pinch to drag, compact controls and edit after pan")
+
     # A narrow tip follows the stroke even without pen axes. A right
     # angle turns the long axis at the corner without changing spacing.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')

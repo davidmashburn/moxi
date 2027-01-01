@@ -932,6 +932,28 @@ int main(void) {
     assert(!frame(0) && first_ink_x == 120 && first_ink_y == 200 && first_ink_width == 12);
     moxi_app_input(MOXI_HOST_TOUCH_END, 8, 220, 200);
     moxi_app_input(MOXI_HOST_TOUCH_END, 7, 20, 200);
+    // Pan with synthetic pen samples, ignoring prediction and a palm
+    // that happens to have the very same contact ID.
+    moxi_app_input(MOXI_APP_ACTION, 108, 0, 0);  // Layers
+    moxi_app_input(MOXI_APP_ACTION, 1420, 0, 0); // Zoom
+    moxi_app_input(MOXI_APP_ACTION, 1424, 0, 0); // Pan
+    assert(!frame(0) && first_ink_width == 12);
+    MoxiInkSample hand = {.pointer_id=71, .sample_id=1, .phase=MOXI_INK_BEGIN,
+        .timestamp=1, .x=110, .y=170, .pressure=.6f, .flags=MOXI_INK_PENCIL};
+    moxi_app_ink_input(&hand);
+    float anchor = first_ink_x;
+    hand.phase=MOXI_INK_UPDATE; hand.flags |= MOXI_INK_PREDICTED; hand.x=220;
+    moxi_app_ink_input(&hand);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 71, 80, 200);
+    moxi_app_input(MOXI_HOST_TOUCH_UPDATE, 71, 10, 200);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 71, 10, 200);
+    assert(!frame(0) && first_ink_x == anchor);
+    hand.flags=MOXI_INK_PENCIL; hand.x=180; hand.sample_id++;
+    moxi_app_ink_input(&hand);
+    hand.phase=MOXI_INK_END;
+    moxi_app_ink_input(&hand);
+    assert(!frame(0) && first_ink_x == anchor+70 && ink_records == 2);
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_ESCAPE, 0, 0);
     moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_FIT, 0, 0);
     assert(!frame(0) && ink_points == 2 && first_ink_x == 100 && first_ink_y == 180);
     assert(first_ink_width == 6 && ink_records == 2);

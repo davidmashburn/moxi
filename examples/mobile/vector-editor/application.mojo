@@ -1,4 +1,5 @@
 """Portable native ink workspace. App state belongs to one document window."""
+import navigation as nav
 import gradient_tools as gradients
 import texture_panel as textures
 import selection_tools as slots
@@ -627,6 +628,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var focused: Bool
     var outlines: Bool
     var outline_cache: Bool
+    var hand: nav.Hand
     var zoom_editing: Bool
     var zoom_text: String
     var showing_layers: Bool
@@ -752,6 +754,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.camera = Camera()
         self.zoom_editing = False
         self.zoom_text = String()
+        self.hand = nav.Hand()
         self.history_tap = HistoryTap()
         self.paper_top = 0
         self.layers_left = 0
@@ -903,8 +906,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.trim()
         var old = self.page
         if self.paper_top != top+50 or self.paper_bottom != bottom:
-            self.camera.navigating = False
-            self.camera.tracking = False
+            self.hand.release(self.camera)
         self.paper_top = top+50
         self.paper_bottom = bottom
         self.wide_tune = width-16 >= 470 and bottom-self.paper_top < 286
@@ -1101,6 +1103,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.export_job.issue = ExportIssue.NONE
         if result >= files.FILE_EXPORT_SAVED:
             files.acknowledge_hosted_file_export()
+        if self.hand.active:
+            self.hand.controls(page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
+            h.end()
+            return keep_loading or selecting or exporting or self.pending_total > 0
         var idle = not self.busy() and not self.camera.navigating and self.journal.status != log.WAITING
         if self.pixel.quick:
             self.quick_controls(width,top,bottom,idle and not self.pixel.quick_pending())
@@ -2761,12 +2767,14 @@ struct App(h.HostedApp, docs.HostedDocuments):
             h.control_state(LAYER_RAISE,ready and pos+1 < n,False)
             h.control_state(LAYER_TOP,ready and pos+1 < n,False)
         if self.zoom_editing:
-            h.button(VIEW_ZOOM,left,y-50,56,44,"Back","",h.STYLE_TOOL,PANEL,PAPER,14)
-            h.text_field(ZOOM_FIELD,left+60,y-50,rail-206,44,self.zoom_text,"0.1–6400","Zoom percent",16,PAPER,CHROME,ACCENT)
-            h.text(6,left+rail-144,y-50,20,44,"%",14,color=PAPER)
-            h.button(ZOOM_SET,left+rail-122,y-50,62,44,"Apply","",h.STYLE_TOOL,ACCENT,CHROME,14)
+            h.button(VIEW_ZOOM,left,y-50,48,44,"Back","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.text_field(ZOOM_FIELD,left+52,y-50,rail-232,44,self.zoom_text,"0.1–6400","Zoom percent",16,PAPER,CHROME,ACCENT)
+            h.text(6,left+rail-178,y-50,18,44,"%",14,color=PAPER)
+            h.button(ZOOM_SET,left+rail-158,y-50,54,44,"Apply","",h.STYLE_TOOL,ACCENT,CHROME,14)
             h.control_state(ZOOM_SET,idle and parse_zoom(self.zoom_text) > 0,False)
-            h.button(ZOOM_ACTUAL,left+rail-56,y-50,56,44,"1:1","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.button(ZOOM_ACTUAL,left+rail-100,y-50,48,44,"1:1","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.button(nav.PAN,left+rail-48,y-50,48,44,"Pan","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(nav.PAN,idle,False)
             h.control_state(ZOOM_ACTUAL,idle,False)
         else:
             var deg = self.camera.angle*90/QUARTER
@@ -5089,6 +5097,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.shape.letters.action(Int(id),x)
         elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE or SPIRAL <= Int(id) <= SPIRAL_LAST:
             self.shape.action(Int(id),x)
+        elif self.showing_layers and self.zoom_editing and id == nav.PAN:
+            self.showing_layers = False
+            self.zoom_editing = False
+            self.hand.enter(self.camera)
         elif self.showing_layers and id == VIEW_ZOOM:
             self.zoom_editing = not self.zoom_editing
             self.zoom_text = zoom_label(self.page.scale)
@@ -6072,6 +6084,23 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return
         if self.journal.status == log.WAITING:
             return
+        if self.hand.active:
+            if kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.hand.action(self.camera,self.page.scale,id)
+            elif kind == h.SHORTCUT:
+                if id == shortcuts.KEY_ESCAPE or id == shortcuts.KEY_FIT:
+                    self.hand.action(self.camera,self.page.scale,Int32(nav.DONE if id == shortcuts.KEY_ESCAPE else nav.FIT))
+            elif kind == h.POINTER_CANCEL:
+                if self.hand.source != nav.PEN:
+                    self.hand.point(self.camera,Contact(Int(id),x,y),self.hand.source,False,False,True)
+            elif (kind == h.POINTER_DOWN or kind == h.POINTER_MOVE or kind == h.POINTER_UP
+                    or kind == h.TOUCH_BEGIN or kind == h.TOUCH_UPDATE or kind == h.TOUCH_END):
+                var begin = kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN
+                var touch = kind == h.TOUCH_BEGIN or kind == h.TOUCH_UPDATE or kind == h.TOUCH_END
+                if not begin or self.paper_top <= y < self.paper_bottom:
+                    self.hand.point(self.camera,Contact(Int(id),x,y),nav.TOUCH if touch else nav.MOUSE,
+                                    begin,kind == h.POINTER_UP or kind == h.TOUCH_END,False)
+            return
         if self.guides.placing:
             if ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE) or
                     ((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == guide_ui.CANCEL_POINT)):
@@ -6469,6 +6498,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
         return tilt_nib(Float64(event.altitude),Float64(event.azimuth-self.page.view.angle),event.flags)
 
     def ink_input(mut self, event: h.InkInput):
+        if self.hand.active:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_UPDATE or event.phase == h.INK_END or
+                     (event.phase == h.INK_BEGIN and self.paper_top <= event.y < self.paper_bottom))):
+                self.hand.point(self.camera,Contact(Int(event.pointer_id),event.x,event.y),nav.PEN,
+                                event.phase == h.INK_BEGIN,event.phase == h.INK_END,event.phase == h.INK_CANCEL)
+            return
         if self.pixel.job and (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves
                                or self.pixel.job.value()[].warping()):
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
