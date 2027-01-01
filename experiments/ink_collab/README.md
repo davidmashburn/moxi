@@ -193,7 +193,8 @@ Each note includes reproduction instructions.
   [Reading the SQLite rows](publish_clean.md) shows what happens
   when one artist starts filtering in an existing room.
 - [Revoking permission](sharing.md) compares checking once on Share
-  with checking the grant before every publication.
+  with checking the grant before every publication. [Undo while a send
+  waits](late_publish.md) shows why the private revision matters too.
 - [An interrupted Share](live-crash.md) tests both sides of a local
   outbox commit while the other artist stays open.
 - [Palette permissions](worker.md) separate a local read, a suggestion and
