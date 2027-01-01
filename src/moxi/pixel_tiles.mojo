@@ -871,7 +871,8 @@ struct PixelPlane(Movable):
 
     def _brush_row(mut self, x: Int, y: Int, var bits: UInt64, source: UInt32,
                    erase: Bool, mut weights: List[UInt8], mut colors: List[UInt32],
-                   tone: PixelTone, mut columns: List[ColorSum], flow: Int = NO_BUILDUP) raises:
+                   tone: PixelTone, mut columns: List[ColorSum], flow: Int = NO_BUILDUP,
+                   inks: List[UInt32] = List[UInt32]()) raises:
         """Apply a clipped brush row, keeping peak coverage unless spraying."""
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
                 or len(weights) != TILE_SIDE or len(colors) != TILE_SIDE
@@ -927,7 +928,7 @@ struct PixelPlane(Movable):
         if flow != NO_BUILDUP:
             bits = self._spray(key,offset,bits,weights,flow,level,selected,first,end,colors)
             if bits:
-                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase,inks)
             return
         if level < 0 or self._alpha_locked or retouch:
             for i in range(first,end):
@@ -960,7 +961,7 @@ struct PixelPlane(Movable):
             if retouch:
                 self._write_row(key,offset,y,bits,colors)
             else:
-                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase,inks)
 
     def _spray(mut self, key: Int, offset: Int, var bits: UInt64, mut weights: List[UInt8],
                flow: Int, level: Int, selected: MaskRow, first: Int, end: Int,
@@ -1121,13 +1122,16 @@ struct PixelPlane(Movable):
 
     def _paint_row_once(mut self, x: Int, y: Int, mask: UInt64, source: UInt32,
                         mut scratch: List[UInt32], level: Int, weights: List[UInt8],
-                        erase: Bool = False) raises:
+                        erase: Bool = False, inks: List[UInt32] = List[UInt32]()) raises:
         """Blend over row_before_edit. Pass 255 for full strength or -1
         for per-cell weights, including any selection coverage.
+        A stamp can supply RGB for each active bit. Its alpha is already
+        in the weights. The brush still supplies the overall opacity.
         """
         comptime assert TILE_SIDE == 64
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
                 or len(scratch) != TILE_SIDE or len(weights) != TILE_SIDE
+                or (len(inks) and (len(inks) != TILE_SIDE or level != -1 or erase))
                 or (self.width-x < TILE_SIDE and mask >> UInt64(self.width-x))):
             self.cancel()
             raise Error("Invalid layer paint mask")
@@ -1136,6 +1140,7 @@ struct PixelPlane(Movable):
             return
         var key, offset = _address(x,y)
         var selected = mask
+        var pending = self._index.get(key,-1) if len(inks) else -1
         if level == 255 and key not in self._tiles:
             if self._alpha_locked or erase:
                 return
@@ -1157,7 +1162,12 @@ struct PixelPlane(Movable):
                     if not alpha or (self._alpha_locked and not (dest & 255)):
                         selected &= ~bit
                         continue
-                    scratch[i] = source if alpha == 255 and not self._alpha_locked else self._over(dest,source,alpha)
+                    var ink = (inks[i] | 255) if len(inks) else source
+                    scratch[i] = ink if alpha == 255 and not self._alpha_locked else self._over(dest,ink,alpha)
+                # A stronger stamp can restore the original color over an
+                # earlier, weaker mark. Compare to the visible preview then.
+                if pending >= 0:
+                    dest = _sample(self._pending[pending].data,offset+i*4)
                 if scratch[i] == dest:
                     selected &= ~bit
         if selected:

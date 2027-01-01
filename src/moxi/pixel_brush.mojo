@@ -206,16 +206,30 @@ struct PixelBrush(ImplicitlyCopyable):
         var weights = List[UInt8](length=TILE_SIDE,fill=0)
         var colors = List[UInt32](length=TILE_SIDE,fill=0)
         var columns = List[ColorSum]()
+        var inks = List[UInt32]()
+        if frame.tip.colored() and not self.erase and not plane.painting_mask():
+            inks = List[UInt32](length=TILE_SIDE,fill=0)
         for row in range(top,bottom):
             var dy = Float64(row)+0.5-y
             var start,stop = frame._span(x,dy,left,right)
             if start >= stop:
                 continue
             for base in range(start//TILE_SIDE*TILE_SIDE,stop,TILE_SIDE):
-                var bits = frame._row(x,dy,max(start,base),min(stop,base+TILE_SIDE),
-                                      base,strength,weights)
+                var first = max(start,base)
+                var end = min(stop,base+TILE_SIDE)
+                var bits = UInt64(0)
+                if len(inks):
+                    for col in range(first,end):
+                        var pixel = frame.rgba(Float64(col)+0.5-x,dy)
+                        var weight = (Int(pixel & 255)*Int(strength)+127)//255
+                        if weight:
+                            inks[col-base] = pixel
+                            weights[col-base] = UInt8(weight)
+                            bits |= UInt64(1) << UInt64(col-base)
+                else:
+                    bits = frame._row(x,dy,first,end,base,strength,weights)
                 if bits:
-                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone,columns,flow)
+                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone,columns,flow,inks)
 
     def _sweep(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
                raw: Float64, mut work: Int, flow: Int, nib: PixelNib, strength: UInt8,

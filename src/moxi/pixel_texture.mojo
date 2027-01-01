@@ -49,10 +49,10 @@ struct PixelTexture(ImplicitlyCopyable):
         self.pattern = pattern
         self.tip = SampledTip()
 
-    def set_stamp(mut self, enabled: Bool):
+    def set_stamp(mut self, enabled: Bool, colored: Bool = False):
         """Freeze current coverage for the tip, independent of texture scale and depth."""
         if enabled and (self.kind == ALPHA or self.kind == DARKNESS):
-            self.tip = SampledTip(self.pattern,self.kind == DARKNESS)
+            self.tip = SampledTip(self.pattern,self.kind == DARKNESS,colored)
         else:
             self.tip = SampledTip()
 
