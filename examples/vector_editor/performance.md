@@ -775,10 +775,19 @@ is still possible.
 | 1.5625% | 2 × 2 | 16 KiB |
 | 0.78125% and below | 1 × 1 | 4 KiB |
 
-These are RGBA payload sizes before host clipping. A presenter reuses up
-to 4 KiB of scratch space. Reducing the source saves transfer and host
-copying work. It still reads the full tile on each submission. Drawing a
-cached layer without changes can skip those submissions altogether.
+These are RGBA payload sizes before host clipping. The active bitmap layer
+keeps up to 1 MiB of reduced RGBA or 4,096 tiles, whichever comes first.
+The directory, allocator overhead and up to 4 KiB of reduction scratch
+are extra. This cache holds one resolution and one committed layer.
+Moving the layer or the viewport changes placement without changing its
+pixels. Editing pixels, masks or effects invalidates the entire set, as
+does switching to a different reduction level. Live edits and previews
+use the normal presenter. A cached host image can skip submission entirely.
+
+A miss examines one replacement candidate. Tiles drawn in the current
+or preceding pass stay protected. This keeps part of an oversized view
+available on repeat scans, but it can take several passes to admit new
+tiles after a pan.
 
 Run `mojo run -j 2 -D ASSERT=all -I src tests/vector_editor/pixel_overview_check.mojo`
 to compare every output channel against an independent calculation and
@@ -787,3 +796,32 @@ changes its alpha values. It excludes masks, effects, display, input and
 storage. The native ABI check follows a translucent pixel from actual size
 through all six reductions and back. The browser workflow checks stripes
 over a vector background, brush edits and undo at 6.25%.
+
+### Cost of rebuilding a bitmap view
+
+Run `mojo run -j 2 -O3 -D ASSERT=all -I src tests/vector_editor/pixel_overview_bench.mojo`.
+The fixture fills 36 × 32 tiles and displays 32 × 32. Each trial starts
+with empty overview storage, repeats the view, then pans right four tile
+columns. Both paths read every output byte for a checksum. The benchmark
+checks tile counts, hits, payload bounds and matching checksums. It excludes
+input, host upload, composition, display and file access.
+
+Each pair gives the median time in milliseconds for direct reduction
+followed by the median with reuse enabled. These are ten trials on one
+Apple M4 Mac after a warm-up, alternating execution order under shared
+load. The filtered layer has a striped mask and an RGB inversion.
+
+| Layer | Zoom | First view | Repeat | Pan | Hits on repeat / pan |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plain | 25% | 12.47 / 8.16 | 7.43 / 5.58 | 7.30 / 5.83 | 256 / 224 |
+| Plain | 12.5% | 2.63 / 3.02 | 2.70 / 0.12 | 2.73 / 0.44 | 1,024 / 896 |
+| Plain | 6.25% | 1.73 / 1.82 | 1.69 / 0.09 | 1.78 / 0.31 | 1,024 / 896 |
+| Filtered | 25% | 17.73 / 19.53 | 19.52 / 16.02 | 21.35 / 13.88 | 256 / 224 |
+| Filtered | 12.5% | 19.07 / 19.29 | 17.62 / 0.18 | 19.79 / 2.00 | 1,024 / 896 |
+| Filtered | 6.25% | 15.99 / 17.27 | 15.70 / 0.12 | 15.44 / 2.10 | 1,024 / 896 |
+
+Every first view does all the reductions and the cache adds storage work.
+First-view times varied with machine load. The repeat and pan results
+show why reuse helps most when the working set fits. At 25% even a repeat
+has to project 768 tiles again. These measurements do not establish frame
+rates or iPad performance.
