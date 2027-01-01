@@ -14866,6 +14866,86 @@ def exercise(page, args):
     assert export()==mirrored
     print("Passed painted-edge flip and replay with round outlines")
 
+    # Recall just the applied settings on fresh geometry, even after cancelling another draft.
+    load(pair_art)
+    initial = export()
+    click("Edit","Box","Select all","Transform")
+    expect(button("Recall")).to_have_count(0)
+    click("Stretch","Each object","X · Center","Flip X","Apply")
+    first = export()
+    check_close(numbers(paths(first)[0]),[160,120,80,120,160,160])
+    click("Transform","½×","Cancel","Transform","Recall")
+    expect(button("Flip X")).to_have_attribute("aria-pressed","true")
+    expect(button("X · Left")).to_be_visible()
+    expect_guide(77,182,6,29,12)
+    capture("recall-anchored")
+    click("Copy")
+    copies = paths(export())
+    assert len(copies)==4 and copies[:2]==paths(first)
+    check_close(numbers(copies[2]),[0,120,80,120,0,160])
+    check_close(numbers(copies[3]),[360,180,480,180,360,260])
+    click("Undo")
+    assert export()==first
+
+    # Recall follows each new selection unless the user picked an absolute pivot.
+    load(pair_art)
+    click("Edit","Box")
+    expect(button("Select all")).to_be_visible()
+    drag(125,155,265,245)
+    click("Transform","½×","Scale strokes","Apply")
+    drag(550,205,750,350)
+    click("Transform","Recall")
+    expect(button("Keep widths")).to_be_visible()
+    click("Apply")
+    turned = paths(export())
+    check_close(numbers(turned[0]),[210,120,210,160,190,120])
+    check_close(numbers(turned[1]),[680,190,680,250,640,190])
+    load(pair_art)
+    click("Edit","Box","Select all","Transform")
+    page.mouse.click(400,256)
+    click("Apply","Transform","Recall")
+    expect_guide(395,251,10,10,8)
+    click("Apply")
+    twice = export()
+    check_close(numbers(paths(twice)[0]),[640,280,560,280,640,240])
+    check_close(numbers(paths(twice)[1]),[200,220,80,220,200,140])
+    reload()
+    assert export()==twice
+    click("Edit","Box","Select all","Transform")
+    expect(button("Recall")).to_have_count(0)
+    click("Cancel")
+    print("Passed recall on new geometry, canceled draft, stroke policy, custom pivot and reload reset")
+
+    # Recall the mirror line, then use a painted corner on a single object.
+    one_triangle = SVG+b'<path fill="#2a8650" d="M160 120H240L160 160Z"/></svg>'
+    load(one_triangle)
+    initial = export()
+    click("Edit","Box","Select all","Transform","Mirror","Right","Apply")
+    click("Transform","Recall")
+    expect(button("Mirror")).to_have_attribute("aria-pressed","true")
+    click("Apply")
+    assert export()==initial
+    click("Transform","Anchor","Y · Middle","Apply")
+    first = export()
+    check_close(numbers(paths(first)[0]),[200,80,200,160,160,80])
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    click("Transform","Recall")
+    expect(button("Anchor")).to_have_attribute("aria-pressed","true")
+    expect(button("Y · Top")).to_be_in_viewport()
+    capture("recall-compact")
+    click("Apply")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    second = export()
+    check_close(numbers(paths(second)[0]),[180,100,100,100,180,60])
+    click("Undo")
+    assert export()==first
+    click("Redo")
+    reload()
+    assert export()==second
+    print("Passed mirror axis recall and a new single-object pivot at compact width")
+
     # Preview a bounded sample, then transform even the objects between samples.
     row = 64
     count = row*row

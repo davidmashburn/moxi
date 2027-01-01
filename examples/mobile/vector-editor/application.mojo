@@ -624,7 +624,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var paint_draft: Optional[paint_ui.PaintPanel]
     var width_stamp: WidthStamp
     var width_draft: Optional[wp.WidthPanel]
-    var transform_draft: Optional[tp.TransformPanel]
+    var transform_draft: Optional[OwnedPointer[tp.TransformPanel]]
+    var last_transform: Optional[tp.LastTransform]
     # A repeat owns a private staging Studio only while creating the copies.
     var repeating: Optional[OwnedPointer[RepeatDraft]]
     var focused: Bool
@@ -716,6 +717,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.choosing_match = False
         self.matching = None
         self.transform_draft = None
+        self.last_transform = None
         self.repeating = None
         self.focused = False
         self.outlines = False
@@ -997,7 +999,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             if self.path_type:
                 self.path_type.value()[].overlay(page.x,page.y,page.scale)
             elif self.transform_draft:
-                self.transform_draft.value().overlay(self.studio, page.x, page.y, page.scale)
+                self.transform_draft.value()[].overlay(self.studio, page.x, page.y, page.scale)
             elif self.paint_draft and not self.sampler:
                 var offset = self.studio.offset(self.paint_draft.value().slot)
                 self.paint_draft.value().overlay(page.x+page.scale*Float32(offset.x),
@@ -1253,14 +1255,16 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif self.width_draft:
             title = self.width_draft.value().title()
         elif self.transform_draft:
-            var mode = self.transform_draft.value().mode
+            var mode = self.transform_draft.value()[].mode
             title = "Grid repeat" if mode == tp.GRID else ("Tap to set center" if mode == tp.RADIAL else "Tap to set pivot")
             if mode == mp.SHOW:
                 title = "Tap to move axis"
-            elif self.transform_draft.value().individual():
-                ref draft = self.transform_draft.value()
+            elif self.transform_draft.value()[].individual():
+                ref draft = self.transform_draft.value()[]
                 if len(draft.boxes) < len(draft.slots):
                     title = String("Preview ",len(draft.boxes)," of ",len(draft.slots))
+                elif len(draft.slots) == 1:
+                    title = "Transform around anchor"
                 else:
                     title = String("Transform each · ",len(draft.slots))
         elif self.choosing_match:
@@ -1369,21 +1373,25 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif title != "Moxi Ink":
             h.rect(0, top+50, width, 30, 0, CHROME)
             h.text(1, 12, top+50, width-24, 30, title, 14, weight=h.WEIGHT_BOLD, color=PAPER)
-        if self.camera.at_fit() and not painting and self.has_subject():
-            h.button(nav.FIT_SELECTION,tool_x,top,step_top-4,44,"Fit selection",icons.TARGET,
-                     h.STYLE_TOOL,PANEL,PAPER,14)
-            h.control_state(nav.FIT_SELECTION,idle,False)
+        if self.transform_draft and self.last_transform:
+            h.button(tp.RECALL,tool_x,top,2*step_top-4,44,"Recall","",h.STYLE_TOOL,ACCENT,CHROME,14)
+            h.control_state(tp.RECALL,not self.repeating,False)
         else:
-            var zoom_title = String("2×") if self.camera.at_fit() else String("Fit")
-            h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
-            h.control_state(ZOOM, idle, False)
-        var layer_bg = ACCENT if self.showing_layers else PANEL
-        var layer_fg = CHROME if self.showing_layers else PAPER
-        var layer_name = String("Layers, layer ", index+1)
-        if self.studio.layers[index].pixel_name.byte_length():
-            layer_name += String(", ",self.studio.layers[index].pixel_name)
-        h.button(LAYERS, tool_x+step_top, top, step_top-4, 44, layer_name, icons.LAYERS, h.STYLE_TOOL, layer_bg, layer_fg, 14)
-        h.control_state(LAYERS, idle, self.showing_layers)
+            if self.camera.at_fit() and not painting and self.has_subject():
+                h.button(nav.FIT_SELECTION,tool_x,top,step_top-4,44,"Fit selection",icons.TARGET,
+                         h.STYLE_TOOL,PANEL,PAPER,14)
+                h.control_state(nav.FIT_SELECTION,idle,False)
+            else:
+                var zoom_title = String("2×") if self.camera.at_fit() else String("Fit")
+                h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
+                h.control_state(ZOOM, idle, False)
+            var layer_bg = ACCENT if self.showing_layers else PANEL
+            var layer_fg = CHROME if self.showing_layers else PAPER
+            var layer_name = String("Layers, layer ", index+1)
+            if self.studio.layers[index].pixel_name.byte_length():
+                layer_name += String(", ",self.studio.layers[index].pixel_name)
+            h.button(LAYERS, tool_x+step_top, top, step_top-4, 44, layer_name, icons.LAYERS, h.STYLE_TOOL, layer_bg, layer_fg, 14)
+            h.control_state(LAYERS, idle, self.showing_layers)
         var drawing = not self.eraser.selected and not self.nodes.selected and not self.pixel.positioning
         var brush_bg = ACCENT if drawing else PANEL
         var brush_fg = CHROME if drawing else PAPER
@@ -1500,7 +1508,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.transform_draft:
-            self.transform_draft.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,Bool(self.repeating))
+            self.transform_draft.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,Bool(self.repeating))
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         if drafting:
@@ -3788,30 +3796,30 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 slots = self.selection.result.slots.copy()
             else:
                 slots.append(target)
-            self.transform_draft = tp.TransformPanel(self.studio,slots^,Float64(self.page.width),Float64(self.page.height))
+            self.transform_draft = OwnedPointer(tp.TransformPanel(self.studio,slots^,Float64(self.page.width),Float64(self.page.height)))
             self.status = "Moxi Ink"
         except:
             self.status = "Select fewer marks"
 
     def pick_pivot(mut self, x: Float32, y: Float32):
-        if (self.repeating or self.transform_draft.value().mode == tp.GRID
-                or self.transform_draft.value().individual()
-                or not self.paper_top <= y < self.paper_bottom-Float32(self.transform_draft.value().panel_height()+7)
+        if (self.repeating or self.transform_draft.value()[].mode == tp.GRID
+                or self.transform_draft.value()[].individual()
+                or not self.paper_top <= y < self.paper_bottom-Float32(self.transform_draft.value()[].panel_height()+7)
                 or not self.page.contains(x,y)):
             return
         var p = self.page.sample(1,x,y)
         if p.valid():
-            if self.transform_draft.value().mode == mp.SHOW:
-                self.transform_draft.value().axis.x = p.x
-                self.transform_draft.value().axis.y = p.y
+            if self.transform_draft.value()[].mode == mp.SHOW:
+                self.transform_draft.value()[].axis.x = p.x
+                self.transform_draft.value()[].axis.y = p.y
                 return
-            if self.transform_draft.value().mode == tp.RADIAL:
-                self.transform_draft.value().radial.x = p.x
-                self.transform_draft.value().radial.y = p.y
+            if self.transform_draft.value()[].mode == tp.RADIAL:
+                self.transform_draft.value()[].radial.x = p.x
+                self.transform_draft.value()[].radial.y = p.y
                 return
-            self.transform_draft.value().pivot_x = p.x
-            self.transform_draft.value().pivot_y = p.y
-            self.transform_draft.value().custom = True
+            self.transform_draft.value()[].pivot_x = p.x
+            self.transform_draft.value()[].pivot_y = p.y
+            self.transform_draft.value()[].custom = True
 
     def refresh_transform(mut self, slot: Int):
         if self.selection.enabled:
@@ -3830,7 +3838,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if not self.transform_draft or not self.journal.writable():
             return
         try:
-            ref draft = self.transform_draft.value()
+            ref draft = self.transform_draft.value()[]
             if draft.revision != self.studio.revision:
                 raise Error("Selection changed")
             if replace and not draft.editable():
@@ -3848,6 +3856,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             var matrix = draft.matrix()
             if matrix.identity():
                 return
+            var settings = draft.remember(replace)
             var pivots = draft.pivots(self.studio)
             var copied = transform.stage_transform(self.studio,draft.slots,matrix,replacing=replace,pivots=pivots)
             if replace:
@@ -3862,7 +3871,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.status = "Moxi Ink"
             else:
                 var data = transform.encode_transform(copied,self.studio.current_layer)
-                self.publish_copy(copied^,data^)
+                if not self.journal.admit(len(data)):
+                    return
+                self.install_copy(copied^,data^)
+            self.last_transform = settings
         except:
             self.status = "Transform failed · Select less"
         self.transform_draft = None
@@ -6445,16 +6457,18 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.cancel()
                 elif self.repeating:
                     return
-                elif id == route_ui.SHOW and self.transform_draft.value().along:
+                elif id == route_ui.SHOW and self.transform_draft.value()[].along:
                     try:
-                        self.along = OwnedPointer(route_ui.AlongPanel(self.studio,self.transform_draft.value().slots))
+                        self.along = OwnedPointer(route_ui.AlongPanel(self.studio,self.transform_draft.value()[].slots))
                         self.transform_draft = None
                     except:
                         self.status = "Choose a simpler guide"
+                elif id == tp.RECALL and self.last_transform:
+                    self.transform_draft.value()[].recall(self.last_transform.value())
                 elif id == tp.COPY or id == tp.APPLY:
                     self.apply_transform(id == tp.APPLY)
                 else:
-                    self.transform_draft.value().action(id, x)
+                    self.transform_draft.value()[].action(id, x)
             elif kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN:
                 self.pick_pivot(x,y)
             return

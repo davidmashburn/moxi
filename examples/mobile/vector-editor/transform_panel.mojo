@@ -58,9 +58,31 @@ comptime RESET_SHEAR = 320
 comptime EACH = 1440
 comptime X_ANCHOR = EACH+1
 comptime Y_ANCHOR = EACH+2
+comptime RECALL = EACH+3
 comptime GHOST = UInt32(0x255EDCFF)
 comptime PREVIEW_POINTS = 2048
 comptime PREVIEW_MARKS = 128
+
+
+@fieldwise_init
+struct LastTransform(ImplicitlyCopyable):
+    """Only the applied settings. Never keep a reference to the old artwork."""
+    var replace: Bool
+    var mode: Int
+    var widths: Bool
+    var custom: Bool
+    var x: Float64
+    var y: Float64
+    var each: Bool
+    var horizontal: Alignment
+    var vertical: Alignment
+    var degrees: Int
+    var percent: Int
+    var x_percent: Int
+    var y_percent: Int
+    var shear: Int
+    var vertical_shear: Bool
+    var axis: mp.Axis
 
 
 struct TransformPanel(Movable):
@@ -101,10 +123,10 @@ struct TransformPanel(Movable):
         self.local_y = Alignment.CENTER
         # Keep slider updates independent of the total number of points.
         # For dense selections sample both ends and evenly spaced members.
-        var samples = min(len(slots),PREVIEW_MARKS) if len(slots) > 1 else 0
+        var samples = min(len(slots),PREVIEW_MARKS)
         self.boxes = List[InkBounds](capacity=samples)
         for i in range(samples):
-            self.boxes.append(source.bounds(slots[i*(len(slots)-1)//(samples-1)]))
+            self.boxes.append(source.bounds(slots[i*(len(slots)-1)//max(1,samples-1)]))
         self.revision = source.revision
         self.degrees = 90
         self.percent = 100
@@ -134,6 +156,35 @@ struct TransformPanel(Movable):
                 pass
         self.slots = slots^
 
+    def remember(self, replace: Bool) -> LastTransform:
+        return LastTransform(replace,self.mode,self.widths,self.custom,self.pivot_x,self.pivot_y,
+                             self.individual(),self.local_x,self.local_y,self.degrees,self.percent,
+                             self.x_percent,self.y_percent,self.shear,self.vertical,self.axis)
+
+    def recall(mut self, last: LastTransform):
+        self.mode = last.mode
+        if self.mode == mp.SHOW:
+            self.axis = last.axis
+            return
+        self.widths = last.widths
+        if self.mode == STRETCH:
+            self.x_percent = last.x_percent
+            self.y_percent = last.y_percent
+            self.shear = last.shear
+            self.vertical = last.vertical_shear
+        else:
+            self.degrees = last.degrees
+            self.percent = last.percent
+        # A picked point stays on the page. A relative pivot follows the new art.
+        self.each = last.each
+        if last.each:
+            self.local_x = last.horizontal
+            self.local_y = last.vertical
+        else:
+            self.custom = last.custom
+            self.pivot_x = last.x if last.custom else (self.box.x0+self.box.x1)/2
+            self.pivot_y = last.y if last.custom else (self.box.y0+self.box.y1)/2
+
     def editable(self) -> Bool:
         return self.mode == SINGLE or self.mode == STRETCH or self.mode == mp.SHOW
 
@@ -144,11 +195,11 @@ struct TransformPanel(Movable):
             return self.x_percent != 100 or self.y_percent != 100 or self.shear != 0
         return self.mode != SINGLE or self.degrees != 0 or self.percent != 100
 
-    def can_split(self) -> Bool:
-        return len(self.slots) > 1 and (self.mode == SINGLE or self.mode == STRETCH)
+    def can_anchor(self) -> Bool:
+        return self.mode == SINGLE or self.mode == STRETCH
 
     def individual(self) -> Bool:
-        return self.each and self.can_split()
+        return self.each and self.can_anchor()
 
     def anchored(self) -> Bool:
         return self.local_x != Alignment.CENTER or self.local_y != Alignment.CENTER
@@ -167,7 +218,7 @@ struct TransformPanel(Movable):
         return result^
 
     def panel_height(self) -> Int:
-        return (142 if self.mode == SINGLE else 192)+(50 if self.can_split() else 0)
+        return (142 if self.mode == SINGLE else 192)+(50 if self.can_anchor() else 0)
 
     def matrix(self) raises -> Affine:
         if self.mode == mp.SHOW:
@@ -238,7 +289,7 @@ struct TransformPanel(Movable):
                 self.radial.y = self.page_y
             elif id == FULL_CIRCLE:
                 self.radial.sweep = FULL_TURN
-        elif id == EACH and self.can_split():
+        elif id == EACH and self.can_anchor():
             self.each = not self.each
         elif self.individual() and id == X_ANCHOR:
             self.local_x = ap.next_anchor(self.local_x)
@@ -390,16 +441,16 @@ struct TransformPanel(Movable):
             self.axis.controls(x,bottom,rail,side,chrome,panel,paper,accent)
             h.button(APPLY,x+3*(side+4),bottom+8,side,44,"Apply","",h.STYLE_TOOL,accent,chrome,15)
             return
-        if self.can_split():
+        if self.can_anchor():
             var w = min(Float32(132),rail/3)
-            h.button(EACH,x,y0+50,w,44,"Each object","",h.STYLE_TOOL,
+            h.button(EACH,x,y0+50,w,44,"Each object" if len(self.slots) > 1 else "Anchor","",h.STYLE_TOOL,
                      accent if self.each else panel,chrome if self.each else paper,14)
             h.control_state(EACH,True,self.each)
             if self.each:
                 var step = (rail-w)/2
                 ap.anchor_buttons(self.local_x,self.local_y,X_ANCHOR,Y_ANCHOR,x+w+4,y0+50,step,panel,paper)
             else:
-                h.text(14,x+w+6,y0+50,rail-w-6,44,"One shared pivot",14,align=h.ALIGN_CENTER,color=paper)
+                h.text(14,x+w+6,y0+50,rail-w-6,44,"One shared pivot" if len(self.slots) > 1 else "Tap to set pivot",14,align=h.ALIGN_CENTER,color=paper)
         if self.mode == STRETCH:
             self.stretch_controls(x,bottom,rail,chrome,panel,paper,accent)
         for row in range(2 if self.mode == SINGLE else 0):
