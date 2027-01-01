@@ -5,6 +5,9 @@ npm's offline cache. This is an in-memory Yjs trial. It borrows Live's
 65,536-byte ceiling and Duet's binary mark layout. Live's Pair reader
 expects a complete map update and cannot consume these chunks.
 
+[The SQLite trial](catchup_store.md) restarts the writer between these
+chunks and tests which drawing a reader can still open.
+
 Each visible mark occupies 24,592 bytes for 1,024 XY and width triples
 plus the archive header. The sender deletes a private mark before
 sending, then replaces another mark for the next generation. An untracked
