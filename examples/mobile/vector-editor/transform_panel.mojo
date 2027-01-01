@@ -11,7 +11,7 @@ from moxi_vector.arrange import Alignment, span
 import mirror_panel as mp
 import along_panel as ap
 from along import candidates, MAX_SELECTION
-from transform import selection_bounds
+from transform import TransformLimits, measure_selection
 
 comptime SHOW = 159
 comptime ANGLE = 160
@@ -87,6 +87,7 @@ struct LastTransform(ImplicitlyCopyable):
 
 
 struct TransformPanel(Movable):
+    var fits_copy: Bool
     var along: Bool
     var slots: List[Int]
     var box: InkBounds
@@ -115,7 +116,9 @@ struct TransformPanel(Movable):
     var total: Int
 
     def __init__(out self, source: Studio, var slots: List[Int], width: Float64, height: Float64) raises:
-        self.box = selection_bounds(source, slots, replacing=True)
+        var extent = measure_selection(source,slots,TransformLimits.apply(),True)
+        self.box = extent.box
+        self.fits_copy = extent.fits_copy
         self.pivot_x = (self.box.x0+self.box.x1)/2
         self.pivot_y = (self.box.y0+self.box.y1)/2
         self.custom = False
@@ -235,7 +238,8 @@ struct TransformPanel(Movable):
 
     def action(mut self, id: Int32, x: Float32):
         if id == RADIAL or id == SINGLE or id == GRID or id == STRETCH or id == mp.SHOW:
-            self.mode = Int(id)
+            if self.fits_copy or (id != RADIAL and id != GRID):
+                self.mode = Int(id)
         elif self.mode == mp.SHOW:
             self.axis.action(Int(id),x,self.box,self.page_x,self.page_y)
         elif self.mode == GRID:
@@ -362,9 +366,9 @@ struct TransformPanel(Movable):
             h.button(mode,x+Float32(i)*tab,y0,tab-4,44,
                      first if i == 0 else ("Stretch" if i == 1 else ("Radial" if i == 2 else ("Grid" if i == 3 else ("Mirror" if i == 4 else "Along")))),"",h.STYLE_TOOL,
                      accent if chosen else panel,chrome if chosen else paper,15)
-            h.control_state(mode,True,chosen)
+            h.control_state(mode,self.fits_copy or (mode != GRID and mode != RADIAL),chosen)
         h.button(COPY,right-side,bottom+8,side,44,"Copy","",h.STYLE_TOOL,accent,chrome,15)
-        h.control_state(COPY,self.changed(),False)
+        h.control_state(COPY,self.fits_copy and self.changed(),False)
         if self.mode == GRID:
             var step = (rail+4)/3
             var kind = self.grid.stagger

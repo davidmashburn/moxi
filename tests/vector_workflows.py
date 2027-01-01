@@ -15011,6 +15011,45 @@ def exercise(page, args):
     page.wait_for_function("document.querySelector('canvas').width===1024")
     print("Passed chained copies, T shortcut, undo & reload, fresh selection and compact Recall")
 
+    # More objects than Copy permits, within the existing point budget.
+    row = 80
+    count = 4800
+    dense = SVG+b''.join(
+        f'<path d="M{20+i%row*12} {10+i//row*10}h8v4z"/>'.encode()
+        for i in range(count))+b'</svg>'
+    load(dense)
+    initial = export()
+    assert len(paths(initial)) == count
+    click("Edit","Box","Select all")
+    expect(button("Select all")).to_be_enabled()
+    expect(button("Duplicate")).to_be_disabled()
+    expect(button("Transform")).to_be_visible()
+    click("Transform")
+    for name in ("Copy","Grid","Radial"):
+        expect(button(name)).to_be_disabled()
+    click("Each object")
+    expect(page.get_by_text("Preview 128 of 4800",exact=True)).to_be_visible()
+    capture("large-apply")
+    click("Apply")
+    first = export()
+    expect(button("Apply again")).to_be_enabled()
+    click("Apply again")
+    second = export()
+    once, twice = paths(first), paths(second)
+    assert len(once)==len(twice)==count
+    for i in range(count):
+        x,y = 20+i%row*12,10+i//row*10
+        check_close(numbers(once[i]),[x+6,y-2,x+6,y+6,x+2,y+6])
+        check_close(numbers(twice[i]),[x+8,y+4,x,y+4,x,y])
+    click("Undo")
+    assert export()==first
+    click("Undo")
+    assert export()==initial
+    click("Redo","Redo")
+    reload()
+    assert export()==second
+    print("Passed Apply and Again on 4800 objects, disabled copy modes, both undos and cold replay")
+
     # Preview a bounded sample, then transform even the objects between samples.
     row = 64
     count = row*row

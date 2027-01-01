@@ -1592,7 +1592,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 h.button(MIRROR_Y, left+2*step_copy, y_copy, step_copy-4, 44, "Mirror T/B", icons.MIRROR_VERTICALLY if narrow else "", h.STYLE_TOOL, PANEL, PAPER, 14)
                 h.button(tp.SHOW, left+3*step_copy, y_copy, step_copy-4, 44,
                          "Transform", icons.TRANSFORM if narrow else "", h.STYLE_TOOL, PANEL, PAPER, 14)
-                h.control_state(tp.SHOW, idle and self.journal.writable() and selection_size <= replica.COPY_MARKS, False)
+                h.control_state(tp.SHOW, idle and self.journal.writable() and selection_size <= transform.APPLY_MARKS, False)
                 var matching = Bool(self.matching) and not self.matching.value().whole_layer
                 h.button(SELECT_SAME, left+4*step_copy, y_copy, step_copy-4, 44,
                          "Cancel" if matching else "Select same", (icons.CANCEL if matching else icons.SAMPLE_COLOR) if narrow else "",
@@ -3800,8 +3800,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 or (self.selection.layout.shown if self.selection.enabled else self.nodes.panel)):
             return False
         var count = len(self.selection.result.slots) if self.selection.enabled else 1
-        return (count <= replica.COPY_MARKS and
-                (self.last_transform.value().replace or len(self.studio.marks)+count <= log.MAX_MARKS))
+        if self.last_transform.value().replace:
+            return count <= transform.APPLY_MARKS
+        return count <= replica.COPY_MARKS and len(self.studio.marks)+count <= log.MAX_MARKS
 
     def transform_again(mut self):
         if self.busy() or self.camera.navigating or not self.can_repeat_transform():
@@ -3809,6 +3810,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
         var last = self.last_transform.value()
         self.open_transform()
         if self.transform_draft:
+            if not last.replace and not self.transform_draft.value()[].fits_copy:
+                self.transform_draft = None
+                self.status = "Select fewer marks"
+                return
             self.transform_draft.value()[].recall(last)
             self.apply_transform(last.replace)
 
@@ -3819,7 +3824,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         try:
             var slots = List[Int]()
             if self.selection.enabled:
-                if len(self.selection.result.slots) > replica.COPY_MARKS:
+                if len(self.selection.result.slots) > transform.APPLY_MARKS:
                     raise Error("Too many marks")
                 slots = self.selection.result.slots.copy()
             else:
@@ -3869,7 +3874,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             ref draft = self.transform_draft.value()[]
             if draft.revision != self.studio.revision:
                 raise Error("Selection changed")
-            if replace and not draft.editable():
+            if (replace and not draft.editable()) or (not replace and not draft.fits_copy):
                 return
             if draft.mode == tp.GRID:
                 self.repeating = OwnedPointer(RepeatDraft(self.studio,draft.slots,draft.grid.total(),
@@ -3886,7 +3891,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 return
             var settings = draft.remember(replace)
             var pivots = draft.pivots(self.studio)
-            var copied = transform.stage_transform(self.studio,draft.slots,matrix,replacing=replace,pivots=pivots)
+            var limits = transform.TransformLimits.apply() if replace else transform.TransformLimits()
+            var copied = transform.stage_transform(self.studio,draft.slots,matrix,limits,replacing=replace,pivots=pivots)
             if replace:
                 var layer = self.studio.current_layer
                 var command = transform_wire.encode(draft.slots,layer,matrix,pivots)
