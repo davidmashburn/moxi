@@ -42,11 +42,19 @@ def _pixels(text: String) -> Int:
 
 
 def _percent(source: Int, target: Int) -> Int:
-    return max(MIN_PERCENT,min(MAX_PERCENT,(target*100+source//2)//source))
+    return (target*100+source//2)//source
 
 
-def _range(label: String, source: Int) -> String:
-    return String(label," · ",scaled(source,MIN_PERCENT),"–",min(MAX_SIDE,scaled(source,MAX_PERCENT))," px")
+def _caption(label: String, percent: Int) -> String:
+    if not percent:
+        return String(label," <1%")
+    if percent > 9999:
+        return String(label," >9999%")
+    return String(label," ",percent,"%")
+
+
+def _range(label: String) -> String:
+    return String(label," · 1–",MAX_SIDE," px")
 
 
 def _limit(width: Int, height: Int, axis: Int) -> Int:
@@ -69,6 +77,7 @@ struct ResampleSettings(Movable):
     var linked_percent: Int
     var width_text: String
     var height_text: String
+    var preview_error: String
     var warning: String
     var horizontal: Int
     var vertical: Int
@@ -93,6 +102,7 @@ struct ResampleSettings(Movable):
         self.linked_percent = self.vertical
         self.width_text = String(self.target_width)
         self.height_text = String(self.target_height)
+        self.preview_error = String()
         self.warning = String()
         self.linked = True
         self.nearest = False
@@ -111,16 +121,16 @@ struct ResampleSettings(Movable):
         var h = _pixels(self.height_text)
         if self.linked:
             if id == WIDTH_PX and valid_dimension(width,w):
-                h = max(scaled(height,MIN_PERCENT),(height*w+width//2)//width)
+                h = max(1,(height*w+width//2)//width)
                 self.height_text = String(h)
             elif id == HEIGHT_PX and valid_dimension(height,h):
-                w = max(scaled(width,MIN_PERCENT),(width*h+height//2)//height)
+                w = max(1,(width*h+height//2)//height)
                 self.width_text = String(w)
         if not valid_dimension(width,w):
-            self.warning = _range("Width",width)
+            self.warning = _range("Width")
             return False
         if not valid_dimension(height,h):
-            self.warning = _range("Height",height)
+            self.warning = _range("Height")
             return False
         self.warning = String()
         var changed = self.target_width != w or self.target_height != h
@@ -128,7 +138,7 @@ struct ResampleSettings(Movable):
         self.target_height = h
         if self.linked or id == WIDTH_PX:
             self.horizontal = _percent(width,w)
-            self.linked_height = h if self.linked else max(scaled(height,MIN_PERCENT),(height*w+width//2)//width)
+            self.linked_height = h if self.linked else max(1,(height*w+width//2)//width)
             self.linked_percent = _percent(height,self.linked_height)
         if self.linked or id == HEIGHT_PX:
             self.vertical = _percent(height,h)
@@ -277,10 +287,11 @@ struct ResampleSettings(Movable):
             var id = Int32(WIDTH+i)
             var label = String("Width" if id == WIDTH else "Height")
             var percent = self.horizontal if id == WIDTH else self.vertical
-            var value = Float32(percent-MIN_PERCENT)/(MAX_PERCENT-MIN_PERCENT)
+            var thumb = max(MIN_PERCENT,min(MAX_PERCENT,percent))
+            var value = Float32(thumb-MIN_PERCENT)/(MAX_PERCENT-MIN_PERCENT)
             var tag = Int32(WIDTH_PX+i)
             var text = self.width_text if i == 0 else self.height_text
-            h.text(Int32(5+i),left+4,y,98,44,String(label," ",percent,"%"),13,color=paper)
+            h.text(Int32(5+i),left+4,y,98,44,_caption(label,percent),13,color=paper)
             h.slider(id,left+102,y,rail-218,44,label,value,accent,panel)
             h.control_state(id,True,False)
             h.text_field(tag,left+rail-110,y,86,44,text,"Pixels",String(label," in pixels"),16,

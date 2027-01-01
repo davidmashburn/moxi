@@ -533,11 +533,27 @@ def check_size_controls():
 
     var small = sizes.ResampleSettings(5,11,SCALE)
     assert small.input(sizes.WIDTH_PX,"1",5,11)
-    assert small.target_width == 1 and small.target_height == 3
+    assert small.target_width == 1 and small.target_height == 2
     assert not small.input(sizes.HEIGHT_PX,"",5,11)
-    assert small.warning and small.target_height == 3
+    assert small.warning and small.target_height == 2
     assert not small.input(sizes.WIDTH_PX,"1",5,11)
-    assert not small.warning and small.height_text == "3"
+    assert not small.warning and small.height_text == "2"
+    assert small.input(sizes.WIDTH_PX,"99999",5,11)
+    assert small.target_height == 219998 and small.horizontal == 1999980
+    assert sizes._caption("Width",small.horizontal) == "Width >9999%"
+    assert not small.input(sizes.WIDTH_PX,"999999",5,11)
+    assert small.warning and small.target_width == 99999
+    _ = small.change(sizes.LINK,0,5,11)
+    assert not small.warning
+    assert small.input(sizes.WIDTH_PX,String(MAX_SIDE),5,11)
+    assert small.input(sizes.HEIGHT_PX,"1",5,11)
+    assert small.target_width == MAX_SIDE and small.target_height == 1
+    assert small.change(sizes.LINK,0,5,11)
+    assert small.target_width == 476625 and small.target_height == MAX_SIDE
+    assert small.change(sizes.WIDTH,0,5,11)
+    assert small.target_width == 1 and small.target_height == 3
+    assert sizes._caption("Height",sizes._percent(MAX_SIDE,1)) == "Height <1%"
+    assert sizes._caption("Height",sizes._percent(1000,73)) == "Height 7%"
 
 
 def check_scale() raises:

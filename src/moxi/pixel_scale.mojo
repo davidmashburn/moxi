@@ -16,7 +16,7 @@ def scaled(side: Int, percent: Int) -> Int:
 
 
 def valid_dimension(source: Int, dest: Int) -> Bool:
-    return scaled(source,MIN_PERCENT) <= dest <= min(MAX_SIDE,scaled(source,MAX_PERCENT))
+    return 1 <= source <= MAX_SIDE and 1 <= dest <= MAX_SIDE
 
 
 struct _Axis(ImplicitlyCopyable):
@@ -90,7 +90,7 @@ struct PixelScaler(Movable):
     var _totals: List[_Sum]
 
     def __init__(out self, source: PixelPlane, width: Int, height: Int, nearest: Bool) raises:
-        if not 1 <= width <= MAX_SIDE or not 1 <= height <= MAX_SIDE:
+        if not valid_dimension(source.width,width) or not valid_dimension(source.height,height):
             raise Error("Invalid scaled layer size")
         self._nearest = nearest
         self._columns = List[_Axis](length=TILE_SIDE,fill=_Axis(0,1,1,True))

@@ -6973,10 +6973,10 @@ def exercise(page, args):
     click("Link")
     width_px.fill("803")
     expect(page.get_by_text("Preview · Scale 803 × 501",exact=True)).to_be_visible()
-    for bad in ("","0","2.5","-900","255","4097","123456789"):
+    for bad in ("","0","2.5","-900","1048577","123456789"):
         width_px.fill(bad)
         expect(button("Apply transform")).to_be_disabled()
-        expect(page.get_by_text("Width · 256–4096 px",exact=True)).to_be_visible()
+        expect(page.get_by_text("Width · 1–1048576 px",exact=True)).to_be_visible()
     width_px.fill("803")
     expect(button("Apply transform")).to_be_enabled()
     click("Nearest")

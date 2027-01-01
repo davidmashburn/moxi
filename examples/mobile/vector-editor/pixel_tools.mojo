@@ -388,6 +388,13 @@ struct PixelJob(Movable):
             var count = ADJUST_TILES if self.resample else ENCODE_TILES
             self.ready = self.turn.value().advance(source,count)
         except error:
+            if self.resample and self.resample.value().mode == SCALE:
+                # A valid size can exceed the tile or payload budget.
+                # Release the partial plane and let the user edit either side.
+                self.turn = None
+                self.ready = True
+                self.resample.value().preview_error = "Scale · Try a smaller size"
+                return
             if not self.bounds or not self.bounds.value().choice:
                 raise error^
             # A failed preview cannot be published. Keep both controls
@@ -444,6 +451,7 @@ struct PixelJob(Movable):
                 if not self.preview_origin(layer.origin).valid():
                     raise Error("Move this layer closer to the page first")
             return
+        spec.preview_error = String()
         var w = spec.target_width
         var h = spec.target_height
         self.ready = w == source.width and h == source.height
@@ -451,7 +459,9 @@ struct PixelJob(Movable):
             self.turn = turns.PixelTransform(source,turns.NEAREST if spec.nearest else turns.SMOOTH,
                 book.pixel_budget-book.pixel_bytes(),width=w,height=h)
             if not self.preview_origin(layer.origin).valid():
-                raise Error("Move this layer closer to the page first")
+                self.turn = None
+                self.ready = True
+                spec.preview_error = "Scale · Move layer closer first"
 
     def preview_origin(self, var origin: PixelOrigin) -> PixelOrigin:
         origin.x += self.turn.value().dx
@@ -487,6 +497,8 @@ struct PixelJob(Movable):
             ref spec = self.resample.value()
             if spec.warning:
                 return spec.warning
+            if spec.preview_error:
+                return spec.preview_error
             if spec.mode == WARP:
                 if spec.handles.dragging:
                     return "Perspective · Release to preview"
