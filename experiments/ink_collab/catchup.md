@@ -39,4 +39,5 @@ on cancellation. This trial trusts the sender and generation labels within
 one room. It checks assembly, without authentication, expiry, supersession
 policy or a global memory budget. Scratch validation costs another copy.
 Clocks and deletions remain visible. The trial doesn't erase old receipts
-or test ymo, SQLite delivery or native rendering.
+or test SQLite delivery or native rendering. [The Mojo trial](catchup_ymo.md)
+also finds missing strokes when the receiver has no pending work.
