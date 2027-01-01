@@ -30,15 +30,21 @@ struct ScaleAnchor(ImplicitlyCopyable, Equatable):
         return self.index//3-1
 
     @staticmethod
-    def _shift(side: Int, source: Int, target: Int) -> Int:
+    def _position(side: Int, length: Int) -> Int:
         # Match the legacy whole-pixel center, including odd/even pairs.
-        return 0 if side < 0 else source-target if side > 0 else source//2-target//2
+        return 0 if side < 0 else length if side > 0 else length//2
+
+    def x(self, width: Int) -> Int:
+        return Self._position(self.horizontal(),width)
+
+    def y(self, height: Int) -> Int:
+        return Self._position(self.vertical(),height)
 
     def dx(self, source: Int, target: Int) -> Int:
-        return Self._shift(self.horizontal(),source,target)
+        return self.x(source)-self.x(target)
 
     def dy(self, source: Int, target: Int) -> Int:
-        return Self._shift(self.vertical(),source,target)
+        return self.y(source)-self.y(target)
 
 
 def scaled(side: Int, percent: Int) -> Int:
