@@ -265,15 +265,22 @@ function createPainter(controls,read,api) {
     ctx.save(); ctx.globalAlpha = opacity; ctx.fillStyle = gradient;
     ctx.fillRect(x,y,w,h); ctx.restore();
   }
-  let raster, border;
+  let raster, spare, border;
   function upload(ptr,count,pw,ph,pad=false) {
     if (pw<=0 || ph<=0 || count!==pw*ph*4 || count>64*1024*1024) return false;
     // Rewriting a GPU-backed source immediately after drawImage can
     // substitute a later tile on WebKit. Keep only this upload buffer
     // CPU-backed. The drawing destination retains its normal acceleration.
     const width=pad ? pw+2 : pw, height=pad ? ph+2 : ph;
-    if (!raster || raster.canvas.width!==width || raster.canvas.height!==height)
-      raster=surface(width,height,{willReadFrequently:true});
+    // Snapping can alternate integral and fractional scales on adjacent
+    // tiles. Reuse both upload sizes without retaining a second large image.
+    if (!raster || raster.canvas.width!==width || raster.canvas.height!==height) {
+      const previous=raster;
+      raster=spare && spare.canvas.width===width && spare.canvas.height===height
+        ? spare : surface(width,height,{willReadFrequently:true});
+      spare=previous && previous.canvas.width*previous.canvas.height<=128*128
+        ? previous : null;
+    }
     const pixels=new Uint8ClampedArray(api.memory.buffer,Number(ptr),count);
     if (pad) {
       // At an exact edge tie the inverse transform can land at pw or
@@ -311,23 +318,29 @@ function createPainter(controls,read,api) {
       const extentX=a ? ctx.canvas.width : ctx.canvas.height;
       const extentY=a ? ctx.canvas.height : ctx.canvas.width;
       if (x1===x0 || y1===y0 || Math.max(x0,x1)<=0 || Math.max(y0,y1)<=0 ||
-          Math.min(x0,x1)>=extentX || Math.min(y0,y1)>=extentY ||
-          !upload(ptr,count,pw,ph)) return;
+          Math.min(x0,x1)>=extentX || Math.min(y0,y1)>=extentY) return;
+      const dw=Math.abs(x1-x0), dh=Math.abs(y1-y0);
+      const smooth=dw<pw || dh<ph;
+      const fractional=!smooth && (dw%pw!==0 || dh%ph!==0);
+      if (!upload(ptr,count,pw,ph,fractional)) return;
       ctx.save();
       // Preserve the orientation using an exact device-space transform.
       // Undoing a fractional scale can change nearest-sample ties on replay.
       if (a) ctx.setTransform(Math.sign(a),0,0,Math.sign(d),x0,y0);
       else ctx.setTransform(0,Math.sign(b),Math.sign(c),0,y0,x0);
-      const dw=Math.abs(x1-x0), dh=Math.abs(y1-y0);
       if (replace) ctx.clearRect(0,0,dw,dh);
-      ctx.imageSmoothingEnabled=dw<pw || dh<ph;
-      if (!ctx.imageSmoothingEnabled && (dw%pw || dh%ph)) {
-        // WebKit drawImage can change nearest-sample ties between a
-        // clear and a refresh. Use a pattern for fractional magnification.
-        const pattern=ctx.createPattern(raster.canvas,'repeat');
-        pattern.setTransform(new DOMMatrix().scale(dw/pw,dh/ph));
-        ctx.fillStyle=pattern;
-        ctx.fillRect(0,0,dw,dh);
+      ctx.imageSmoothingEnabled=smooth;
+      if (fractional) {
+        // WebKit filters patterns even with smoothing off. Draw a padded
+        // image behind an integer clip to avoid antialiasing its edges.
+        // Source edges are spaced in units of 1/pw (or 1/ph) device
+        // pixels. A quarter of that unit resolves center ties toward the
+        // next texel without crossing any non-tie.
+        const clip=new Path2D();
+        clip.rect(0,0,dw,dh);
+        ctx.clip(clip);
+        const dx=dw/pw, dy=dh/ph;
+        ctx.drawImage(raster.canvas,-dx-0.25/pw,-dy-0.25/ph,dw+2*dx,dh+2*dy);
       } else {
         ctx.drawImage(raster.canvas,0,0,dw,dh);
       }

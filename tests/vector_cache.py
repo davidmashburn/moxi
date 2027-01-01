@@ -107,6 +107,69 @@ def check_tile_edges(page):
     expected = [[4,four],[4,[]]]*3 + [[0,[]]]*6
     expected += [[4,[1660,1661,1900,1901]],[4,[]],[2,[1679,1919]],[2,[]]]
     assert uploads == expected, uploads
+    # Adjacent magnified texels must stay distinct, including exact ties.
+    # Encode the source column and row as independent, opaque channels.
+    mismatch = page.evaluate("""() => {
+        const data=new Uint8Array(64*64*4);
+        const painter=createPainter(null,null,{memory:data});
+        const ctx=document.querySelector("canvas").getContext("2d");
+        for (const width of [64,65,72,80,83,96,120,155,259,296]) {
+            const height=width+1;
+            ctx.canvas.width=2*width+2;
+            ctx.canvas.height=height+2;
+            for (const refresh of [false,true]) {
+                for (let tile=0;tile<2;tile++) {
+                    for (let i=0;i<4096;i++) {
+                        data[4*i]=4*(i%64);
+                        data[4*i+1]=4*(i>>6);
+                        data[4*i+2]=tile ? 128 : refresh ? 255 : 0;
+                        data[4*i+3]=255;
+                    }
+                    painter.bitmap_tile(0,data.length,64,64,1+tile*width,1,
+                                        1+(tile+1)*width,1+height,refresh);
+                    if (refresh) break; // Neighbor stays intact.
+                }
+                const pixels=ctx.getImageData(0,0,2*width+2,height+2).data;
+                for (let j=-1;j<=height;j++) for (let i=-1;i<=2*width;i++) {
+                    const k=4*((j+1)*(2*width+2)+i+1);
+                    if (j<0 || i<0 || j===height || i===2*width) {
+                        if (pixels[k+3]) return [width,refresh,i,j,"outside"];
+                        continue;
+                    }
+                    const red=4*Math.floor((i%width+.5)*64/width);
+                    const green=4*Math.floor((j+.5)*64/height);
+                    const blue=i>=width ? 128 : refresh ? 255 : 0;
+                    if (pixels[k]!==red || pixels[k+1]!==green ||
+                        pixels[k+2]!==blue || pixels[k+3]!==255)
+                        return [width,refresh,i,j,red,green,blue,...pixels.slice(k,k+4)];
+                }
+            }
+        }
+        return null;
+    }""")
+    assert mismatch is None, mismatch
+    # At 100.78%, adjacent tiles alternate between 65 and 64 columns.
+    surfaces = page.evaluate("""() => {
+        const data=new Uint8Array(64*64*4);
+        const painter=createPainter(null,null,{memory:data});
+        const ctx=document.querySelector("canvas").getContext("2d");
+        ctx.canvas.width=1032;
+        ctx.canvas.height=64;
+        const proto=CanvasRenderingContext2D.prototype, put=proto.putImageData;
+        const buffers=new Set();
+        proto.putImageData=function(...args) {
+            buffers.add(this);
+            return put.apply(this,args);
+        };
+        try {
+            for (let i=0;i<16;i++)
+                painter.bitmap_tile(0,data.length,64,64,i*64.5,0,(i+1)*64.5,64);
+            return buffers.size;
+        } finally {
+            proto.putImageData=put;
+        }
+    }""")
+    assert surfaces <= 2, surfaces
     page.close()
 
 

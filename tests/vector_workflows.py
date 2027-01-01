@@ -3215,6 +3215,27 @@ def exercise(page, args):
     click("Fit")
     print("Passed navigation keys after touch, pan handoff, edit history and zoom field focus")
 
+    # Preserve exact source pixels at fractional magnification. Touching
+    # the displayed cell again must update the same pixel after undo.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",0)
+    page.mouse.click(544,398)
+    expect_red((544,398,210,210))
+    click("Layers, layer 2","Zoom")
+    button("Zoom percent").fill("125")
+    click("Apply")
+    expect(button("Fit")).to_be_visible()
+    expect_red((552,403,210,210),(551,403,32,32),(553,403,32,32),
+               (552,401,32,32),(552,402,210,210),(552,404,32,32))
+    click("Undo")
+    expect_red((552,403,32,32))
+    page.mouse.click(552,403)
+    expect_red((552,403,210,210))
+    click("Fit")
+    expect_red((544,398,210,210),(545,398,32,32),(544,399,32,32))
+    print("Passed fractional zoom sampling and one-pixel repaint")
+
     # A narrow tip follows the stroke even without pen axes. A right
     # angle turns the long axis at the corner without changing spacing.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
