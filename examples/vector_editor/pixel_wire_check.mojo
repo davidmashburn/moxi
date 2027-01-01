@@ -10,6 +10,8 @@ from moxi_vector.studio import Studio, LayerStyle, PixelOrigin
 from moxi_vector.ink import InkVertex
 from moxi_vector.archive import encode_archive
 from recovery import Recovery, UNDO_RECORD, REDO_RECORD, LAYER_RECORD
+import scale_tools as sizes
+from pixel_tools import SCALE
 import pixel_wire
 import ink_wire
 
@@ -505,6 +507,37 @@ def check_rotation_and_shear() raises:
                 cold.apply(book,[UNDO_RECORD])
                 assert book.cursor == cursor and book.layers[1].origin == origin
                 assert book.planes[0].mask == hidden and book.planes[0].width == 129
+
+
+def check_size_controls():
+    var spec = sizes.ResampleSettings(1,100,SCALE)
+    assert spec.target_width == 1 and spec.target_height == 50
+    _ = spec.change(sizes.LINK,0,1,100)
+    assert spec.input(sizes.HEIGHT_PX,"87",1,100)
+    assert spec.change(sizes.LINK,0,1,100)
+    assert spec.target_height == 50 and spec.horizontal == 50
+    assert spec.input(sizes.HEIGHT_PX,"83",1,100)
+    _ = spec.change(sizes.LINK,0,1,100)
+    _ = spec.change(sizes.LINK,0,1,100)
+    assert spec.target_width == 1 and spec.target_height == 83
+
+    var big = sizes.ResampleSettings(100,MAX_SIDE,SCALE)
+    assert not big.input(sizes.WIDTH_PX,"101",100,MAX_SIDE)
+    assert big.warning and big.target_width == 50
+    assert big.input(sizes.HEIGHT_PX,String(MAX_SIDE),100,MAX_SIDE)
+    assert not big.warning and big.target_width == 100
+    _ = big.change(sizes.LINK,0,100,MAX_SIDE)
+    assert big.input(sizes.WIDTH_PX,"400",100,MAX_SIDE)
+    assert big.change(sizes.LINK,0,100,MAX_SIDE)
+    assert big.target_width == 100 and big.target_height == MAX_SIDE
+
+    var small = sizes.ResampleSettings(5,11,SCALE)
+    assert small.input(sizes.WIDTH_PX,"1",5,11)
+    assert small.target_width == 1 and small.target_height == 3
+    assert not small.input(sizes.HEIGHT_PX,"",5,11)
+    assert small.warning and small.target_height == 3
+    assert not small.input(sizes.WIDTH_PX,"1",5,11)
+    assert not small.warning and small.height_text == "3"
 
 
 def check_scale() raises:
@@ -1263,6 +1296,7 @@ def main() raises:
     check_layer_batches()
     check_crop()
     check_rotation_and_shear()
+    check_size_controls()
     check_scale()
     check_mask_turn()
     check_turn_batches()

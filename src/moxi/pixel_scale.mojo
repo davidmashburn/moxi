@@ -15,7 +15,7 @@ def scaled(side: Int, percent: Int) -> Int:
     return max(1,(side*percent+50)//100)
 
 
-def _valid(source: Int, dest: Int) -> Bool:
+def valid_dimension(source: Int, dest: Int) -> Bool:
     return scaled(source,MIN_PERCENT) <= dest <= min(MAX_SIDE,scaled(source,MAX_PERCENT))
 
 
@@ -90,7 +90,7 @@ struct PixelScaler(Movable):
     var _totals: List[_Sum]
 
     def __init__(out self, source: PixelPlane, width: Int, height: Int, nearest: Bool) raises:
-        if not _valid(source.width,width) or not _valid(source.height,height):
+        if not valid_dimension(source.width,width) or not valid_dimension(source.height,height):
             raise Error("Scale each side between 25% and 400% within the layer limit")
         self._nearest = nearest
         self._columns = List[_Axis](length=TILE_SIDE,fill=_Axis(0,1,1,True))

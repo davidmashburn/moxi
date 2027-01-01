@@ -125,6 +125,7 @@ from moxi_vector.bezier import BezierPath
 import selection as choose
 from moxi_vector.selection_set import Combine
 from selection import Selection
+from scale_tools import WIDTH_PX, HEIGHT_PX
 from camera import parse_zoom, zoom_label, Camera, Projection, QUARTER, Contact, HistoryTap, UNDO_FINGERS, REDO_FINGERS
 from std.time import perf_counter_ns
 
@@ -6065,7 +6066,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.path_type = None
 
     def text_input(mut self, id: Int32, value: String):
-        if id == ZOOM_FIELD and self.showing_layers and self.zoom_editing:
+        if (id == WIDTH_PX or id == HEIGHT_PX) and self.pixel.job and self.pixel.job.value()[].resample:
+            try:
+                self.pixel.job.value()[].size_input(self.studio,id,value)
+            except error:
+                self.pixel.abort(self.studio)
+                self.status = String(error)
+        elif id == ZOOM_FIELD and self.showing_layers and self.zoom_editing:
             self.zoom_text = value if value.byte_length() <= 12 else String()
         elif id == lt.FIELD:
             if self.path_type:
@@ -6385,7 +6392,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     if self.pixel.job.value()[].resample and id != pixels.APPLY_TURN:
                         self.pixel.job.value()[].change_resample(self.studio,id,x)
                     elif self.pixel.job.value()[].turn:
-                        if id == pixels.APPLY_TURN and self.pixel.job.value()[].ready:
+                        if id == pixels.APPLY_TURN and self.pixel.job.value()[].can_apply_turn():
                             self.pixel.job.value()[].publish_turn(self.studio,self.journal)
                             self.pixel.job = None
                             self.layer_epoch += 1

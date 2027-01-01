@@ -248,10 +248,16 @@ even when disabled. **Reset corners** restores the original shape, and
 the tile or memory limit. For a smaller area, use **Copy to layer** first.
 
 Use **Move layer → Scale** to resize the whole layer around its center,
-including off-page pixels. Set **Width** or **Height** from 25% to 400%
-within the layer size limit. Turn **Link** off to stretch just one axis.
-Turning it back on uses the width percentage for both axes. **100%** restores
-the original size. **Smooth** averages pixels when shrinking and interpolates
+including off-page pixels. Type a whole number of pixels beside **Width**
+or **Height**, or use the percentage sliders. Each edit allows 25% to 400%
+of the original dimensions, rounded to whole pixels within the layer size
+limit. If a field is incomplete or outside its range, the last preview
+stays visible and **Apply transform** is disabled.
+
+**Link** keeps the original proportions as closely as whole pixels allow.
+Turn it off to stretch one axis. Turning it back on uses the scale set by
+the width, capped to fit both sides. **100%** restores the original size.
+**Smooth** averages pixels when shrinking and interpolates
 when enlarging, accounting for transparency. Choose **Nearest** to preserve
 sharp pixel art. Every preview starts with the original pixels. Check the
 dimensions, then choose **Apply transform**. Undo restores the original

@@ -1,6 +1,6 @@
 """Whole-layer scale, rotation, shear and perspective controls. Keep original samples until Apply."""
 from moxi import app_host as h
-from moxi.pixel_scale import MIN_PERCENT, MAX_PERCENT, scaled
+from moxi.pixel_scale import MIN_PERCENT, MAX_PERCENT, scaled, valid_dimension
 from warp_tools import WarpHandles, WARP
 from moxi.pixel_tiles import MAX_SIDE
 
@@ -26,6 +26,29 @@ comptime ZERO = AXIS_Y+1
 comptime DISPLACEMENT = ZERO+1
 
 
+comptime WIDTH_PX = 1433
+comptime HEIGHT_PX = 1434
+
+
+def _pixels(text: String) -> Int:
+    if text.byte_length() > 7:
+        return 0
+    var size = 0
+    for digit in text.as_bytes():
+        if digit < 48 or digit > 57:
+            return 0
+        size = size*10+Int(digit)-48
+    return size
+
+
+def _percent(source: Int, target: Int) -> Int:
+    return max(MIN_PERCENT,min(MAX_PERCENT,(target*100+source//2)//source))
+
+
+def _range(label: String, source: Int) -> String:
+    return String(label," · ",scaled(source,MIN_PERCENT),"–",min(MAX_SIDE,scaled(source,MAX_PERCENT))," px")
+
+
 def _limit(width: Int, height: Int, axis: Int) -> Int:
     if axis == AXIS_X:
         return min(height,MAX_SIDE-width)
@@ -36,8 +59,17 @@ def _preset(i: Int) -> Int:
     return -45 if i == 0 else 0 if i == 1 else 45 if i == 2 else HALF_TURN
 
 
-struct ResampleSettings(ImplicitlyCopyable):
+struct ResampleSettings(Movable):
     var handles: WarpHandles
+    var target_width: Int
+    var target_height: Int
+    # Width can round to one pixel at many distinct scales. Keep the
+    # paired height so toggling Link doesn't discard the intended ratio.
+    var linked_height: Int
+    var linked_percent: Int
+    var width_text: String
+    var height_text: String
+    var warning: String
     var horizontal: Int
     var vertical: Int
     var linked: Bool
@@ -55,8 +87,52 @@ struct ResampleSettings(ImplicitlyCopyable):
         self.limit = _limit(width,height,self.axis) if mode == SHEAR else HALF_TURN
         self.horizontal = 200 if width == 1 and height == 1 else 50
         self.vertical = self.horizontal
+        self.target_width = scaled(width,self.horizontal)
+        self.target_height = scaled(height,self.vertical)
+        self.linked_height = self.target_height
+        self.linked_percent = self.vertical
+        self.width_text = String(self.target_width)
+        self.height_text = String(self.target_height)
+        self.warning = String()
         self.linked = True
         self.nearest = False
+
+    def input(mut self, id: Int32, text: String, width: Int, height: Int) -> Bool:
+        """Keep incomplete text editable without applying a stale preview."""
+        if self.mode == WARP or self.mode == ROTATE or self.mode == SHEAR:
+            return False
+        if id == WIDTH_PX:
+            self.width_text = text if text.byte_length() <= 32 else String()
+        elif id == HEIGHT_PX:
+            self.height_text = text if text.byte_length() <= 32 else String()
+        else:
+            return False
+        var w = _pixels(self.width_text)
+        var h = _pixels(self.height_text)
+        if self.linked:
+            if id == WIDTH_PX and valid_dimension(width,w):
+                h = max(scaled(height,MIN_PERCENT),(height*w+width//2)//width)
+                self.height_text = String(h)
+            elif id == HEIGHT_PX and valid_dimension(height,h):
+                w = max(scaled(width,MIN_PERCENT),(width*h+height//2)//height)
+                self.width_text = String(w)
+        if not valid_dimension(width,w):
+            self.warning = _range("Width",width)
+            return False
+        if not valid_dimension(height,h):
+            self.warning = _range("Height",height)
+            return False
+        self.warning = String()
+        var changed = self.target_width != w or self.target_height != h
+        self.target_width = w
+        self.target_height = h
+        if self.linked or id == WIDTH_PX:
+            self.horizontal = _percent(width,w)
+            self.linked_height = h if self.linked else max(scaled(height,MIN_PERCENT),(height*w+width//2)//width)
+            self.linked_percent = _percent(height,self.linked_height)
+        if self.linked or id == HEIGHT_PX:
+            self.vertical = _percent(height,h)
+        return changed
 
     def change(mut self, id: Int32, value: Float32, width: Int, height: Int) -> Bool:
         """Return whether to replace the current preview."""
@@ -90,36 +166,51 @@ struct ResampleSettings(ImplicitlyCopyable):
             elif self.mode == ROTATE and PRESET <= Int(id) < PRESET+4:
                 self.amount = _preset(Int(id)-PRESET)
             return before != self.amount
-        var x = self.horizontal
-        var y = self.vertical
-        var nearest = self.nearest
+        if id == NEAREST or id == SMOOTH:
+            var changed = self.nearest != (id == NEAREST)
+            self.nearest = id == NEAREST
+            return changed and (self.target_width != width or self.target_height != height)
+        var w = self.target_width
+        var hgt = self.target_height
         if id == LINK:
             self.linked = not self.linked
             if self.linked:
-                y = x
+                if self.linked_height > MAX_SIDE:
+                    self.linked_height = MAX_SIDE
+                    self.linked_percent = _percent(height,MAX_SIDE)
+                    w = max(1,(width*MAX_SIDE+height//2)//height)
+                    self.horizontal = _percent(width,w)
+                hgt = self.linked_height
+                self.vertical = self.linked_percent
         elif id == ORIGINAL:
-            x = 100
-            y = 100
-        elif id == NEAREST or id == SMOOTH:
-            nearest = id == NEAREST
+            self.horizontal = 100
+            self.vertical = 100
+            self.linked_height = height
+            self.linked_percent = 100
+            w = width
+            hgt = height
         elif id == WIDTH or id == HEIGHT:
             var percent = MIN_PERCENT + Int(h.clamp(value,0,1)*(MAX_PERCENT-MIN_PERCENT)+0.5)
             if self.linked or id == WIDTH:
-                x = percent
+                percent = min(percent,(100*MAX_SIDE+49)//width)
             if self.linked or id == HEIGHT:
-                y = percent
+                percent = min(percent,(100*MAX_SIDE+49)//height)
+            if self.linked or id == WIDTH:
+                self.horizontal = percent
+                self.linked_height = scaled(height,percent)
+                self.linked_percent = percent
+                w = scaled(width,percent)
+            if self.linked or id == HEIGHT:
+                self.vertical = percent
+                hgt = scaled(height,percent)
         else:
             return False
-        # When relinking, respect the larger original side's limit too.
-        var max_x = min(MAX_PERCENT,(100*MAX_SIDE+49)//width)
-        var max_y = min(MAX_PERCENT,(100*MAX_SIDE+49)//height)
-        x = min(x,min(max_x,max_y) if self.linked else max_x)
-        y = min(y,min(max_x,max_y) if self.linked else max_y)
-        var changed = (nearest != self.nearest or scaled(width,x) != scaled(width,self.horizontal)
-                       or scaled(height,y) != scaled(height,self.vertical))
-        self.horizontal = x
-        self.vertical = y
-        self.nearest = nearest
+        var changed = self.target_width != w or self.target_height != hgt
+        self.warning = String()
+        self.target_width = w
+        self.target_height = hgt
+        self.width_text = String(w)
+        self.height_text = String(hgt)
         return changed
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32,
@@ -187,6 +278,11 @@ struct ResampleSettings(ImplicitlyCopyable):
             var label = String("Width" if id == WIDTH else "Height")
             var percent = self.horizontal if id == WIDTH else self.vertical
             var value = Float32(percent-MIN_PERCENT)/(MAX_PERCENT-MIN_PERCENT)
-            h.text(Int32(5+i),left+4,y,104,44,String(label," ",percent,"%"),14,color=paper)
-            h.slider(id,left+108,y,rail-108,44,label,value,accent,panel)
+            var tag = Int32(WIDTH_PX+i)
+            var text = self.width_text if i == 0 else self.height_text
+            h.text(Int32(5+i),left+4,y,98,44,String(label," ",percent,"%"),13,color=paper)
+            h.slider(id,left+102,y,rail-218,44,label,value,accent,panel)
             h.control_state(id,True,False)
+            h.text_field(tag,left+rail-110,y,86,44,text,"Pixels",String(label," in pixels"),16,
+                         paper,chrome,accent)
+            h.text(Int32(7+i),left+rail-20,y,20,44,"px",13,color=paper)

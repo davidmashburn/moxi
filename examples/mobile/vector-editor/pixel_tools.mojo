@@ -4,7 +4,6 @@ from effect_tools import EffectPanel
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
-from moxi.pixel_scale import scaled
 from selection_tools import SelectionJob, SelectionSlots
 import temperature_tools as kelvin
 from moxi.pixel_temperature import PixelTemperature
@@ -401,6 +400,15 @@ struct PixelJob(Movable):
         self.turn = turns.PixelTransform(source,turns.BOUNDARY,book.pixel_budget-book.pixel_bytes(),
                                          self.bounds.value().box())
 
+    def size_input(mut self, book: Studio, id: Int32, text: String) raises:
+        ref source = book.planes[book.layers[book.pixel_target].plane]
+        if self.resample.value().input(id,text,source.width,source.height):
+            self.rebuild_preview(book)
+
+    def can_apply_turn(self) -> Bool:
+        return (self.ready and Bool(self.turn) and not self.moving_corner()
+                and (not self.resample or not self.resample.value().warning))
+
     def change_resample(mut self, book: Studio, id: Int32, value: Float32) raises:
         ref source = book.planes[book.layers[book.pixel_target].plane]
         if self.resample.value().change(id,value,source.width,source.height):
@@ -411,7 +419,7 @@ struct PixelJob(Movable):
         self.turn = None
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
-        var spec = self.resample.value()
+        ref spec = self.resample.value()
         if spec.mode == WARP:
             var frame = spec.handles.frame
             self.ready = frame == WarpCorners.rectangle(source.width,source.height)
@@ -434,8 +442,8 @@ struct PixelJob(Movable):
                 if not self.preview_origin(layer.origin).valid():
                     raise Error("Move this layer closer to the page first")
             return
-        var w = scaled(source.width,spec.horizontal)
-        var h = scaled(source.height,spec.vertical)
+        var w = spec.target_width
+        var h = spec.target_height
         self.ready = w == source.width and h == source.height
         if not self.ready:
             self.turn = turns.PixelTransform(source,turns.NEAREST if spec.nearest else turns.SMOOTH,
@@ -475,6 +483,8 @@ struct PixelJob(Movable):
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
         if self.resample:
             ref spec = self.resample.value()
+            if spec.warning:
+                return spec.warning
             if spec.mode == WARP:
                 if spec.handles.dragging:
                     return "Perspective · Release to preview"
@@ -1410,7 +1420,7 @@ struct PixelTools(Movable):
             h.control_state(STOP_JOB,True,False)
             var confirm = job.bounds.value().confirm() if job.bounds else String("Apply transform")
             h.button(APPLY_TURN,left+half,y,half-4,44,confirm,"",h.STYLE_TOOL,accent,chrome,14)
-            h.control_state(APPLY_TURN,job.ready and Bool(job.turn) and not job.moving_corner(),False)
+            h.control_state(APPLY_TURN,job.can_apply_turn(),False)
             if job.resample or job.bounds:
                 return
         else:
