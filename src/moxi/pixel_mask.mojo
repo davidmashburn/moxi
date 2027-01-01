@@ -47,11 +47,7 @@ struct LayerMask(ImplicitlyCopyable, Equatable):
     def selection(self, x: Int, y: Int) raises -> PixelMarquee:
         if not self.present():
             raise Error("No layer mask to select")
-        ref data = self.channel._data.value()[]
-        var region = PixelMarquee(Float64(x),Float64(y),Float64(x)+Float64(data.width),
-                                  Float64(y)+Float64(data.height),False,False)
-        region.channel = self.channel
-        return region
+        return PixelMarquee.from_snapshot(self.channel,x,y)
 
     def project_span(self, x: Int, y: Int, count: Int, mut colors: List[UInt32]) raises:
         """Apply to packed straight RGBA for an export row, including gaps."""

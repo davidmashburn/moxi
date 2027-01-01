@@ -2,6 +2,7 @@
 from std.collections import List, Optional
 from std.memory import ArcPointer
 from .pixel_channel import ChannelRef, PixelChannel, MAX_CHANNEL_TILES
+from .pixel_channel_extent import ChannelBounds, channel_bounds
 from .pixel_lasso import LassoRef, MaskRow, MASK_SPAN, PixelLasso, PixelVertex
 from std.math import abs, acos, sqrt
 
@@ -26,6 +27,7 @@ struct _Step(ImplicitlyCopyable, Equatable):
     var mode: Int
     var lasso: LassoRef
     var channel: ChannelRef
+    var extent: ChannelBounds
     var invert_before: Bool
 
 
@@ -76,6 +78,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
     # shape. A single rectangle or ellipse needs no heap allocation.
     var lasso: LassoRef
     var channel: ChannelRef
+    var _extent: ChannelBounds
     var _steps: Optional[ArcPointer[List[_Step]]]
 
     def __init__(out self, left: Float64, top: Float64, right: Float64, bottom: Float64,
@@ -89,6 +92,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         self.feather = max(0,feather)
         self.lasso = LassoRef()
         self.channel = ChannelRef()
+        self._extent = ChannelBounds(0,0,0,0)
         self._steps = None
 
     @staticmethod
@@ -102,9 +106,18 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
 
     @staticmethod
     def from_channel(var data: PixelChannel, x: Int, y: Int, feather: Int = 0) -> Self:
-        var result = Self(Float64(x),Float64(y),Float64(x+data.width),Float64(y+data.height),
-                          False,False,feather)
-        result.channel = ChannelRef(data^)
+        return Self.from_snapshot(ChannelRef(data^),x,y,feather)
+
+    @staticmethod
+    def from_snapshot(channel: ChannelRef, x: Int, y: Int, feather: Int = 0) -> Self:
+        assert channel.active()
+        ref data = channel._data.value()[]
+        var result = Self(Float64(x),Float64(y),Float64(x)+Float64(data.width),
+                          Float64(y)+Float64(data.height),False,False,feather)
+        result.channel = channel
+        # Keep the origin and whole channel dimensions for sampling. Only
+        # framing needs the tight bounds. Local copies share this measurement.
+        result._extent = channel_bounds(channel)
         return result
 
     def channel_tiles(self) -> Int:
@@ -133,6 +146,18 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
     def count(self) -> Int:
         return 1+len(self._steps.value()[]) if self._steps else Int(self.active())
 
+    def frame_bounds(self) -> Tuple[Float64,Float64,Float64,Float64]:
+        """Outer edges for one selection. Return an empty box if unavailable."""
+        if not self.active() or self.inverted or self._steps:
+            return 0.0,0.0,0.0,0.0
+        var r = Float64(self.feather)
+        if self.channel.active():
+            if not self._extent.active():
+                return 0.0,0.0,0.0,0.0
+            return (self.left+Float64(self._extent.left)-r,self.top+Float64(self._extent.top)-r,
+                    self.left+Float64(self._extent.right)+r,self.top+Float64(self._extent.bottom)+r)
+        return self.left-r,self.top-r,self.right+r,self.bottom+r
+
     def can_crop(self) -> Bool:
         return self.active() and not self.inverted and not self._steps and not self.channel.active()
 
@@ -160,7 +185,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                 raise Error("Selection outline is too complex")
         var steps = self._steps.value()[].copy() if self._steps else List[_Step]()
         steps.append(_Step(shape.left,shape.top,shape.right,shape.bottom,
-                           shape.ellipse,mode,shape.lasso,shape.channel,self.inverted))
+                           shape.ellipse,mode,shape.lasso,shape.channel,shape._extent,self.inverted))
         var result = self
         result._steps = Optional(ArcPointer(steps^))
         result.inverted = False
@@ -172,11 +197,13 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
             var first = Self(self.left,self.top,self.right,self.bottom,self.ellipse,False,self.feather)
             first.lasso = self.lasso
             first.channel = self.channel
+            first._extent = self._extent
             return first
         ref step = self._steps.value()[][index-1]
         var result = Self(step.left,step.top,step.right,step.bottom,step.ellipse,False,self.feather)
         result.lasso = step.lasso
         result.channel = step.channel
+        result._extent = step.extent
         return result
 
     def mode(self, index: Int) -> Int:
@@ -196,6 +223,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                           self.ellipse,self.inverted,self.feather)
         result.lasso = self.lasso
         result.channel = self.channel
+        result._extent = self._extent
         result.lasso.translate(x,y)
         if self._steps:
             var steps = self._steps.value()[].copy()

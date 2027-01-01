@@ -6680,6 +6680,43 @@ def exercise(page, args):
     expect_red((560,240,253,255),(610,240,32,32),(210,240,32,32),(860,240,253,255))
     print("Passed selection copy, empty area, cancel, compact, independent edits, history and replay")
 
+    # A 256 by 128 target crossing partial tile rows and columns.
+    target_row = b"\0"+bg*121+bytes.fromhex("ec2080ff")*256+bg*647
+    channel_bg = b"\0"+bg*1024
+    channel_art = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
+                   +png_chunk(b"IDAT",zlib.compress(channel_bg*150+target_row*128+channel_bg*374))
+                   +png_chunk(b"IEND"))
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(channel_art)
+    expect_red((140,240,236,236),(512,382,32,32))
+    click("Pixel brush","By color")
+    nib_value("Selection threshold",0)
+    page.mouse.click(140,240)
+    expect(button("Mask")).to_have_attribute("aria-pressed","true")
+    click("Mask","Pixel brush")
+    before_channel = export(title=MIXED_EDITABLE)
+    click("Layers, layer 2","Zoom","Fit selection")
+    expect_red((512,382,236,236),(512,100,32,32))
+    click("Layers, layer 2","Zoom")
+    expect(button("Zoom percent")).to_have_value("400")
+    click("Fit page")
+    expect_red((512,382,32,32))
+    page.keyboard.press("3")
+    expect_red((512,382,236,236))
+    click("Fit")
+    assert export(title=MIXED_EDITABLE) == before_channel
+    click("Layers, layer 2","Save selection")
+    expect(button("Recall")).to_be_enabled()
+    reload()
+    click("Layers, layer 2","Recall","Mask","Pixel brush")
+    click("Layers, layer 2","Zoom","Fit selection")
+    expect_red((512,382,236,236),(512,100,32,32))
+    click("Fit","Pixel brush","Invert","Layers, layer 2","Zoom")
+    expect(button("Fit selection")).to_be_disabled()
+    click("Fit page")
+    print("Passed tight color selection framing, shortcut and saved channel replay")
+
     # Frame a moved bitmap without resampling it, then a page-space guide.
     load(PAIR)
     click("Layers, layer 1")

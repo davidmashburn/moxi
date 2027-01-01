@@ -1,6 +1,8 @@
 """Check sparse channel extents against direct pixel coverage, including inversions."""
 from std.time import perf_counter_ns
 from moxi.pixel_channel import ChannelRef, PixelChannel, LIMIT, MAX_CHANNEL_TILES, SIDE
+from moxi.pixel_marquee import ADD, PixelMarquee
+from moxi.pixel_mask import LayerMask
 from moxi.pixel_channel_extent import ChannelBounds, channel_bounds
 
 
@@ -37,7 +39,33 @@ def sample(w: Int, h: Int, full: Bool, soft: Bool, margin: Int) raises:
     compare(channel)
 
 
+def check_frame() raises:
+    var data = PixelChannel(95,80,False)
+    data.add(0,8,2)
+    data.add(64,66,4)
+    var region = PixelMarquee.from_channel(data^,11,-6)
+    assert region.frame_bounds() == (12.0,2.0,78.0,61.0)
+    assert region.coverage(12,2) == 255 and region.coverage(11,2) == 0
+    var local = region.local(11,-6)
+    assert local.frame_bounds() == (1.0,8.0,67.0,67.0)
+    var mask = LayerMask(local.channel)
+    assert mask.selection(11,-6).frame_bounds() == region.frame_bounds()
+    assert mask.inverted().selection(0,0).frame_bounds() == (0.0,0.0,95.0,80.0)
+    region.feather = 3
+    assert region.frame_bounds() == (9.0,-1.0,81.0,64.0)
+    var pair = region.combined(local,ADD)
+    var none = (0.0,0.0,0.0,0.0)
+    assert pair.frame_bounds() == none
+    assert pair.part(0).frame_bounds() == region.frame_bounds()
+    assert pair.local(-11,6).part(1).frame_bounds() == region.frame_bounds()
+    region.inverted = True
+    assert region.frame_bounds() == none
+    var empty = PixelMarquee.from_channel(PixelChannel(100,100,False),40,50,4)
+    assert empty.frame_bounds() == none
+
+
 def main() raises:
+    check_frame()
     assert not channel_bounds(ChannelRef()).active()
     for full in [True,False]:
         for soft in [True,False]:

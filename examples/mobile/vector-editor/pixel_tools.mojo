@@ -362,8 +362,8 @@ struct PixelJob(Movable):
         if not edges.displayed:
             return False
         marquee.region = edges.region
-        marquee.preview = MaskPreview()
-        swap(marquee.preview.value(),edges.preview)
+        marquee.show_mask()
+        swap(marquee.preview.value()[],edges.preview)
         book.cancel_pixels()
         return True
 
@@ -688,7 +688,7 @@ struct PixelJob(Movable):
                     var snapshot = search^.finish(origin.x,origin.y,marquee.region.feather)
                     marquee.region = marquee.region.combined(snapshot,marquee.mode)
                     marquee.armed = NO_MARQUEE
-                    marquee.preview = MaskPreview()
+                    marquee.show_mask()
                     return True
             elif self.extraction:
                 if self.extraction.value().advance(book,ENCODE_TILES):
@@ -798,7 +798,7 @@ struct PixelJob(Movable):
 struct MarqueeTool(Movable):
     """A transient selection in page coordinates, shared by pixel layers."""
     var tolerance: Int
-    var preview: Optional[MaskPreview]
+    var preview: Optional[OwnedPointer[MaskPreview]]
     var region: PixelMarquee
     var trail: List[PixelVertex]
     var spacing2: Float64
@@ -819,6 +819,10 @@ struct MarqueeTool(Movable):
         self.armed = NO_MARQUEE
         self.dragging = False
         self.start = InkSample(0,0,0)
+
+    def show_mask(mut self):
+        # Keep the preview and its cached selection out of inline app state.
+        self.preview = OwnedPointer(MaskPreview())
 
     def picking_color(self) -> Bool:
         return self.armed == SELECT_COLOR or self.armed == SELECT_CONNECTED
@@ -841,7 +845,7 @@ struct MarqueeTool(Movable):
             if self.preview:
                 self.preview = None
             else:
-                self.preview = MaskPreview()
+                self.show_mask()
         elif SELECT_MODE <= Int(id) <= LAST_MODE:
             if self.armed and self.region.active():
                 self.mode = Int(id)-SELECT_MODE
@@ -915,7 +919,7 @@ struct MarqueeTool(Movable):
                   left: Float64, top: Float64, right: Float64, bottom: Float64) -> Bool:
         if not self.preview or self.dragging or self.corners():
             return False
-        return display_mask(self.preview.value(),self.region,x,y,scale,left,top,right,bottom)
+        return display_mask(self.preview.value()[],self.region,x,y,scale,left,top,right,bottom)
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, light: UInt32, dark: UInt32):
         var drawing = self.dragging or self.corners() > 0
@@ -1824,7 +1828,7 @@ struct PixelTools(Movable):
         self.close()
         self.panel = True
         if self.marquee.region.active():
-            self.marquee.preview = MaskPreview()
+            self.marquee.show_mask()
 
     def quick_pending(self) -> Bool:
         return self.quick and not self.quick_drawing and self.quick.value()[].busy()

@@ -32,9 +32,11 @@ You can keep using the other controls while Ink scans the drawing.
 
 On a bitmap, choose **Layers → Zoom → Fit layer** to frame the part of
 the layer on the page, including transparent margins. **Fit selection**
-frames one rectangle, ellipse or lasso with its feathered edges. It is
-unavailable for inverted, combined or channel selections. Both keep the
-current rotation. **Fit page** restores the upright page. These controls
+frames one rectangle, ellipse, lasso or channel, including the feather
+radius. For a color selection or a recalled mask, Ink finds the outermost
+nonzero samples. Empty channels, inverted selections and combinations
+of shapes have no frame. Both commands keep the current rotation.
+**Fit page** restores the upright page. These controls
 change the view only. Choose **Pan → Previous** to return to the prior view.
 
 At 25% zoom or below, Ink averages blocks of pixels for display. Transparent

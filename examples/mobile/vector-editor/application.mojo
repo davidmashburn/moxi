@@ -2769,11 +2769,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
         var box = InkBounds(Float64(layer.origin.x),Float64(layer.origin.y),
                             Float64(layer.origin.x+plane.width),Float64(layer.origin.y+plane.height))
         if id == nav.FIT_SELECTION:
-            ref region = self.pixel.marquee.region
-            if not region.can_crop():
+            var bounds = self.pixel.marquee.region.frame_bounds()
+            if bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
                 return InkBounds.empty()
-            var r = Float64(region.feather)
-            box = InkBounds(region.left-r,region.top-r,region.right+r,region.bottom+r)
+            box = InkBounds(bounds[0],bounds[1],bounds[2],bounds[3])
         return nav.on_page(box,self.page.width,self.page.height)
 
     def layer_controls(mut self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
@@ -4478,7 +4477,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         var selected = self.pixel.slots.recall(self.studio.selections,self.pixel.marquee.region)
                         self.pixel.close()
                         self.pixel.marquee.region = selected
-                        self.pixel.marquee.preview = pixels.MaskPreview()
+                        self.pixel.marquee.show_mask()
                         self.pixel.panel = True
                         self.showing_layers = False
                         self.eraser.selected = False
@@ -4513,7 +4512,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         var mask = self.studio.planes[self.studio.layers[layer].plane].mask
                         self.pixel.marquee.region = mask.selection(origin.x,origin.y)
                         self.pixel.marquee.armed = pixels.NO_MARQUEE
-                        self.pixel.marquee.preview = pixels.MaskPreview()
+                        self.pixel.marquee.show_mask()
                         self.pixel.panel = True
                         self.showing_layers = False
                         self.eraser.selected = False
