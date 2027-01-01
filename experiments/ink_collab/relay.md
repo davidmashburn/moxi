@@ -107,6 +107,24 @@ cooperating writers and checked pictures as opaque data. The
 repeats the private save collision through ymo and verifies the outgoing
 color frame before releasing the reservation.
 
+## Who stops the next send?
+
+During a busy Pause, let a private Undo save first. The next send has
+a fresh base, a valid grant and a current public head. The lock alone
+permits that send. With the same input, the three schedules produced
+these results.
+
+| Who can queue a send | Published frames before Pause succeeded |
+| --- | --- |
+| Stop only after Pause commits | Accepted wing, then Undo |
+| One owner stops on click | Accepted wing only |
+| Another queue ignores that owner | Accepted wing, then Undo |
+
+Retrying Pause preserved the private Undo in all three schedules. The
+third case simulates bypassing a local flag. Keep one sending authority
+per opening and route callbacks through it. The test does not implement
+cross-window arbitration.
+
 ## Limits
 
 This is a headless transport trial with trusted fixtures. It scripts
