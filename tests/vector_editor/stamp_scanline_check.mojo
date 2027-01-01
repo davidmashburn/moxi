@@ -27,9 +27,11 @@ def compare(pattern: PixelPattern, kind: Int) raises:
         for i in range(4):
             var cx = [0.125,63.5,88.1,132.75][i]
             var cy = [32.75,1.625,33.3,66.75][i]
-            for j in range(5):
+            for j in range(10):
                 var nib = [PixelNib(),PixelNib(0,1,0.2),PixelNib(-1,0,0.63),PixelNib(0,-1),
-                           PixelNib(0.6,0.8,0.81)][j]
+                           PixelNib(0.6,0.8,0.81),PixelNib(-0.8,0.6,0.2),
+                           PixelNib(-0.6,-0.8),PixelNib(0.6,-0.8),
+                           PixelNib(1e-6,1),PixelNib(-1,-1e-7)][j]
                 var flipped = (j+i)%2 == 0
                 var strength = 193 if i%2 else 255
                 var frame = StampFrame(texture.tip,nib,diameter/2,flipped)
@@ -46,7 +48,20 @@ def compare(pattern: PixelPattern, kind: Int) raises:
                 plane.cancel()
 
 
+def thin_diagonal() raises:
+    var texture = PixelTexture(ALPHA,pattern=capture(256,1))
+    texture.set_stamp(True)
+    var frame = StampFrame(texture.tip,PixelNib(0.6,0.8),128,False)
+    var count = 0
+    for row in range(256):
+        var first,end = frame._span(128,Float64(row)-127.5,0,256)
+        count += max(0,end-first)
+    # Its bounding rectangle contains over 31k cells, most of them empty.
+    assert 256 <= count < 6*256, count
+
+
 def main() raises:
+    thin_diagonal()
     compare(capture(256,256),ALPHA)
     compare(capture(113,41),DARKNESS)
     compare(capture(1,256),ALPHA)

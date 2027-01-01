@@ -208,8 +208,11 @@ struct PixelBrush(ImplicitlyCopyable):
         var columns = List[ColorSum]()
         for row in range(top,bottom):
             var dy = Float64(row)+0.5-y
-            for base in range(left//TILE_SIDE*TILE_SIDE,right,TILE_SIDE):
-                var bits = frame._row(x,dy,max(left,base),min(right,base+TILE_SIDE),
+            var start,stop = frame._span(x,dy,left,right)
+            if start >= stop:
+                continue
+            for base in range(start//TILE_SIDE*TILE_SIDE,stop,TILE_SIDE):
+                var bits = frame._row(x,dy,max(start,base),min(stop,base+TILE_SIDE),
                                       base,strength,weights)
                 if bits:
                     plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone,columns,flow)

@@ -136,6 +136,22 @@ struct StampFrame(ImplicitlyCopyable):
         return self.tip.weight(self._center_x+(u-0.5)*self._sx,self._center_y+(v-0.5)*self._sy,
                                self._center_x+(u+0.5)*self._sx,self._center_y+(v+0.5)*self._sy)
 
+    def _span(self, x: Float64, dy: Float64, left: Int, right: Int) -> Tuple[Int,Int]:
+        """Intersect the rotated tip's two source strips with a destination row."""
+        var a = self._axis.x
+        var b = self._axis.y
+        if abs(a) < 1e-6 or abs(b) < 1e-6:
+            return left,right
+        # u = a*dx+b*dy and v = a*dy-b*dx. Include the half-pixel
+        # footprint, and round outwards before taking the integer span.
+        var u = x-b*dy/a
+        var v = x+a*dy/b
+        var rx = (self._center_x/self._sx+0.5)/abs(a)
+        var ry = (self._center_y/self._sy+0.5)/abs(b)
+        var begin = max(u-rx,v-ry)
+        var stop = min(u+rx,v+ry)
+        return max(left,Int(begin)-1),min(right,Int(stop)+1)
+
     def _row(self, x: Float64, dy: Float64, first: Int, end: Int,
              base: Int, strength: UInt8, mut weights: List[UInt8]) -> UInt64:
         """Fill the active weights in one clipped tile row and return their mask."""
