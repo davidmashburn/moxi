@@ -1,8 +1,34 @@
 """Anchored view navigation leaves document coordinates unchanged."""
-from camera import Camera, Contact, Projection, QUARTER, snapped
+from camera import parse_zoom, zoom_label, Camera, Contact, Projection, QUARTER, snapped
 
 
 def main():
+    assert parse_zoom("37,5") == 0.375 and parse_zoom("100") == 1
+    assert parse_zoom(".1") == Float32(0.001) and parse_zoom("6400") == 64
+    assert parse_zoom("6400.01") == 0 and parse_zoom("0.09") == 0
+    assert parse_zoom("1.234") == 0 and parse_zoom("1..1") == 0
+    assert parse_zoom("1e2") == 0 and parse_zoom("-1") == 0
+    assert zoom_label(parse_zoom("133.03")) == "133.03"
+    assert zoom_label(parse_zoom("37.50")) == "37.5"
+    var view = Camera()
+    assert view.page_scale(0.25) == 0.25
+    view.set_scale(1)
+    view.dx = 20
+    view.dy = -16
+    view.set_scale(0.375)
+    assert view.dx == 7.5 and view.dy == -6
+    assert view.page_scale(0.5) == 0.375 and view.zoom == 0.75
+    view.first = Contact(1,0,0)
+    view.begin(Contact(2,200,0))
+    view.move(Contact(2,100,0))
+    assert view.page_scale(0.25) == 0.1875
+    view.end(2)
+    view.toggle()
+    assert view.at_fit() and view.page_scale(0.5) == 0.5
+    view.set_scale(0.5)
+    assert not view.at_fit()
+    view.toggle()
+    assert view.at_fit()
     var c = Camera()
     c.resize(1000,50,750,1000,700)
     c.first = Contact(1,500,420)

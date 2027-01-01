@@ -124,7 +124,7 @@ from moxi_vector.bezier import BezierPath
 import selection as choose
 from moxi_vector.selection_set import Combine
 from selection import Selection
-from camera import Camera, Projection, QUARTER, snapped, Contact, HistoryTap, UNDO_FINGERS, REDO_FINGERS
+from camera import parse_zoom, zoom_label, Camera, Projection, QUARTER, snapped, Contact, HistoryTap, UNDO_FINGERS, REDO_FINGERS
 from std.time import perf_counter_ns
 
 # A partial image ends on a whole mark or group. One oversized mark or
@@ -163,6 +163,10 @@ comptime TURN_LEFT = 396
 comptime TURN_RIGHT = 397
 comptime ERASE_SIZE = 393
 comptime ERASE = 105
+comptime VIEW_ZOOM = 1420
+comptime ZOOM_FIELD = 1421
+comptime ZOOM_SET = 1422
+comptime ZOOM_ACTUAL = 1423
 comptime ZOOM = 106
 comptime EDIT = 107
 comptime LAYER_BOTTOM = 405
@@ -289,7 +293,7 @@ struct Page(ImplicitlyCopyable):
             self.width = w
             self.height = available
         self.scale = max(Float32(0.001), min(w / max(Float32(1), self.width), available / max(Float32(1), self.height)))
-        self.scale *= camera.zoom
+        self.scale = camera.page_scale(self.scale)
         camera.resize(w, top, bottom, self.width*self.scale, self.height*self.scale)
         self.x = camera.dx + (w - self.width * self.scale) / 2
         self.y = camera.dy + top + (available - self.height * self.scale) / 2
@@ -623,6 +627,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var focused: Bool
     var outlines: Bool
     var outline_cache: Bool
+    var zoom_editing: Bool
+    var zoom_text: String
     var showing_layers: Bool
     var showing_brushes: Bool
     var tilt: TiltState
@@ -744,6 +750,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.release_requested = False
         self.nodes = Nodes()
         self.camera = Camera()
+        self.zoom_editing = False
+        self.zoom_text = String()
         self.history_tap = HistoryTap()
         self.paper_top = 0
         self.layers_left = 0
@@ -1336,7 +1344,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif title != "Moxi Ink":
             h.rect(0, top+50, width, 30, 0, CHROME)
             h.text(1, 12, top+50, width-24, 30, title, 14, weight=h.WEIGHT_BOLD, color=PAPER)
-        var zoom_title = String("2×") if self.camera.zoom == 1 and self.camera.angle == 0 else String("Fit")
+        var zoom_title = String("2×") if self.camera.at_fit() else String("Fit")
         h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(ZOOM, idle, False)
         var layer_bg = ACCENT if self.showing_layers else PANEL
@@ -2752,21 +2760,33 @@ struct App(h.HostedApp, docs.HostedDocuments):
             h.control_state(LAYER_LOWER,ready and pos > 0,False)
             h.control_state(LAYER_RAISE,ready and pos+1 < n,False)
             h.control_state(LAYER_TOP,ready and pos+1 < n,False)
-        var deg = self.camera.angle*90/QUARTER
-        var caption = String("View ", Int(deg+Float32(0.5 if deg >= 0 else -0.5)), "°")
-        var start = left+98
-        h.button(VIEW_OUTLINE,left,y-50,92,44,"Preview" if self.outlines else "Outline","",h.STYLE_TOOL,
-                 ACCENT if self.outlines else PANEL,CHROME if self.outlines else PAPER,14)
-        h.control_state(VIEW_OUTLINE,idle,self.outlines)
-        if rail >= 420:
-            h.text(6,start+4,y-50,96,44,caption,14,weight=h.WEIGHT_BOLD,color=PAPER)
-            start += 98
-        h.button(TURN_LEFT,start,y-50,48,44,"−90°","",h.STYLE_TOOL,PANEL,PAPER,14)
-        h.control_state(TURN_LEFT,idle,False)
-        h.slider(VIEW_ANGLE,start+54,y-50,left+rail-start-108,44,"View angle",(deg+180)/360,ACCENT,PANEL)
-        h.control_state(VIEW_ANGLE,idle,False)
-        h.button(TURN_RIGHT,left+rail-48,y-50,48,44,"+90°","",h.STYLE_TOOL,PANEL,PAPER,14)
-        h.control_state(TURN_RIGHT,idle,False)
+        if self.zoom_editing:
+            h.button(VIEW_ZOOM,left,y-50,56,44,"Back","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.text_field(ZOOM_FIELD,left+60,y-50,rail-206,44,self.zoom_text,"0.1–6400","Zoom percent",16,PAPER,CHROME,ACCENT)
+            h.text(6,left+rail-144,y-50,20,44,"%",14,color=PAPER)
+            h.button(ZOOM_SET,left+rail-122,y-50,62,44,"Apply","",h.STYLE_TOOL,ACCENT,CHROME,14)
+            h.control_state(ZOOM_SET,idle and parse_zoom(self.zoom_text) > 0,False)
+            h.button(ZOOM_ACTUAL,left+rail-56,y-50,56,44,"1:1","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(ZOOM_ACTUAL,idle,False)
+        else:
+            var deg = self.camera.angle*90/QUARTER
+            var caption = String("View ", Int(deg+Float32(0.5 if deg >= 0 else -0.5)), "°")
+            var outline_width = Float32(92 if rail >= 420 else 68)
+            var start = left+outline_width+66
+            h.button(VIEW_OUTLINE,left,y-50,outline_width,44,"Preview" if self.outlines else "Outline","",h.STYLE_TOOL,
+                     ACCENT if self.outlines else PANEL,CHROME if self.outlines else PAPER,14)
+            h.control_state(VIEW_OUTLINE,idle,self.outlines)
+            h.button(VIEW_ZOOM,left+outline_width+4,y-50,58,44,"Zoom","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(VIEW_ZOOM,idle,False)
+            if rail >= 500:
+                h.text(6,start+4,y-50,96,44,caption,14,weight=h.WEIGHT_BOLD,color=PAPER)
+                start += 98
+            h.button(TURN_LEFT,start,y-50,48,44,"−90°","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(TURN_LEFT,idle,False)
+            h.slider(VIEW_ANGLE,start+54,y-50,left+rail-start-108,44,"View angle",(deg+180)/360,ACCENT,PANEL)
+            h.control_state(VIEW_ANGLE,idle,False)
+            h.button(TURN_RIGHT,left+rail-48,y-50,48,44,"+90°","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(TURN_RIGHT,idle,False)
         h.button(LAYER_DOWN, left, y, 50, 44, "↓", "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(LAYER_DOWN, idle and pos > 0, False)
         h.button(LAYER_UP, left+54, y, 50, 44, "↑", "", h.STYLE_TOOL, PANEL, PAPER, 14)
@@ -2832,6 +2852,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if id == LAYERS:
             self.showing_brushes = False
             self.pixel.slots.reset_mode()
+            self.zoom_editing = False
             self.showing_layers = not self.showing_layers
             return
         if id == RELEASE:
@@ -5068,6 +5089,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.shape.letters.action(Int(id),x)
         elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE or SPIRAL <= Int(id) <= SPIRAL_LAST:
             self.shape.action(Int(id),x)
+        elif self.showing_layers and id == VIEW_ZOOM:
+            self.zoom_editing = not self.zoom_editing
+            self.zoom_text = zoom_label(self.page.scale)
+        elif self.showing_layers and self.zoom_editing and (id == ZOOM_ACTUAL or id == ZOOM_SET):
+            var scale = Float32(1) if id == ZOOM_ACTUAL else parse_zoom(self.zoom_text)
+            if scale > 0:
+                self.camera.set_scale(scale)
+                self.zoom_editing = False
+                self.showing_layers = False
         elif self.showing_layers and id == VIEW_OUTLINE:
             self.outlines = not self.outlines
         elif self.showing_layers and (id == VIEW_ANGLE or id == TURN_LEFT or id == TURN_RIGHT):
@@ -5076,6 +5106,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             else:
                 self.camera.angle = snapped(self.camera.angle+Float32(1 if id == TURN_RIGHT else -1)*QUARTER)
         elif id == ZOOM:
+            self.zoom_editing = False
             self.camera.toggle()
         elif id == EDIT:
             self.showing_layers = False
@@ -6009,7 +6040,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.path_type = None
 
     def text_input(mut self, id: Int32, value: String):
-        if id == lt.FIELD:
+        if id == ZOOM_FIELD and self.showing_layers and self.zoom_editing:
+            self.zoom_text = value if value.byte_length() <= 12 else String()
+        elif id == lt.FIELD:
             if self.path_type:
                 self.path_type.value()[].tool.input(value)
             else:

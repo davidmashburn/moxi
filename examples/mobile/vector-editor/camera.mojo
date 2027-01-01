@@ -6,6 +6,43 @@ comptime TURN_SLOP = QUARTER/30
 comptime TWIST_SPAN = 24
 
 
+comptime MIN_SCALE = Float32(0.001)
+comptime MAX_SCALE = Float32(64)
+comptime FIT_RELATIVE = Float32(0)
+
+
+def parse_zoom(value: String) -> Float32:
+    """Convert a percentage to canvas units per pixel. Zero means invalid."""
+    if value.byte_length() > 12:
+        return 0
+    var digits = 0
+    var divisor = 1
+    var decimal = False
+    for b in value.as_bytes():
+        var digit = Int(b)-48
+        if 0 <= digit <= 9:
+            digits = digits*10+digit
+            if decimal:
+                divisor *= 10
+                if divisor > 100:
+                    return 0
+        elif not decimal and (Int(b) == 46 or Int(b) == 44):
+            decimal = True
+        else:
+            return 0
+    var scale = Float32(digits)/Float32(divisor*100)
+    return scale if MIN_SCALE <= scale <= MAX_SCALE else 0
+
+
+def zoom_label(scale: Float32) -> String:
+    var n = Int(scale*10000+0.5)
+    if n%100 == 0:
+        return String(n//100)
+    if n%10 == 0:
+        return String(n//100, ".", n%100//10)
+    return String(n//100, ".", n%100//10, n%10)
+
+
 def snapped(angle: Float32) -> Float32:
     var turn = atan2(sin(angle),cos(angle))
     for i in range(-2,3):
@@ -48,6 +85,8 @@ struct Camera(ImplicitlyCopyable):
     var second: Contact
     var tracking: Bool
     var navigating: Bool
+    var _fit: Float32
+    var _absolute: Float32
     var zoom: Float32
     var dx: Float32
     var dy: Float32
@@ -67,6 +106,8 @@ struct Camera(ImplicitlyCopyable):
         self.second = self.first
         self.tracking = False
         self.navigating = False
+        self._fit = 1
+        self._absolute = FIT_RELATIVE
         self.zoom = 1
         self.dx = 0
         self.dy = 0
@@ -102,8 +143,29 @@ struct Camera(ImplicitlyCopyable):
         self.dx = min(max_x, max(-max_x, self.dx))
         self.dy = min(max_y, max(-max_y, self.dy))
 
+    def page_scale(mut self, fit: Float32) -> Float32:
+        self._fit = fit
+        if self._absolute != FIT_RELATIVE:
+            self.zoom = self._absolute/fit
+            return self._absolute
+        return fit*self.zoom
+
+    def set_scale(mut self, scale: Float32):
+        if not MIN_SCALE <= scale <= MAX_SCALE:
+            return
+        # Preserve the document point at the viewport center before edge clamping.
+        var ratio = scale/(self._fit*self.zoom)
+        self.dx *= ratio
+        self.dy *= ratio
+        self._absolute = scale
+        self.zoom = scale/self._fit
+
+    def at_fit(self) -> Bool:
+        return self._absolute == FIT_RELATIVE and self.zoom == 1 and self.angle == 0
+
     def toggle(mut self):
-        self.zoom = 2 if self.zoom == 1 and self.angle == 0 else 1
+        self.zoom = 2 if self.at_fit() else 1
+        self._absolute = FIT_RELATIVE
         self.angle = 0
         self.dx = 0
         self.dy = 0
@@ -135,7 +197,10 @@ struct Camera(ImplicitlyCopyable):
             self.second = contact
         else:
             return
-        self.zoom = max(Float32(1), min(Float32(64), self._start_zoom*self.span()/self._distance))
+        var limit = max(Float32(2), MAX_SCALE/self._fit)
+        self.zoom = max(MIN_SCALE/self._fit, min(limit, self._start_zoom*self.span()/self._distance))
+        if self._absolute != FIT_RELATIVE:
+            self._absolute = self._fit*self.zoom
         if self._distance >= TWIST_SPAN and self.span() >= TWIST_SPAN:
             var x = self.second.x-self.first.x
             var y = self.second.y-self.first.y
