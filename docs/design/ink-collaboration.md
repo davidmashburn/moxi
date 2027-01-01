@@ -25,7 +25,9 @@ leaving the collaboration altogether.
 
 The working proof is under `experiments/ink_collab` on
 `feat/ink-collaboration`. Start with `duet.md` for freehand drawing in
-one window. Save each page as editable SVG before closing. Link omits
+one window. Save each page as editable SVG before closing. Use
+`relay.md` to reproduce [the five-process restart trial](#which-drawing-survives-a-crash)
+without the window. Link omits
 deleted stroke geometry and still reveals deletion records. For color
 edits, use `live.md` for two independent processes
 or `README.md` for the paired view with pinned alternatives. All three
@@ -41,12 +43,15 @@ message needs a recovery path for a peer that missed several strokes.
 [Three long strokes](#when-a-peer-has-lost-the-drawing) already exceed
 that limit. Keep both drawings usable if a transfer is interrupted.
 
-1. Give each room, opening, artist and stroke a durable identity. Reopen
-   the private journal with sharing paused and no outstanding review.
-2. Send checked differences against the actual recipient’s latest known
-   state. Test a stale vector, a fresh peer and a crash during catch-up.
-   Bound the transfer and validate it before exposing a partial drawing.
-3. Repeat the butterfly session across the restart. Require matching
+1. Keep the room and artist stable. Give each independently writable
+   opening a [fresh writer ID](#one-artist-can-have-several-writers).
+   Reopen paused with no prior review. Limit Undo and Reflect to this
+   opening until the host can establish who drew earlier strokes.
+2. Keep independent publications until a checkpoint covers every
+   writer’s clocks and deletions. Verify a complete transfer on a scratch
+   copy. Commit the merged private drawing and receipt together before
+   acknowledging. Retry a full snapshot if the recipient lost its base.
+3. Repeat the butterfly session in two windows across a restart. Require matching
    editable paths, a private preview, an Undo that preserves the dot,
    and no deleted geometry in any packet. Inspect both saved files and
    transfer bytes. Matching windows alone missed earlier failures.
@@ -60,6 +65,7 @@ represents an authorized action.
 | Decision | Evidence |
 | --- | --- |
 | [Share finished strokes individually](#a-shared-freehand-layer) | Replacing a layer discarded one artist’s drawing. An ordered array kept both strokes editable. |
+| [Preserve independent publications](#which-drawing-survives-a-crash) | Keeping only the newest drawing lost three strokes. An early receipt suppressed a needed retry. |
 | [Keep a replaced paint available](#when-does-another-artist-see-my-work) | Convergence picked a winning color. Undo could not reliably recover its alternative. |
 | [Check what the helper read](#what-a-click-authorizes) | A peer’s right-wing change invalidated a two-wing palette and left a left-only suggestion usable. |
 | [Separate saving from sharing](#who-can-publish-an-approved-edit) | A stale Ready flag survived a storage failure. Rechecking at publication prevented a send. |
@@ -796,7 +802,81 @@ allow extra local changes. A full retry preserved the receiving artist’s
 own stroke and Undo. In another case all clocks matched and a six-byte
 deletion still had to cross. A state vector alone cannot prove receipt.
 
+### One artist can have several writers
+
+A copy of a drawing can become a second independently writable file.
+In `81cca879` two copies continued writer 41. Each put a different
+stroke at 41/1. Their clock and deletion checks passed. Both accepted
+two-byte differences and full retries, but the drawings stayed different.
+Undo of one stroke erased the other copy’s different stroke. Separate
+writers 51 and 61 preserved both additions and selective Undo.
+
+Follow the [Yjs guidance on client identity](https://docs.yjs.dev/api/faq).
+Give each editing session its own writer. Keep artist attribution in the
+host. The demo’s fixed IDs work only inside its paired session. A stroke
+from an earlier writer still renders after restore but falls outside
+the current writer’s Undo and Reflect. Derive the enabled state of
+Reflect from the same ownership rule used to choose its source.
+
+Restore the available history before enabling the pen. In `a16b533d`
+we forced a second writer to use ymo’s randomly selected ID. On
+restore, ymo rotated its ID before the first edit and both strokes
+survived. With both writers already offline at the same occupied clock,
+no rotation occurred. A later edit triggered rotation and left the
+different first strokes in place.
+
+The host also needs an opening ID for delayed gestures. Two sessions
+each used writer 11, clock 0 and ticket 3. A synthetic delayed Accept
+for x=377 approved x=309 in the second session. A different opening ID
+blocked it. A permission revision blocked a gesture retained across a
+policy change inside one opening. Today’s script runs synchronously.
+
+### Which drawing survives a crash?
+
+In `309d1c81` a trial that committed each chunk separately advertised
+32,768 bytes of a 73,818-byte drawing after a crash. One transaction
+for all three rows let readers keep using the previous complete drawing
+through exits after inserts one, two and three. An exit after commit
+and before acknowledgment left the new drawing readable. Retrying
+both generations added no rows. This follows [SQLite’s isolation
+rules](https://www.sqlite.org/isolation.html) for separate connections.
+It tests process exit on one Mac. Power loss remains untested.
+
+In `99461b48` five successive Duet processes reopened two drawings.
+One artist drew a wing, reviewed a reflection, received a dot from
+the other artist, accepted twice, undid and redid. Undo left the dot.
+Both final editable SVGs matched byte for byte. Yjs checked ten pairs
+of private and outgoing documents, including every vertex. An undone
+1,024-point stroke remained in the first private copy and crossed in
+none of the checked updates.
+
+The same trial exposes two distinct ways a room could lose work.
+
+- **Replacing the whole room with the last publication.** The last
+  drawing had only the body. It decoded cleanly. Retaining both
+  independent updates recovered all four strokes. A later complete
+  publication covered both histories. Keep each independent update
+  until its replacement covers its clocks and deletions. This assumes
+  unique writers and trusted, complete snapshots.
+- **Saving the receipt first.** After a crash the receipt suppressed a
+  retry, leaving the wing without the dot. A single transaction for the
+  merged private drawing and receipt recovered correctly after exits
+  just before and after commit. Recheck the private revision in that
+  transaction. Send acknowledgment only after commit.
+
+The relay uses real drawings, fixed writer IDs, scripted approvals and
+four exact SQLite deliveries. The receiver crash test takes verified
+merge results as inputs. It proves transaction ordering separately
+from the merge. Integrating that ordering with two open windows,
+per-writer allocation and recovery remains the next step.
+
 ### What the window guarantees
+
+The paired Duet and separate Live windows also ran over a clean archive
+of main at `645b05c7`, using the experiment at `43c4c733` for Duet and
+`de7b5f6e` for Live. All 56 captured frames and six SVGs matched the
+corresponding earlier runs byte for byte. This checked compatibility
+without changing the editor worktree.
 
 In `56f9f085`, Save asks the bus for permission on the chosen page.
 A replay through the AppKit event loop saved two marks with a preview
