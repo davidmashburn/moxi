@@ -51,6 +51,46 @@ def check_stack(stack: PixelEffects) raises:
         assert pixel == plane.sample(i,0)
 
 
+def check_opacity(stack: PixelEffects) raises:
+    # Blend each full-strength operation independently, rounding before
+    # the next one. This also checks where channel maps meet RGB stages.
+    var original = stack.copy()
+    var colors = List[UInt32]()
+    var data = List[UInt8]()
+    for i in range(257):
+        var color = swatch(i) if i < 256 else UInt32(0xE10F3700)
+        colors.append(color)
+        for c in range(4):
+            data.append(UInt8((color >> UInt32(24-8*c)) & 255))
+    for i in range(len(stack)):
+        var item = stack.get(i)
+        var one = PixelEffects()
+        one.append(item)
+        var table = EffectTable(one)
+        var percent = 1+(37*i+49)%99
+        item.opacity = percent
+        original.replace(i,item)
+        for j in range(len(colors)):
+            var before = colors[j]
+            var after = table.apply(before)
+            var result = before & 255
+            for c in range(3):
+                var shift = UInt32(24-8*c)
+                var low = Int((before >> shift) & 255)
+                var high = Int((after >> shift) & 255)
+                result |= UInt32((low*(100-percent)+high*percent+50)//100) << shift
+            colors[j] = result
+    var compiled = LayerEffects(original)
+    assert compiled != LayerEffects(stack) and compiled.recipe() == original
+    assert compiled.needs_variable_recipe()
+    compiled.project_rgba(data)
+    for j in range(len(colors)):
+        var before = swatch(j) if j < 256 else UInt32(0xE10F3700)
+        assert compiled.apply(before) == colors[j]
+        for c in range(4):
+            assert data[4*j+c] == UInt8((colors[j] >> UInt32(24-8*c)) & 255)
+
+
 def main() raises:
     var stack = PixelEffects()
     assert not EffectTable(stack).active()
@@ -83,6 +123,14 @@ def main() raises:
     stack.move(0,len(stack)-1)
     stack.move(5,1)
     check_stack(stack)
+    check_opacity(stack)
+    assert not PixelEffect(NEGATIVE,100,opacity=-1).valid()
+    assert not PixelEffect(NEGATIVE,100,opacity=101).valid()
+    var invisible = PixelEffects()
+    invisible.append(PixelEffect(NEGATIVE,100,opacity=0))
+    invisible.append(PixelEffect(THRESHOLD,127,opacity=0))
+    assert not LayerEffects(invisible).active()
+    assert LayerEffects(invisible).recipe() == invisible
     var saved = stack.copy()
     for i in range(5):
         var rejected = False
@@ -121,6 +169,7 @@ def main() raises:
     var frozen = LayerEffects(stack)
     assert frozen.has_tones() and frozen.payload_bytes() == EFFECT_BYTES+3*CONTROL_BYTES
     assert frozen.recipe() == stack and frozen == LayerEffects(stack)
+    check_opacity(frozen.recipe())
     check_stack(frozen.recipe())
     stack.move(3,0)
     assert frozen != LayerEffects(stack)
@@ -200,6 +249,8 @@ def main() raises:
     assert compiled.payload_bytes() == (EFFECT_BYTES+MAX_EFFECTS*MIXER_CONTROL_BYTES
                                         +6*STAGE_BYTES+TRANSFER_BYTES)
     check_stack(mixers)
+    check_opacity(mixed)
+    check_opacity(mixers)
     mixed.replace(0,PixelEffect(spec))
     mixed.replace(3,PixelEffect(PixelMixer()))
     check_stack(mixed)

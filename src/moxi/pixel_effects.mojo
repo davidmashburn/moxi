@@ -25,6 +25,7 @@ comptime CURVES = 11
 comptime EXPOSURE = 12
 comptime MIXER = EXPOSURE+1
 comptime TEMPERATURE = 14
+comptime FULL_OPACITY = 100
 comptime STOP = 100
 comptime MAX_EXPOSURE = 10*STOP
 comptime BLACK_SCALE = 1000
@@ -50,29 +51,32 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
     var black: Int
     var temperature: PixelTemperature
     var enabled: Bool
+    var opacity: Int
     var _tones: Optional[ArcPointer[_ToneControls]]
     var _mixer: Optional[ArcPointer[_MixerControls]]
 
     def __init__(out self, kind: Int, amount: Int, black: Int = 0,
-                 temperature: PixelTemperature = PixelTemperature(), enabled: Bool = True):
+                 temperature: PixelTemperature = PixelTemperature(), enabled: Bool = True,
+                 opacity: Int = FULL_OPACITY):
         self.kind = kind
         self.amount = amount
         self.black = black
         self.temperature = temperature
         self.enabled = enabled
+        self.opacity = opacity
         self._tones = None
         self._mixer = None
 
-    def __init__(out self, levels: PixelLevels, enabled: Bool = True):
-        self = Self(LEVELS,0,enabled=enabled)
+    def __init__(out self, levels: PixelLevels, enabled: Bool = True, opacity: Int = FULL_OPACITY):
+        self = Self(LEVELS,0,enabled=enabled,opacity=opacity)
         self._tones = Optional(ArcPointer(_ToneControls(levels,PixelCurves())))
 
-    def __init__(out self, curves: PixelCurves, enabled: Bool = True):
-        self = Self(CURVES,0,enabled=enabled)
+    def __init__(out self, curves: PixelCurves, enabled: Bool = True, opacity: Int = FULL_OPACITY):
+        self = Self(CURVES,0,enabled=enabled,opacity=opacity)
         self._tones = Optional(ArcPointer(_ToneControls(PixelLevels(),curves)))
 
-    def __init__(out self, mixer: PixelMixer, enabled: Bool = True) raises:
-        self = Self(MIXER,0,enabled=enabled)
+    def __init__(out self, mixer: PixelMixer, enabled: Bool = True, opacity: Int = FULL_OPACITY) raises:
+        self = Self(MIXER,0,enabled=enabled,opacity=opacity)
         self._mixer = Optional(ArcPointer(_MixerControls(mixer,MixerMatrix(mixer))))
 
     def mixer(self) -> PixelMixer:
@@ -87,6 +91,7 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
     def __eq__(self, other: Self) -> Bool:
         if (self.kind != other.kind or self.amount != other.amount or self.black != other.black
                 or self.temperature != other.temperature or self.enabled != other.enabled
+                or self.opacity != other.opacity
                 or Bool(self._tones) != Bool(other._tones) or Bool(self._mixer) != Bool(other._mixer)):
             return False
         if self._mixer and self.mixer() != other.mixer():
@@ -94,6 +99,8 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
         return not self._tones or (self.levels() == other.levels() and self.curves() == other.curves())
 
     def valid(self) -> Bool:
+        if not 0 <= self.opacity <= FULL_OPACITY:
+            return False
         if self.kind == MIXER or self._mixer:
             return (self.kind == MIXER and self._mixer and not self._tones
                     and not self.amount and not self.black and self.temperature == PixelTemperature()
@@ -192,6 +199,21 @@ struct PixelEffects(Copyable, Movable, Equatable, Sized):
         _ = self._items.pop()
 
 
+def _mix(before: Int, after: Int, opacity: Int) -> Int:
+    # Interpolate the rounded result of this entry with its own input.
+    return (before*(FULL_OPACITY-opacity)+after*opacity+FULL_OPACITY//2)//FULL_OPACITY
+
+
+def _mix_rgb(before: UInt32, after: UInt32, opacity: Int) -> UInt32:
+    var color = before & 255
+    comptime for c in range(3):
+        comptime shift = 8*(c+1)
+        var source = Int((before >> UInt32(shift)) & 255)
+        var target = Int((after >> UInt32(shift)) & 255)
+        color |= UInt32(_mix(source,target,opacity)) << UInt32(shift)
+    return color
+
+
 struct _ChannelMap(Copyable, Movable):
     """One 768-byte lookup per independent run. Empty for a net identity."""
     var _bytes: List[UInt8]
@@ -209,13 +231,14 @@ struct _ChannelMap(Copyable, Movable):
         var curve = List[Int](capacity=768)
         for pos in range(start,end):
             ref item = stack._items[pos]
-            if not item.enabled or item.kind == MIXER or cross_channel(item.kind):
+            if not item.enabled or not item.opacity or item.kind == MIXER or cross_channel(item.kind):
                 continue
             curve.clear()
             item.append_curves(curve)
             for i in range(768):
                 var offset = (i//256)*256 if len(curve) == 768 else 0
-                values[i] = UInt8(curve[offset+Int(values[i])])
+                var before = Int(values[i])
+                values[i] = UInt8(_mix(before,curve[offset+before],item.opacity))
         for i in range(768):
             if Int(values[i]) != i%256:
                 self._bytes = values^
@@ -257,14 +280,17 @@ comptime TRANSFER_BYTES = 8192+128
 struct _Stage(Copyable, Movable):
     var kind: Int
     var amount: Int
+    var opacity: Int
     var following: _ChannelMap
     var mixer: Optional[ArcPointer[_MixerControls]]
 
 
 def _splits_run(item: PixelEffect) -> Bool:
+    if not item.enabled or not item.opacity:
+        return False
     if item.kind == MIXER:
-        return item.enabled and not item.mixer().identity()
-    return (item.enabled and cross_channel(item.kind)
+        return not item.mixer().identity()
+    return (cross_channel(item.kind)
             and (item.kind == THRESHOLD or item.amount != 0))
 
 
@@ -297,7 +323,8 @@ struct EffectTable(Copyable, Movable):
             var end = start+1
             while end < len(stack) and not _splits_run(stack._items[end]):
                 end += 1
-            self._stages.append(_Stage(item.kind,item.amount,_ChannelMap(stack,start+1,end),item._mixer))
+            self._stages.append(_Stage(item.kind,item.amount,item.opacity,
+                                       _ChannelMap(stack,start+1,end),item._mixer))
             start = end
 
     def active(self) -> Bool:
@@ -317,10 +344,13 @@ struct EffectTable(Copyable, Movable):
             return color
         var result = self._initial.apply(color)
         for stage in self._stages:
+            var before = result
             if stage.mixer:
                 result = stage.mixer.value()[].matrix.apply(self._light.value()[],result)
             else:
                 result = pixel_color.apply(stage.kind,stage.amount,result)
+            if stage.opacity != FULL_OPACITY:
+                result = _mix_rgb(before,result,stage.opacity)
             result = stage.following.apply(result)
         return result
 
@@ -352,6 +382,7 @@ struct _Stored(ImplicitlyCopyable, Equatable):
     var enabled: Bool
     var first: Int16
     var second: Int16
+    var opacity: UInt8
     var controls: Optional[ArcPointer[_ToneControls]]
     var mixer: Optional[ArcPointer[_MixerControls]]
 
@@ -360,14 +391,16 @@ struct _Stored(ImplicitlyCopyable, Equatable):
         self.enabled = item.enabled
         self.first = Int16(item.temperature.original if item.kind == TEMPERATURE else item.amount)
         self.second = Int16(item.temperature.intended if item.kind == TEMPERATURE else item.black)
+        self.opacity = UInt8(item.opacity)
         self.controls = item._tones
         self.mixer = item._mixer
 
     def effect(self) -> PixelEffect:
         if Int(self.kind) == TEMPERATURE:
             var k = PixelTemperature(Int(self.first),Int(self.second))
-            return PixelEffect(TEMPERATURE,0,temperature=k,enabled=self.enabled)
+            return PixelEffect(TEMPERATURE,0,temperature=k,enabled=self.enabled,opacity=Int(self.opacity))
         var item = PixelEffect(Int(self.kind),Int(self.first),Int(self.second),enabled=self.enabled)
+        item.opacity = Int(self.opacity)
         item._tones = self.controls
         item._mixer = self.mixer
         return item
@@ -427,6 +460,15 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
     def has_tones(self) -> Bool:
         """Use a variable-length recipe for Levels, Curves or Channel Mixer."""
         return self._data and self._data.value()[].tones
+
+    def needs_variable_recipe(self) -> Bool:
+        if self.has_tones():
+            return True
+        if self._data:
+            for entry in self._data.value()[].stack:
+                if Int(entry.opacity) != FULL_OPACITY:
+                    return True
+        return False
 
     def active(self) -> Bool:
         return self._data and self._data.value()[].table.active()

@@ -7,6 +7,7 @@ from moxi.pixel_levels import CHANNELS
 from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, MAX_EFFECTS, NEGATIVE, EXPOSURE, HUE, GRAYSCALE
 from moxi_vector.studio import Studio, PixelOrigin
 from moxi_vector.pixel_table import WITH_EFFECTS, WITH_TONES, WITH_NAMES, PLANE_BYTES, ORIGIN_BYTES, header_size
+from moxi_vector.effect_recipe import take_recipe, write_recipe, RECIPE_BYTES, MAX_RECIPE_BYTES
 from moxi_vector.mask_runs import MASK_HEADER
 from moxi_vector.archive import encode_archive
 from recovery import Recovery
@@ -73,7 +74,7 @@ def main() raises:
             assert curve.add(j,255-j) == j
         curves[i] = curve
     for i in range(MAX_EFFECTS):
-        stack.replace(i,PixelEffect(curves,enabled=i%2 == 0))
+        stack.replace(i,PixelEffect(curves,enabled=i%2 == 0,opacity=99-i))
     source.set_effects(1,LayerEffects(stack),source.revision)
     var rich = base.manifest(source)
     assert rich[1] == WITH_TONES
@@ -152,4 +153,43 @@ def main() raises:
         restore.apply(opened,snapshot.copy())
         assert opened.pixel_bytes() == opened.pixel_budget
         assert opened.planes[0].effects.recipe() == items and base.manifest(opened) == snapshot
+    # A single faded, non-tonal effect must not use the old fixed slots.
+    var partial = Studio()
+    partial.add_pixel_layer(1,1)
+    var fading = PixelEffects()
+    fading.append(PixelEffect(NEGATIVE,100,enabled=False,opacity=0))
+    partial.set_effects(1,LayerEffects(fading),partial.revision)
+    var manifest = base.manifest(partial)
+    assert manifest[1] == WITH_TONES
+    var reopened = Studio()
+    var decoder = Recovery()
+    decoder.apply(reopened,encode_archive(Studio(),64,16))
+    decoder.apply(reopened,manifest.copy())
+    assert reopened.planes[0].effects.recipe() == fading
+    assert base.manifest(reopened) == manifest
+    # An otherwise valid compact recipe cannot occupy fixed slots.
+    var bytes = List[UInt8]()
+    write_recipe(bytes,reopened.planes[0].effects)
+    while len(bytes) < RECIPE_BYTES:
+        bytes.append(0)
+    for value in [0,99,100]:
+        bytes[2] = UInt8(value)
+        var index = 0
+        var invalid = False
+        try:
+            _ = take_recipe(bytes,index,padded=True)
+        except:
+            invalid = True
+        assert invalid and index == 0
+    # Exercise the size limit without spare capacity from another plane.
+    partial.set_effects(1,LayerEffects(stack),partial.revision)
+    var largest = base.manifest(partial)
+    var payload = List[UInt8]()
+    write_recipe(payload,partial.planes[0].effects)
+    assert len(payload) == MAX_RECIPE_BYTES
+    var max_book = Studio()
+    var max_reader = Recovery()
+    max_reader.apply(max_book,encode_archive(Studio(),64,16))
+    max_reader.apply(max_book,largest.copy())
+    assert base.manifest(max_book) == largest
     print("Passed effect snapshots, empty planes, saved selections, masks and exact budget")

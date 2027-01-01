@@ -63,7 +63,7 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
     var saved = studio.selections.count > 0
     var adjusted = False
     var named = False
-    var tones = False
+    var extended = False
     var masked = saved
     var moved = False
     for i in range(len(studio.layers)):
@@ -78,11 +78,11 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
                 raise Error("Missing pixel layer")
             masked = masked or studio.planes[studio.layers[i].plane].mask.present()
             adjusted = adjusted or len(studio.planes[studio.layers[i].plane].effects) != 0
-            tones = tones or studio.planes[studio.layers[i].plane].effects.has_tones()
-    var variable = named or tones
+            extended = extended or studio.planes[studio.layers[i].plane].effects.needs_variable_recipe()
+    var variable = named or extended
     masked = masked or adjusted or named
     var count = 0
-    prefix.append(WITH_NAMES if named else WITH_TONES if tones else WITH_EFFECTS if adjusted else WITH_SELECTIONS if saved else
+    prefix.append(WITH_NAMES if named else WITH_TONES if extended else WITH_EFFECTS if adjusted else WITH_SELECTIONS if saved else
                   WITH_MASKS if masked else WITH_ORIGINS if moved else SRGB8_V1)
     var recipes = List[UInt8]()
     prefix.append(UInt8(studio.pixel_count))
@@ -226,7 +226,7 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
     var variable = data[offset] >= WITH_TONES
     var named = data[offset] == WITH_NAMES
     var found_name = False
-    var found_tones = False
+    var found_extended = False
     var first = offset+header_size(data[offset])
     var end = offset+size
     if variable:
@@ -287,7 +287,7 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
                            read_recipe(data,i+PLANE_BYTES+ORIGIN_BYTES+MASK_HEADER,True))
             if recipe > offset+size:
                 raise Error("Truncated layer effects")
-            found_tones = found_tones or effects.has_tones()
+            found_extended = found_extended or effects.needs_variable_recipe()
             available -= effects.payload_bytes()
             if available < 0:
                 raise Error("Layer effects exceed pixel budget")
@@ -295,7 +295,7 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
             plane.install_effects(effects)
         studio.planes.append(plane^)
         studio.pixel_count += 1
-    if variable and (recipe != offset+size or not (found_name if named else found_tones)):
+    if variable and (recipe != offset+size or not (found_name if named else found_extended)):
         raise Error("Invalid variable pixel layer table")
     if data[offset] == WITH_EFFECTS and not adjusted:
         raise Error("Redundant layer effect table")

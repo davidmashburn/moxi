@@ -144,7 +144,7 @@ struct EffectPanel(Movable):
         var item = stack.get(self.index)
         if not self.editing or item.kind != CURVES:
             raise Error("Select a curve before editing points")
-        stack.replace(self.index,PixelEffect(spec,enabled=item.enabled))
+        stack.replace(self.index,PixelEffect(spec,enabled=item.enabled,opacity=item.opacity))
         self.draft = LayerEffects(stack)
 
     def change(mut self, book: Studio, mut curves: Optional[CurvePanel], id: Int32, x: Float32) raises:
@@ -201,7 +201,7 @@ struct EffectPanel(Movable):
                     var spec = item.levels()
                     if not level_tools.change(spec,self.level_channel,id,x,self.input.value().histogram):
                         return
-                    item = PixelEffect(spec,enabled=item.enabled)
+                    item = PixelEffect(spec,enabled=item.enabled,opacity=item.opacity)
                 elif item.kind == MIXER:
                     if not mixer_tools.OUTPUT <= Int(id) <= mixer_tools.RESET_ALL:
                         return
@@ -210,7 +210,7 @@ struct EffectPanel(Movable):
                         return
                     var mixer = item.mixer()
                     mixer_tools.change(mixer,self.level_channel,id,x)
-                    item = PixelEffect(mixer,enabled=item.enabled)
+                    item = PixelEffect(mixer,enabled=item.enabled,opacity=item.opacity)
                 elif item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
                     exposure.change(item.amount,item.black,id,x)
                 elif item.kind == TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:

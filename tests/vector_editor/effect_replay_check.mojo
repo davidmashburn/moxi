@@ -112,8 +112,17 @@ def main() raises:
     spec.preserve = True
     stack.replace(1,PixelEffect(spec))
     stack.replace(4,PixelEffect(spec,enabled=False))
+    for i in range(len(stack)):
+        var entry = stack.get(i)
+        entry.opacity = i*13
+        stack.replace(i,entry)
     var tones = LayerEffects(stack)
     var change = pixel_wire.effect_change(2,tones)
+    # Full opacity has only one encoding, with no strength byte.
+    for invalid in [100,101,255]:
+        var bad = change.copy()
+        bad[5] = UInt8(invalid)
+        refused(book,cold,bad^)
     var torn = change.copy()
     while len(torn):
         _ = torn.pop()
