@@ -25,10 +25,35 @@ leaving the collaboration altogether.
 
 The working proof is under `experiments/ink_collab` on
 `feat/ink-collaboration`. Start with `duet.md` for freehand drawing in
-one window. For color edits, use `live.md` for two independent processes
+one window. Save each page as editable SVG before closing. Link omits
+deleted stroke geometry and still reveals deletion records. For color
+edits, use `live.md` for two independent processes
 or `README.md` for the paired view with pinned alternatives. All three
 run on one Mac. They use no service or live model and leave the shipping
 app alone.
+
+### Next milestone
+
+Give the two artists independent Duet windows that can close, reopen
+and link again. Reuse Live’s local transport and keep its color room
+separate. A long stroke already costs about 24 KiB, so a fixed 64 KiB
+message needs a recovery path for a peer that missed several strokes.
+[Three long strokes](#when-a-peer-has-lost-the-drawing) already exceed
+that limit. Keep both drawings usable if a transfer is interrupted.
+
+1. Give each room, opening, artist and stroke a durable identity. Reopen
+   the private journal with sharing paused and no outstanding review.
+2. Send checked differences against the actual recipient’s latest known
+   state. Test a stale vector, a fresh peer and a crash during catch-up.
+   Bound the transfer and validate it before exposing a partial drawing.
+3. Repeat the butterfly session across the restart. Require matching
+   editable paths, a private preview, an Undo that preserves the dot,
+   and no deleted geometry in any packet. Inspect both saved files and
+   transfer bytes. Matching windows alone missed earlier failures.
+
+Keep network access and untrusted writers out of this milestone.
+The bus checks local actions. It cannot tell whether a remote update
+represents an authorized action.
 
 ### What the experiments changed
 
@@ -38,7 +63,7 @@ app alone.
 | [Keep a replaced paint available](#when-does-another-artist-see-my-work) | Convergence picked a winning color. Undo could not reliably recover its alternative. |
 | [Check what the helper read](#what-a-click-authorizes) | A peer’s right-wing change invalidated a two-wing palette and left a left-only suggestion usable. |
 | [Separate saving from sharing](#who-can-publish-an-approved-edit) | A stale Ready flag survived a storage failure. Rechecking at publication prevented a send. |
-| [Treat history as sensitive](#what-a-room-can-leave-out) | A reader recovered an undone paint from an outgoing update. A fresh edition omits the old history. |
+| [Treat history as sensitive](#what-a-room-can-leave-out) | Yjs recovered undone data from raw updates. Duet now omits deleted geometry. Live still sends color history. |
 
 ## The drawing session
 
@@ -580,7 +605,7 @@ Before appending the exact checked bytes, recheck the room, artist,
 current revision and permission. On any failure, pause and retain the
 private save. Falling back to the original history would disclose
 the very information the filter refused. Neither trial changed Live’s
-default sender. The combined worker and publication path remains untested.
+default sender. The next trial stages delayed completion on one thread.
 
 ### How long does Share last?
 
@@ -598,6 +623,30 @@ the private head as well. Reject a stale confirmation after a local edit,
 Pause, a permission change, reopening or changing rooms. This assumes
 serialized host callbacks. Revocation during an in-flight write still
 needs a defined ordering.
+
+### Undo while a send is waiting
+
+In `63b1d3e2`, the artist painted teal and undid it while a filtered
+teal frame waited for publication. The insertion clocks and sharing
+grant stayed the same. The private revision advanced from 1 to 2.
+
+Checking only the grant let the peer briefly see teal. Both windows
+ended on gold, yet entry 2 of 3 in SQLite still held teal. Checking
+the original scope and saved revision rejected that frame. Entry 2
+of 2 then held one deletion and no color. A competing local save
+also showed why the sender must check the private journal on disk.
+
+A separate retry in `43c4c733` lost the caller’s acknowledgment after
+a successful write. The revision check still matched. Retrying added
+a duplicate row and the next edit produced row 4. Including the public
+head captured when preparing the send kept the retry at row 2 and
+allowed row 3 for the next edit. The peer and a fresh reader agreed
+on both winning versions. A changed public head requires reconciliation.
+It does not establish which request succeeded.
+
+This test ordered events on a single thread. Live still sends
+synchronously. The private check and public append use separate
+databases. A concurrent writer between the two remains an open risk.
 
 ## A shared freehand layer
 
@@ -619,8 +668,9 @@ Keep live pen motion private. On pen-up, append the finished mark
 in page coordinates. Its archive frame preserves positions and widths.
 The trial recovers pressure only for its fixed linear brush. It promises
 no general reconstruction of raw stylus data. Test arbitrary reshaping
-separately before replicating edits to existing points. The color
-filter above has no demonstrated effect on stroke payloads.
+separately before replicating edits to existing points. The
+[stroke privacy trial](#what-link-reveals) also tested which deleted
+marks survive the trip.
 
 ### What a stroke means
 
@@ -642,7 +692,6 @@ if replaying a different brush becomes a requirement.
 [Predicted events](https://www.w3.org/TR/pointerevents3/#predicted-events)
 are guesses about future input. A browser port should draw those
 temporarily and replace them with observed points before committing.
-
 
 ### A reader outside Moxi
 
@@ -668,7 +717,14 @@ a page, render its committed marks to a double-resolution bitmap and
 keep the moving pen and previews separate. The original 19 screenshots
 were byte-identical with this fallback enabled. Sampling the final
 segment on both dense pages confirmed the committed color on both, the
-preview on A alone and a clear paper after Undo.
+preview on A alone and clear paper after Undo.
+
+A control run forced both pages to keep using vectors. The first
+19 paper regions matched the fallback, then B lost the end of a
+teal stroke that A could still see. The three dense frames exceeded
+the line budget by 2,660, 3,683 and 614 lines respectively. Both
+documents still agreed. Check what each artist sees as well as what
+the replicas store.
 
 `df92014a` uses Ink’s editable SVG writer on one artist’s committed
 marks. A whole-file comparison matched a clean Studio. Another artist’s
@@ -676,3 +732,110 @@ unlinked work, a pending preview and an undone stroke changed none of
 the bytes. The one- and three-mark files reopened with fresh history.
 Editing and undoing one point per mark preserved the original geometry.
 A saved drawing can start a new project. It cannot resume the room.
+
+### What Link reveals
+
+In `44a52f75` a Yjs reader inspected 36 snapshots in two writer orders.
+The first offer was 152 bytes. It exposed the point at x = 99 that the
+artist had drawn and undone while offline. Re-encoding through a fresh
+replica reduced the offer to 112 bytes and removed the point. Both
+packets disclosed the deletion and writer. Later snapshots could
+include that point if the artist restored it before sending.
+
+Expire a review when its source is deleted. On the original writer,
+a position attached to a stroke followed its replacement after Redo.
+A new ymo reader and Yjs resolved the same position one place later.
+The local Redo link never crossed the wire. Both encodings behaved
+the same way. Require a new observation and approval after Redo.
+
+### What Duet sends now
+
+`546b23ad` gave each artist a separate outgoing copy without Undo
+history. Advance that copy from the live document, then verify the
+insertion clocks, deletion ranges and every block in those ranges.
+The private editor still supports Redo. A failed check on either
+side pauses both before delivery. The original bytes never serve
+as a fallback. The two receives are sequential, so an error during
+the second receive could leave one page ahead.
+
+In `5790900f`, each outgoing copy sends a difference against the live
+recipient’s vector, even when insertion clocks match. One Undo sent
+only deletions. On relink, the first offer fell from 24,750 bytes raw
+to 112 bytes filtered and 57 as a difference. Yjs checked 120 full
+frames and applied each of 40 differences twice. The item IDs, point
+bytes, order, clocks and deletions matched full merges. Neither filtered
+path sent a deleted stroke. The raw control exposed 30 deleted payloads
+per writer order.
+
+On ten 1,024-point strokes, the final two-way update for a tap took
+59 bytes against 492,608 for checked full copies. The median linked
+tap over seven samples fell from 9.884 to 0.137 ms. The initial link
+still took 275 ms and the slowest tap took 139 ms. These headless
+timings exclude drawing and presentation. The demo can read the exact
+other document in one process. An independent peer may have restarted
+and lost the state it previously advertised.
+
+### When a peer has lost the drawing
+
+In `8aed31aa`, Yjs needed 73,818 bytes for three 1,024-point strokes
+after filtering. That exceeds Live’s 65,536-byte frame. The test sent
+three parts of 32,780, 32,780 and 8,294 bytes including headers. It
+interleaved two equal-sized drawings and rejected parts from the wrong
+generation. Only a complete update produced a drawing change.
+
+The catch-up difference was 49,209 bytes. A peer that still had the
+first stroke got the other two. A peer that remembered only its state
+vector got zero visible strokes with no exception. Both Yjs and ymo
+kept pending data. An independent writer was easier to lose. In
+`de7b5f6e`, ymo showed two strokes, no errors and no pending work,
+yet the third stroke was missing.
+
+Before acknowledging a generation, check a scratch merge against the
+complete sender’s clocks and deletion ranges. Require coverage and
+allow extra local changes. A full retry preserved the receiving artist’s
+own stroke and Undo. In another case all clocks matched and a six-byte
+deletion still had to cross. A state vector alone cannot prove receipt.
+
+### What the window guarantees
+
+In `56f9f085`, Save asks the bus for permission on the chosen page.
+A replay through the AppKit event loop saved two marks with a preview
+open, four after acceptance and three after Undo. While paused, B saved
+a different three-mark picture. The test checked the path colors and
+editable metadata. It substituted a file URL for the system dialog.
+
+A retained accessibility button from a previous review could no longer
+approve the next one. The U shortcut, accessibility Pause and Space
+with Pause focused interrupted active gestures. In the last of 25
+captures, A had 20 marks and B had 19. The page regions in the first
+22 matched the previous replay pixel for pixel. The two artists share
+a screen. Privacy here means exclusion from the other document.
+
+In `172a1bc7`, Ink read the four files saved by the native window.
+The complete SVGs matched the scripted gestures. Moving one point on
+each of the 12 marks, saving and reopening kept the edited geometry.
+One more edit and Undo per mark preserved that result.
+
+The color windows had a separate approval bug. Holding an accessibility
+reference to Accept across two proposals let the old button queue an
+approval for the new one. In `36f5125b` the old action failed, the
+queue stayed empty and the current button remained usable. All 76
+screenshots and both SVGs matched the previous color replays. The probe
+called the native accessibility action directly. It did not run VoiceOver.
+
+### Drawing latency
+
+Keep the previous image until a local or received mutation invalidates
+it. In `bd119f9c`, median preparation time during a drag over two dense
+pages fell from 340 to 0.49 ms. Comparing all the marks every time took
+16.5 ms. All three matched across 15 pairs of page images. The window
+uses the revision check. It still rebuilds on edits and duplicate
+receives. Save always projects fresh marks.
+
+In `9e656bd5`, two shared snapshots reduced a linked append from
+279 to 18 ms and matched all 20 reference images. A cache miss cost
+136–148 ms. Keep this as an experiment until the renderer can explicitly
+resume from a previous image. Dropping collinear points changed 9,558
+pixels. Removing join discs changed 8,181 on wavy strokes. Keep the
+original geometry. These measurements exclude native presentation and
+come from one shared Mac.
