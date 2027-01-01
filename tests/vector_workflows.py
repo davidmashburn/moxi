@@ -14946,6 +14946,71 @@ def exercise(page, args):
     assert export()==second
     print("Passed mirror axis recall and a new single-object pivot at compact width")
 
+    # Chain copies around a point on the page, one undo step per gesture.
+    load(one_triangle)
+    click("Edit","Box","Select all")
+    expect(button("Transform")).to_be_enabled()
+    page.keyboard.press("t")
+    expect(button("Undo")).to_be_disabled()
+    click("Transform")
+    page.mouse.click(320,316)
+    click("Copy")
+    expect(button("Copy again")).to_be_enabled()
+    capture("again-copy")
+    click("Copy again")
+    three = export()
+    around = paths(three)
+    assert len(around)==3
+    check_close(numbers(around[1]),[460,100,460,180,420,100])
+    check_close(numbers(around[2]),[480,400,400,400,480,360])
+    expect(button("Copy again")).to_be_enabled()
+    page.keyboard.press("t")
+    four = export()
+    assert paths(four)[:3]==around and len(paths(four))==4
+    check_close(numbers(paths(four)[3]),[180,420,180,340,220,420])
+    click("Undo")
+    assert export()==three
+    click("Redo")
+    reload()
+    assert export()==four
+    click("Edit","Box","Select all")
+    expect(button("Transform")).to_be_visible()
+    expect(button("Copy again")).to_have_count(0)
+    page.keyboard.press("t")
+    assert export()==four
+
+    # Apply Again uses the current selection. Modal drafts suppress shortcuts.
+    load(pair_art)
+    click("Edit","Box")
+    expect(button("Select all")).to_be_enabled()
+    drag(125,155,265,245)
+    click("Transform","Anchor","X · Center","Apply")
+    expect(button("Apply again")).to_be_enabled()
+    drag(550,205,750,350)
+    click("Transform","½×")
+    page.keyboard.press("t")
+    click("Cancel")
+    expect(button("Apply again")).to_be_enabled()
+    page.keyboard.press("t")
+    result = paths(export())
+    assert len(result)==2
+    check_close(numbers(result[0]),[180,140,180,220,140,140])
+    check_close(numbers(result[1]),[640,220,640,340,560,220])
+    click("Undo")
+    check_close(numbers(paths(export())[1]),[600,180,720,180,600,260])
+    click("Select all","Apply again")
+    expect(button("Apply again")).to_be_enabled()
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    expect(button("Again")).to_have_count(0)
+    expect(button("Transform")).to_be_in_viewport()
+    click("Transform","Recall")
+    expect(button("Each object")).to_have_attribute("aria-pressed","true")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    print("Passed chained copies, T shortcut, undo & reload, fresh selection and compact Recall")
+
     # Preview a bounded sample, then transform even the objects between samples.
     row = 64
     count = row*row

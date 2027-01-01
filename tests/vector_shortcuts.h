@@ -21,7 +21,8 @@ enum {
     MOXI_INK_COMMAND_SMALLER = 17,
     MOXI_INK_COMMAND_ACTUAL = 18,
     MOXI_INK_COMMAND_SELECTION = 19,
-    MOXI_INK_COMMAND_COUNT = 20
+    MOXI_INK_COMMAND_AGAIN = 20,
+    MOXI_INK_COMMAND_COUNT = 21
 };
 enum { MOXI_INK_COMMAND_ALL = (1u << (MOXI_INK_COMMAND_COUNT - 1)) - 1 };
 static inline MoxiInkBinding moxi_ink_command_binding(MoxiInkCommand command) {
@@ -45,6 +46,7 @@ static inline MoxiInkBinding moxi_ink_command_binding(MoxiInkCommand command) {
         case MOXI_INK_COMMAND_SMALLER: return (MoxiInkBinding){'-', 0, command};
         case MOXI_INK_COMMAND_ACTUAL: return (MoxiInkBinding){'1', 0, command};
         case MOXI_INK_COMMAND_SELECTION: return (MoxiInkBinding){'3', 0, command};
+        case MOXI_INK_COMMAND_AGAIN: return (MoxiInkBinding){'t', 0, command};
         default: return (MoxiInkBinding){0, 0, MOXI_INK_COMMAND_NONE};
     }
 }

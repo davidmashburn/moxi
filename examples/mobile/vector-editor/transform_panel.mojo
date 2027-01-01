@@ -59,6 +59,7 @@ comptime EACH = 1440
 comptime X_ANCHOR = EACH+1
 comptime Y_ANCHOR = EACH+2
 comptime RECALL = EACH+3
+comptime AGAIN = EACH+4
 comptime GHOST = UInt32(0x255EDCFF)
 comptime PREVIEW_POINTS = 2048
 comptime PREVIEW_MARKS = 128

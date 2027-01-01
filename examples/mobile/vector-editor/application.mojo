@@ -1163,6 +1163,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                          and len(self.studio.marks)+selection_size <= log.MAX_MARKS)
         if not fits_copy:
             keys &= ~(1 << (shortcuts.KEY_DUPLICATE-1))
+        var can_repeat = idle and self.can_repeat_transform()
+        if not can_repeat:
+            keys &= ~(1 << (shortcuts.KEY_AGAIN-1))
         if not self.dismissible():
             keys &= ~(1 << (shortcuts.KEY_ESCAPE-1))
         var polygon = self.pixel.marquee.armed == pixels.SELECT_POLYGON
@@ -1577,7 +1580,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 var outline = not lasso and not source.filled
                 var fill_path = not lasso and source.curve < 0 and source.filled
                 var tools = 7 if lasso else (6 if traceable or editable_path or fill_path else 5)
-                var step_copy = (rail+4)/Float32(tools+Int(outline))
+                var slots_needed = tools+Int(outline)
+                var offer_again = Bool(self.last_transform) and rail+4 >= 48*Float32(slots_needed+1)
+                var step_copy = (rail+4)/Float32(slots_needed+Int(offer_again))
                 var narrow = step_copy < 88
                 var y_copy = bottom-46
                 h.rect(left-8, y_copy-6, rail+16, 56, 12, CHROME)
@@ -1615,6 +1620,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     h.button(OUTLINE_STROKE,left+Float32(tools)*step_copy,y_copy,step_copy-4,44,
                              "Outline",icons.OUTLINE if step_copy < 68 else "",h.STYLE_TOOL,PANEL,PAPER,14)
                     h.control_state(OUTLINE_STROKE,idle and self.journal.writable() and self.studio.can_expand(target),False)
+                if offer_again:
+                    var label = "Apply again" if self.last_transform.value().replace else "Copy again"
+                    h.button(tp.AGAIN,left+rail+4-step_copy,y_copy,step_copy-4,44,
+                             label if step_copy >= 80 else "Again","",h.STYLE_TOOL,ACCENT,CHROME,13)
+                    h.control_state(tp.AGAIN,can_repeat,False)
                 h.control_state(DUPLICATE, copy_ready, False)
                 h.control_state(MIRROR_X, copy_ready, False)
                 h.control_state(MIRROR_Y, copy_ready, False)
@@ -3784,6 +3794,24 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.status = "Unable to fit stroke"
         self.tracing = None
 
+    def can_repeat_transform(self) -> Bool:
+        if (not self.last_transform or self.selected_slot() < 0 or not self.journal.writable()
+                or not self.can_navigate() or self.on_pixels() or self.guides.placing
+                or (self.selection.layout.shown if self.selection.enabled else self.nodes.panel)):
+            return False
+        var count = len(self.selection.result.slots) if self.selection.enabled else 1
+        return (count <= replica.COPY_MARKS and
+                (self.last_transform.value().replace or len(self.studio.marks)+count <= log.MAX_MARKS))
+
+    def transform_again(mut self):
+        if self.busy() or self.camera.navigating or not self.can_repeat_transform():
+            return
+        var last = self.last_transform.value()
+        self.open_transform()
+        if self.transform_draft:
+            self.transform_draft.value()[].recall(last)
+            self.apply_transform(last.replace)
+
     def open_transform(mut self):
         var target = self.selected_slot()
         if target < 0 or not self.journal.writable():
@@ -4993,6 +5021,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     except:
                         self.status = "Try a simpler path"
             return
+        if id == tp.AGAIN:
+            self.transform_again()
+            return
         if id == tp.SHOW:
             self.open_transform()
             return
@@ -5396,6 +5427,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.action(DELETE_SELECTION, 0)
         elif key == shortcuts.KEY_DUPLICATE:
             self.action(DUPLICATE, 0)
+        elif key == shortcuts.KEY_AGAIN:
+            self.action(tp.AGAIN, 0)
         elif key == shortcuts.KEY_UNDO:
             self.action(UNDO, 0)
         elif key == shortcuts.KEY_REDO:
