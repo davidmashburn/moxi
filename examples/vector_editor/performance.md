@@ -100,6 +100,41 @@ with `mojo build -j 2 -O3 -D ASSERT=all -I src`. Run ten times with
 `--million`, adding `--reverse` on alternate runs to swap the order of the
 two modes. The program reports nanoseconds per query.
 
+### Skipping pages in a million-object drawing
+
+Ink combines 128 consecutive blocks into one bounding box for each full
+page of 4,096 marks. A miss skips the whole page in either direction.
+A move expands the box if necessary. Moving the mark back can leave a
+larger box and cause extra checks. This keeps a single drag from having to
+rescan 4,096 marks. In the million-box test the index grew from 33,167,360
+to 33,175,552 bytes, an extra 8 KiB inside the same 32 MiB budget. When
+that budget runs out, Ink still checks every uncached position.
+
+| Median elapsed time per search on Apple M4 | Blocks only | Blocks and pages |
+| --- | ---: | ---: |
+| 16 visible boxes, spatial order, forward | 40.56 µs | 0.63 µs |
+| Same, reverse | 36.06 µs | 0.63 µs |
+| 16 visible boxes, scattered order, forward | 655 µs | 661 µs |
+| Same, reverse | 934 µs | 946 µs |
+| Eyedropper, one million unrelated dots, frame allowance | 99.51 µs | 1.47 µs |
+| Behind, same stack, frame allowance | 137.18 µs | 1.49 µs |
+
+Scattering nearby marks through the display list defeats most page skips.
+The small slowdowns here were within the spread of the runs. These native
+searches exclude drawing and input delivery. The dot tests still took one
+call with the frame allowance and 123 with the position budget. With the
+position budget, Eyedropper went from 143 to 16 µs and Behind from 141
+to 16 µs. The earlier table shows a separate run before page skipping.
+
+Compare `b6fdbb3d` and `2282a7b1` with Mojo 1.1.0 and the build flags above.
+For [visibility_pages_bench.mojo](../../tests/vector_editor/visibility_pages_bench.mojo),
+run the two builds in A-B-B-A order three times. Each process measures
+12 views per layout after two warmups, alternating the first direction.
+Take the median of 72 averages of 16 searches per layout and direction.
+Each search checks order, overlap and count. Each batch checks the sum
+of the recovered ordinals. For the dot tests, use the hit probe recipe
+above with five A-B-B-A cycles, alternating mode order within each build.
+
 ## Drawing over a large scene
 
 The editor leaves up to eight small objects, including filled shapes and editable paths on the active layer outside the cached background once there are at least 1,024 marks beneath them. Each can contain at most 16 brush samples or path anchors, with 64 total. The display emits native cubic commands directly. Undo and Redo can then redraw just those strokes. Crossing the cached boundary, changing other objects or losing the bitmap can still require a full repaint. This reuses the existing images. The cost is a small amount of extra drawing on warm frames.
