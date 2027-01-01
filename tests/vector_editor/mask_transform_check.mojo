@@ -161,7 +161,7 @@ def thumbnails() raises:
         # This quarter-filled fixture cannot trigger full-grid early exit.
         assert 0 <= op._cursor-start <= 64
         calls += 1
-        assert calls <= 70
+        assert calls <= 6
         if done:
             break
     var part = op^.finish()
@@ -170,9 +170,44 @@ def thumbnails() raises:
         assert part.sample(x,0) == UInt32(0x204080FF if x < 64 else 0)
 
 
+def distant_taps(inverse: Bool) raises:
+    # Two 64-pixel spans and one short tail. The middle tile has no
+    # color, but the disabled mask still has fractional samples there.
+    var source = PixelPlane(1300,3,BUDGET)
+    var channel = PixelChannel(1300,3,False)
+    var row = List[UInt32](length=64,fill=0)
+    source.begin()
+    for left in range(0,1300,64):
+        for i in range(min(64,1300-left)):
+            var x = left+i
+            row[i] = UInt32(x%251)
+            if x < 640 or x >= 1280:
+                source.put(x,1,UInt32(x)<<8)
+        channel.add_alpha(left,1,row)
+    assert source.commit()
+    var mask = LayerMask(ChannelRef(channel^),False)
+    source.install_mask(mask.inverted() if inverse else mask)
+    source.begin()
+    source.put(5,1,0xFFFFFFFF)
+    var job = turns.PixelTransform(source,turns.NEAREST,BUDGET,width=130,height=1)
+    assert not job._gather
+    while not job.advance(source,1):
+        pass
+    var result = job^.finish()
+    assert not result.mask.enabled
+    for i in range(130):
+        var x = i*10+5
+        var v = x%251
+        assert result.sample(i,0) == UInt32(x<<8 if i < 64 or i >= 128 else 0)
+        assert result.mask.channel.coverage(i,0,0) == UInt8(255-v if inverse else v)
+    source.cancel()
+
+
 def main() raises:
     check(False)
     check(True)
+    distant_taps(False)
+    distant_taps(True)
     thumbnails()
     trim()
     sparse()

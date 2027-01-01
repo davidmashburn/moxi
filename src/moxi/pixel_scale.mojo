@@ -105,7 +105,16 @@ struct PixelScaler(Movable):
         var left = self._columns[0].first
         var count = self._columns[width-1].last-left+1
         if count > len(self._pixels):
-            raise Error("Use the sparse sampler for a large reduction")
+            if not self._nearest:
+                raise Error("Use the sparse sampler for a large reduction")
+            # Distant centers still need only one committed pixel each.
+            # Never expand the row buffer to span the gaps between taps.
+            for row in range(y,min(dest.height,y+TILE_SIDE)):
+                var sy = _Axis(row,source.height,dest.height,True).nearest
+                for i in range(width):
+                    self._row[i] = source.sample(self._columns[i].nearest,sy,False)
+                dest.put_run(x,row,self._row,width)
+            return
         for row in range(y,min(dest.height,y+TILE_SIDE)):
             var v = _Axis(row,source.height,dest.height,self._nearest)
             if self._nearest:

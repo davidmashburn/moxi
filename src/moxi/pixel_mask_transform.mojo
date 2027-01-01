@@ -78,7 +78,14 @@ struct MaskSampler(Movable):
         var left = columns[0].first
         var count = columns[w-1].last-left+1
         if count > _SPAN:
-            raise Error("Use the sparse sampler for a large reduction")
+            if not nearest:
+                raise Error("Use the sparse sampler for a large reduction")
+            for row in range(y,min(self._dest.height,y+SIDE)):
+                var sy = _Axis(row,height,self._dest.height,True).nearest
+                for i in range(w):
+                    self._row[i] = UInt32(self.source.channel.coverage(columns[i].nearest,sy,0))
+                self._write(x,row)
+            return
         ref totals = self._totals
         var samples = MaskRow(0)
         for row in range(y,min(self._dest.height,y+SIDE)):

@@ -156,7 +156,7 @@ struct PixelTransform(Movable):
             self._rotation = angle^
         elif kind == SMOOTH or kind == NEAREST:
             self._scale = PixelScaler(source,width,height,kind == NEAREST)
-            if source.width > 5*width or source.height > 5*height:
+            if kind == SMOOTH and (source.width > 5*width or source.height > 5*height):
                 self._gather = ScaleGather()
             # Keep the old directory policy for existing journals. Only
             # newly admitted enlargements can spread a tile arbitrarily far.
@@ -365,18 +365,17 @@ struct PixelTransform(Movable):
                 ref gather = self._gather.value()
                 var w = self.result.width
                 var h = self.result.height
-                var nearest = self.kind == NEAREST
                 # Leave the key queued across slices. A partial sum is
                 # private scratch and must never appear as a preview tile.
                 if self._mask:
-                    if not gather.advance[True](source,self._keys,x,y,w,h,nearest):
+                    if not gather.advance[True](source,self._keys,x,y,w,h,False):
                         continue
                     ref coverage = self._mask.value()
                     for j in range(min(TILE_SIDE,h-y)):
                         gather.row[True](j,coverage._row)
                         coverage._write(x,y+j)
                 else:
-                    if not gather.advance[False](source,self._keys,x,y,w,h,nearest):
+                    if not gather.advance[False](source,self._keys,x,y,w,h,False):
                         continue
                     ref row = self._scale.value()._row
                     for j in range(min(TILE_SIDE,h-y)):
