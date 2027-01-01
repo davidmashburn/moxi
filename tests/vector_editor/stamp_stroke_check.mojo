@@ -67,6 +67,8 @@ def angles(texture: tx.PixelTexture) raises:
     var plane = PixelPlane(32,32,8*TILE_BYTES)
     var brush = PixelBrush.start(3,INK,texture=texture)
     plane.begin()
+    assert NibSettings(FIXED,100,90).resolve(TiltNib(-1,0,1),True).x == 0
+    assert NibSettings(FIXED,100,180).resolve(TiltNib(-1,0,1),True).y == 0
     var fixed = PixelSymmetry(brush,Mirror.OFF,0,0,shape=NibSettings(FIXED,100,90))
     fixed.draw(plane,5.5,5.5)
     assert plane.sample(6,4) == INK and plane.sample(5,4) == 0x25558980

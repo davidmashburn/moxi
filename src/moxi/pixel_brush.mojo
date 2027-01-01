@@ -209,13 +209,8 @@ struct PixelBrush(ImplicitlyCopyable):
         for row in range(top,bottom):
             var dy = Float64(row)+0.5-y
             for base in range(left//TILE_SIDE*TILE_SIDE,right,TILE_SIDE):
-                var bits = UInt64(0)
-                for col in range(max(left,base),min(right,base+TILE_SIDE)):
-                    var alpha = frame.coverage(Float64(col)+0.5-x,dy)
-                    var weight = UInt8((Int(alpha)*Int(strength)+127)//255)
-                    if weight:
-                        weights[col-base] = weight
-                        bits |= UInt64(1) << UInt64(col-base)
+                var bits = frame._row(x,dy,max(left,base),min(right,base+TILE_SIDE),
+                                      base,strength,weights)
                 if bits:
                     plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone,columns,flow)
 

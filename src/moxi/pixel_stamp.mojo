@@ -36,16 +36,28 @@ struct _Coverage(Movable):
                 var i = pitch*y+x+1
                 self.sums[i+pitch] = self.sums[i]+row
 
-    def prefix(self, x: Float64, y: Float64) -> Float64:
-        """Integral from the origin through any fractional source cell."""
-        var u = max(0.0,min(x,Float64(self.width)))
-        var v = max(0.0,min(y,Float64(self.height)))
-        var col = min(Int(u),self.width-1)
-        var row = min(Int(v),self.height-1)
-        var fx = u-Float64(col)
-        var fy = v-Float64(row)
+    def _box(self, left: Float64, top: Float64, right: Float64, bottom: Float64) -> Float64:
+        """Integral over a clipped box. Resolve each fractional boundary once."""
+        var l = max(0.0,left)
+        var r = min(Float64(self.width),right)
+        var t = max(0.0,top)
+        var b = min(Float64(self.height),bottom)
+        var x0 = min(Int(l),self.width-1)
+        var x1 = min(Int(r),self.width-1)
+        var y0 = min(Int(t),self.height-1)
+        var y1 = min(Int(b),self.height-1)
+        var fx = l-Float64(x0)
+        var gx = r-Float64(x1)
+        var fy = t-Float64(y0)
+        var gy = b-Float64(y1)
+        var start = y0*(self.width+1)
+        var end = y1*(self.width+1)
+        return (self._corner(end+x1,gx,gy)-self._corner(end+x0,fx,gy)
+                -self._corner(start+x1,gx,fy)+self._corner(start+x0,fx,fy))
+
+    @always_inline
+    def _corner(self, i: Int, fx: Float64, fy: Float64) -> Float64:
         var pitch = self.width+1
-        var i = row*pitch+col
         var a = Float64(self.sums[i])
         var b = Float64(self.sums[i+pitch])
         var top = a+(Float64(self.sums[i+1])-a)*fx
@@ -81,8 +93,7 @@ struct SampledTip(ImplicitlyCopyable):
         var area = (right-left)*(bottom-top)
         if not isfinite(area) or area <= 0:
             return 0
-        var total = (data.prefix(right,bottom)-data.prefix(left,bottom)
-                     -data.prefix(right,top)+data.prefix(left,top))
+        var total = data._box(left,top,right,bottom)
         return UInt8(Int(min(255.0,max(0.0,total/area+0.50000001))))
 
 
@@ -124,3 +135,74 @@ struct StampFrame(ImplicitlyCopyable):
         var v = (dy*self._axis.x-dx*self._axis.y)*self._hand
         return self.tip.weight(self._center_x+(u-0.5)*self._sx,self._center_y+(v-0.5)*self._sy,
                                self._center_x+(u+0.5)*self._sx,self._center_y+(v+0.5)*self._sy)
+
+    def _row(self, x: Float64, dy: Float64, first: Int, end: Int,
+             base: Int, strength: UInt8, mut weights: List[UInt8]) -> UInt64:
+        """Fill the active weights in one clipped tile row and return their mask."""
+        if self._axis.y == 0 and abs(self._axis.x) == 1:
+            return self._axis_row[False](x,dy,first,end,base,strength,weights)
+        if self._axis.x == 0 and abs(self._axis.y) == 1:
+            return self._axis_row[True](x,dy,first,end,base,strength,weights)
+        var bits = UInt64(0)
+        for col in range(first,end):
+            var alpha = self.coverage(Float64(col)+0.5-x,dy)
+            var weight = UInt8((Int(alpha)*Int(strength)+127)//255)
+            if weight:
+                weights[col-base] = weight
+                bits |= UInt64(1) << UInt64(col-base)
+        return bits
+
+    def _axis_row[vertical: Bool](self, x: Float64, dy: Float64, first: Int, end: Int,
+                                  base: Int, strength: UInt8, mut weights: List[UInt8]) -> UInt64:
+        """Share the integral at each boundary with the next cell in a tile row."""
+        ref data = self.tip._data.value()[]
+        # After a quarter turn, screen X traverses source rows instead of columns.
+        var stride = data.width+1 if vertical else 1
+        var cross = 1 if vertical else data.width+1
+        var length = data.height if vertical else data.width
+        var height = data.width if vertical else data.height
+        var center = self._center_y if vertical else self._center_x
+        var step = self._sy if vertical else self._sx
+        var sign = -self._axis.y*self._hand if vertical else self._axis.x
+        var v = self._axis.y*dy if vertical else self._axis.x*dy*self._hand
+        var mid = self._center_x if vertical else self._center_y
+        var across = self._sx if vertical else self._sy
+        var top = mid+(v-0.5)*across
+        var bottom = mid+(v+0.5)*across
+        var a = max(0.0,min(top,Float64(height)))
+        var b = max(0.0,min(bottom,Float64(height)))
+        if b <= a:
+            return 0
+        var i = min(Int(a),height-1)
+        var j = min(Int(b),height-1)
+        var fa = a-Float64(i)
+        var fb = b-Float64(j)
+        var bits = UInt64(0)
+        var last_lo = Float64(0)
+        var last_hi = Float64(0)
+        var previous = Float64(0)
+        for col in range(first,end+1):
+            var u = center+sign*(Float64(col)-x)*step
+            var pos = max(0.0,min(u,Float64(length)))
+            var k = min(Int(pos),length-1)
+            var frac = pos-Float64(k)
+            var start = k*stride+i*cross
+            var stop = k*stride+j*cross
+            var lo = data._corner(start,fa,frac) if vertical else data._corner(start,frac,fa)
+            var hi = data._corner(stop,fb,frac) if vertical else data._corner(stop,frac,fb)
+            if col > first:
+                # Preserve weight()'s corner order, even for reversed travel.
+                var total: Float64
+                if vertical:
+                    total = hi-lo-last_hi+last_lo if sign > 0 else last_hi-last_lo-hi+lo
+                else:
+                    total = hi-last_hi-lo+last_lo if sign > 0 else last_hi-hi-last_lo+lo
+                var avg = total/(abs(u-previous)*(bottom-top))
+                var weight = (Int(min(255.0,max(0.0,avg+0.50000001)))*Int(strength)+127)//255
+                if weight:
+                    weights[col-1-base] = UInt8(weight)
+                    bits |= UInt64(1) << UInt64(col-1-base)
+            last_hi = hi
+            last_lo = lo
+            previous = u
+        return bits

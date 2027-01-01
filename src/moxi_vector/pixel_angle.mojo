@@ -35,6 +35,12 @@ struct NibSettings(ImplicitlyCopyable):
             return PixelNib()
         var aspect = Float64(self.roundness)/100
         if self.mode == FIXED or self.mode == FOLLOW:
+            # Keep fixed sampled tips exactly on the scanline fast path.
+            if directed and self.mode == FIXED:
+                if self.angle == 90:
+                    return PixelNib(0,1,aspect)
+                if self.angle == 180:
+                    return PixelNib(-1,0,aspect)
             var radians = Float64(self.angle)*PI/180
             return PixelNib(cos(radians),sin(radians),aspect)
         if not (pen.weight > 0 and pen.weight <= 1):
