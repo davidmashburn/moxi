@@ -1256,6 +1256,7 @@ struct PixelTools(Movable):
     var compact_mask: Bool
     var clone: CloneTool
     var marquee: MarqueeTool
+    var released_epoch: UInt64
     var cache_epoch: UInt64
     var cache_count: Int
     var retouch_id: Int
@@ -1299,6 +1300,7 @@ struct PixelTools(Movable):
         self.compact_mask = False
         self.clone = CloneTool()
         self.marquee = MarqueeTool()
+        self.released_epoch = 0
         self.cache_epoch = 0
         self.cache_count = 0
         self.positioning = False

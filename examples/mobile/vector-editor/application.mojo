@@ -1786,6 +1786,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
             assert False, "Pixel tile disappeared during drawing"
 
     def paint_active_view(mut self, layer: Int):
+        # A host can immediately request the same view after dropping
+        # its surfaces under memory pressure. Keep this redraw uncached.
+        if self.layer_epoch == self.pixel.released_epoch:
+            self.paint_plane(layer,True)
+            return
         # Only retain committed projections on full screen redraws. Live
         # strokes, changed tiles, previews and export use the regular sink.
         var index = self.studio.layers[layer].plane
@@ -6222,6 +6227,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         self.contacts.pointer(kind,id)
         if kind == h.MEMORY_PRESSURE:
+            self.pixel.overviews[].release()
+            self.pixel.released_epoch = self.layer_epoch
             self.trim()
             return
         if self.journal.status == log.WAITING:

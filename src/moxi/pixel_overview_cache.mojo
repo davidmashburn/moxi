@@ -90,6 +90,17 @@ struct OverviewCache[S: OverviewOutput](Movable):
     def set_target(mut self, var target: Self.S):
         self._visit.target = target^
 
+    def release(mut self):
+        """Drop every reduced image and the directory without touching the source."""
+        self._projection = None
+        self._visit.index = Dict[Int,Int]()
+        self._visit.cells = List[_Cell]()
+        self._visit.image = TileOverview(1)
+        self._visit.hits = 0
+        self._visit.misses = 0
+        self._visit.cursor = 0
+        self._visit.limit = 0
+
     def payload_bytes(self) -> Int:
         return len(self._visit.cells)*len(self._visit.image.data)
 

@@ -1908,7 +1908,16 @@ int main(void) {
     assert(!frame(0) && scene_bitmaps == 1);
     // Zoom through every reduced source size and return to full resolution.
     check_pixel_zoom(MOXI_INK_COMMAND_ACTUAL, 64);
-    for (int i = 0; i <= 6; i++) check_pixel_zoom(MOXI_INK_COMMAND_SMALLER, 32.f / (1 << i));
+    for (int i = 0; i <= 6; i++) {
+        float extent = 32.f / (1 << i);
+        check_pixel_zoom(MOXI_INK_COMMAND_SMALLER, extent);
+        if (i == 3) {
+            // A host may redraw immediately after releasing all surfaces.
+            moxi_app_input(MOXI_APP_MEMORY_PRESSURE, 0, 0, 0);
+            expected_tile_extent = extent;
+            assert(!frame(0) && scene_bitmaps == 1 && !expected_tile_extent && ink_records == 2);
+        }
+    }
     check_pixel_zoom(MOXI_INK_COMMAND_ACTUAL, 64);
     assert(!frame(0) && ink_cursor == 2);
     moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);

@@ -91,7 +91,7 @@ struct Indexed(OverviewOutput):
 
 
 def pressure() raises:
-    var plane = PixelPlane(640*TILE_SIDE,1,640*TILE_BYTES)
+    var plane = PixelPlane(640*TILE_SIDE,1,641*TILE_BYTES)
     plane.begin()
     for i in range(640):
         plane.put(i*TILE_SIDE,0,(UInt32(i)<<16)|0xFF)
@@ -116,6 +116,19 @@ def pressure() raises:
     assert view.payload_bytes() == 640*16*16*4
     assert view.draw(plane,0.125,0,0,640*TILE_SIDE,1)
     assert view.hits() == 640
+    plane.begin()
+    plane.put(0,0,0xD21478FF)
+    view.release()
+    assert not view.payload_bytes() and not view._projection
+    assert not len(view._visit.index) and not len(view._visit.image.data)
+    assert not view.draw(plane,0.125,0,0,640*TILE_SIDE,1)
+    assert plane.commit()
+    assert plane.undo()
+    view.release()
+    assert view.draw(plane,0.125,0,0,640*TILE_SIDE,1)
+    assert view.misses() == 640 and not view.hits()
+    assert view.draw(plane,0.125,0,0,640*TILE_SIDE,1)
+    assert view.hits() == 640
     # Synthetic coordinates exercise the entry bound without allocating
     # thousands of full source tiles or undo records.
     var tiny = OverviewCache[Probe](Probe(0,0,-1))
@@ -131,4 +144,4 @@ def pressure() raises:
 def main() raises:
     revisions()
     pressure()
-    print("Passed bitmap overview reuse, committed revisions, edits, levels, masks, effects and eviction")
+    print("Passed bitmap overview reuse, committed revisions, edits, levels, masks, effects, eviction and memory pressure")
