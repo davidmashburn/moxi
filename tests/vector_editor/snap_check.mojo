@@ -15,7 +15,7 @@ from moxi_vector.grid import DrawingGrid, GRID_LINES
 from moxi_vector.visibility import InkBounds
 from moxi_vector.bezier import BezierPath, BezierKnot
 from moxi_vector.studio import Studio, Mark, Layer, LayerStyle, MAX_PATH_KNOTS
-from moxi_vector.visibility import PaintVisibility, ink_bounds
+from moxi_vector.visibility import BOUNDS_PAGE, VISIBILITY_BLOCK, PaintVisibility, ink_bounds
 from moxi_vector.snap import SnapCursor, SnapTargets, SnapResult, SnapKind, SnapState
 
 
@@ -222,6 +222,35 @@ def exact_contracts() raises:
     assert_true(old.advance(studio,1) and old.result().stale)
     check_query(studio,0,0)
     print("Completed exact snaps in tie order across cache modes and stale edits")
+
+
+def page_contracts() raises:
+    var studio = Studio()
+    add_point(studio,0,0)
+    for _ in range(3*BOUNDS_PAGE-1):
+        add_point(studio,500,500)
+    var scan = SnapCursor(studio,1,1,1)
+    # Enter the layer, reject two complete pages, then yield just
+    # before the first block of the remaining page.
+    assert_true(not scan.advance(studio,4))
+    assert_equal(scan.pages_tested,3)
+    assert_equal(scan.rows_done,2*BOUNDS_PAGE)
+    assert_equal(scan.blocks_tested,0)
+    same(finish(scan,studio,1),oracle(studio,1,1))
+    assert_equal(scan.pages_tested,3)
+    assert_equal(scan.blocks_tested,BOUNDS_PAGE//VISIBILITY_BLOCK)
+    assert_equal(scan.rows_done,3*BOUNDS_PAGE)
+    check_query(studio,1,1)
+    var moved = 2*BOUNDS_PAGE
+    assert_true(studio.move_marks([moved],-499,-499))
+    check_query(studio,1,1)
+    studio.undo()
+    check_query(studio,1,1)
+    var old = SnapCursor(studio,1,1,1)
+    assert_true(not old.advance(studio,2))
+    studio.layers[0].visibility.truncate(BOUNDS_PAGE+1)
+    assert_true(old.advance(studio,1) and old.result().stale)
+    check_query(studio,1,1)
 
 
 def batch_contracts() raises:
@@ -540,7 +569,7 @@ def measured(studio: Studio, x: Float64, y: Float64, expected: SnapResult,
     print(label," cpu_us=",total_cpu," wall_ms=",total_wall//1000000,
           " calls=",len(cpu)," burst=",budget," cpu_median/p95_us=",median,p95,
           " wall_median/p95_ns=",wall_median,wall_p95,
-          " work=",cursor.work_total," blocks=",cursor.blocks_tested,
+          " work=",cursor.work_total," pages=",cursor.pages_tested," blocks=",cursor.blocks_tested,
           " rows=",cursor.bounds_tested," fallback=",cursor.fallback_rows,
           " anchors=",cursor.anchors_tested," center_points=",cursor.bounds_points_tested)
 
@@ -825,6 +854,7 @@ def main() raises:
     contracts()
     edge_contracts()
     exact_contracts()
+    page_contracts()
     batch_contracts()
     closer_contracts()
     randomized()

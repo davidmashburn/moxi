@@ -1,7 +1,7 @@
 """Visit visible anchors and centers in bounded steps. Only act on a complete result."""
 from std.math import isfinite, sqrt
 from .studio import Studio
-from .visibility import InkBounds, VISIBILITY_BLOCK
+from .visibility import BOUNDS_PAGE, InkBounds, VISIBILITY_BLOCK
 
 comptime SNAP_MAX_LAYERS = 64
 comptime SNAP_MAX_BURST = 65536
@@ -63,6 +63,7 @@ struct SnapCursor(Movable):
     var state: SnapState
     var work_last: Int
     var work_total: Int
+    var pages_tested: Int
     var blocks_tested: Int
     var bounds_tested: Int
     var fallback_rows: Int
@@ -94,6 +95,7 @@ struct SnapCursor(Movable):
     var _position: Int
     var _cached: Int
     var _prefix_missed: Bool
+    var _page_checked: Int
     var _block_checked: Int
     var _slot: Int
     var _paint_position: Int
@@ -125,6 +127,7 @@ struct SnapCursor(Movable):
         self.state = SnapState.RUNNING
         self.work_last = 0
         self.work_total = 0
+        self.pages_tested = 0
         self.blocks_tested = 0
         self.bounds_tested = 0
         self.fallback_rows = 0
@@ -161,6 +164,7 @@ struct SnapCursor(Movable):
         self._position = -1
         self._cached = 0
         self._prefix_missed = False
+        self._page_checked = -1
         self._block_checked = -1
         self._slot = -1
         self._paint_position = -1
@@ -255,7 +259,7 @@ struct SnapCursor(Movable):
     def advance(mut self, studio: Studio, max_work: Int = 512) -> Bool:
         """True on COMPLETE or STALE. A partial miss is never a genuine empty.
 
-        Work unit: one layer/block/row/anchor/bounds-point/center transition.
+        Work unit: one layer/page/block/row/anchor/bounds-point/center transition.
         Plus a fixed <=64-layer source check. No unbounded nested scan occurs.
         max_work clamps to [0,65536]; work_last reports actual units consumed.
         """
@@ -278,6 +282,7 @@ struct SnapCursor(Movable):
                 self._position = len(layer.slots)-1
                 self._cached = min(layer.visibility.count(),len(layer.slots)) if self._indexed else 0
                 self._prefix_missed = self._indexed and not layer.visibility.prefix_overlaps(self._view)
+                self._page_checked = -1
                 self._block_checked = -1
                 self._phase = _Phase.ROW
             elif self._phase == _Phase.ROW:
@@ -292,6 +297,16 @@ struct SnapCursor(Movable):
                     continue
                 if (self._position<self._cached and index.use_blocks
                         and self._block_checked != self._position//VISIBILITY_BLOCK):
+                    # Each summary costs one transition, including when
+                    # the burst ends between a page hit and its first block.
+                    if (self._position%BOUNDS_PAGE == BOUNDS_PAGE-1
+                            and self._page_checked != self._position//BOUNDS_PAGE):
+                        self._page_checked = self._position//BOUNDS_PAGE
+                        self.pages_tested += 1
+                        if not index.page_overlaps(self._page_checked,self._view):
+                            self._position -= BOUNDS_PAGE
+                            self.rows_done += BOUNDS_PAGE
+                        continue
                     self._block_checked = self._position//VISIBILITY_BLOCK
                     self.blocks_tested += 1
                     if not index.block_overlaps(self._block_checked, self._view):
