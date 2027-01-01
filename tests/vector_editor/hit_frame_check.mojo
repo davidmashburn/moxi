@@ -3,6 +3,7 @@ from std.sys import argv
 from std.time import perf_counter_ns
 from moxi_vector.hit_probe import HitProbe
 from moxi_vector.ink import InkVertex
+from moxi_vector.visibility import BOUNDS_PAGE
 from moxi_vector.studio import Mark, Studio
 
 
@@ -70,6 +71,26 @@ def edges() raises:
         dot(book,8,0x444444FF)
         assert run(book,start,True,135) == 1
         assert run(book,135,True,start) == 1
+    # A wrapped Behind search may end partway through a page. Move a
+    # previously disjoint object onto the tap, then back off by undo.
+    for start in [BOUNDS_PAGE-1,BOUNDS_PAGE,BOUNDS_PAGE+1]:
+        var book = Studio()
+        for i in range(4*BOUNDS_PAGE+1):
+            dot(book,8 if i == start else 500)
+        assert run(book,start,True,-1) == 1
+        var partial = HitProbe(book,8,8)
+        assert not partial.advance(book,BOUNDS_PAGE+10,1)
+        assert partial.before == 3*BOUNDS_PAGE-9
+        assert not partial.advance(book,7,1)
+        assert partial.before == 3*BOUNDS_PAGE-16
+        var moved = 2*BOUNDS_PAGE+7
+        assert book.move_marks([moved],-492,0)
+        assert run(book,start,True,moved) == 1
+        assert run(book,moved,True,start) == 1
+        assert run(book,-1,True,moved) == 1
+        book.undo()
+        assert run(book,-1,True,start) == 1
+        assert run(book,start,True,-1) == 1
     # Interleaved misses have overlapping block unions. Even with an
     # index, a frame must still stop at the individual position limit.
     var dense = Studio()

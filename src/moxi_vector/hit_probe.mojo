@@ -1,7 +1,7 @@
 """Reverse paint-order scan for color sampling and selecting behind a hit."""
 from .bezier import bezier_hit, BezierHitState
 from .studio import Studio
-from .visibility import VISIBILITY_BLOCK, paint_position
+from .visibility import BOUNDS_PAGE, VISIBILITY_BLOCK, paint_position
 from .pick import InkSweep, checked_mark_paint, sweep_bounds
 
 
@@ -114,13 +114,28 @@ struct HitProbe(ImplicitlyCopyable):
                     self.before = max(self.floor,pos-pos%VISIBILITY_BLOCK)
                     blocks -= 1
                     while blocks and self.before > self.floor:
+                        # A rejected page costs exactly as much allowance
+                        # as its constituent blocks. Leave partial pages to
+                        # the normal loop at either end of the search.
+                        comptime PAGE_BLOCKS = BOUNDS_PAGE//VISIBILITY_BLOCK
+                        if (self.before%BOUNDS_PAGE == 0 and blocks >= PAGE_BLOCKS
+                                and self.before-self.floor >= BOUNDS_PAGE
+                                and not index.page_overlaps(self.before//BOUNDS_PAGE-1,view)):
+                            self.before -= BOUNDS_PAGE
+                            blocks -= PAGE_BLOCKS
+                            continue
                         var block = (self.before-1)//VISIBILITY_BLOCK
                         if index.block_overlaps(block,view):
                             break
                         self.before = max(self.floor,block*VISIBILITY_BLOCK)
                         blocks -= 1
                     continue
-                var skip = min(min(positions-work,self.before-self.floor),pos%VISIBILITY_BLOCK+1)
+                # The position-limited path may stop inside a rejected
+                # page. Charge only the positions actually skipped.
+                var span = pos%VISIBILITY_BLOCK+1
+                if self.before%BOUNDS_PAGE == 0 and not index.page_overlaps(pos//BOUNDS_PAGE,view):
+                    span = BOUNDS_PAGE
+                var skip = min(min(positions-work,self.before-self.floor),span)
                 self.before -= skip
                 work += skip
                 continue
