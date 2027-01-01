@@ -29,7 +29,7 @@ bash experiments/ink_collab/relay.sh
   by this writer](writer_fork.md). A denied one-shot Receive kept A unchanged.
 - Opening a preview changed no document bytes, outgoing bytes or SVG.
   The dot arrived during review without changing the proposed reflection.
-  Two approvals added one wing. Undo kept the dot. Redo restored the
+  Two Accept attempts produced one authorization and one wing. Undo kept the dot. Redo restored the
   picture with a new item ID. Both final SVGs matched byte for byte.
 - The first private document held the undone fourth stroke. No checked
   update carried its shape. After Undo the checked update also omitted
@@ -62,6 +62,28 @@ bash experiments/ink_collab/relay.sh
    produced exactly one merged revision. A changed private revision
    blocked stale work even with identical starting bytes.
 
+## Why checkpoints and receipts need different checks
+
+The [checkpoint test](relay_heads.cjs) treats the dot as private until
+B explicitly publishes it. B’s local state covers both published versions
+and contains the extra dot. Rebuilding from the two public inputs in either
+order kept it out. The same test withheld an unpublished Undo even though
+the clocks matched. After publishing the Undo, both deletion records
+survived with no deleted geometry.
+
+A separate SQLite test inserts a new publication between reading the
+list of inputs and replacing them. Deleting the whole list lost that
+publication. Replacing only the named inputs kept it. This is one
+serialized schedule with immutable names.
+
+[Yjs](relay.cjs) emitted the same two bytes, `00 00`, for an up-to-date
+body and for an up-to-date body plus dot. A receiver that lost its
+drawing and retained the earlier receipt could mistake one for the
+other. Checking the target against the restored state required a
+1,836-byte full retry. This control has no additional local work.
+In a general receive, allow extra local edits and require coverage of
+the specified publication’s clocks and deletion ranges.
+
 ## Limits
 
 This is a headless transport trial with trusted fixtures. It scripts
@@ -73,7 +95,9 @@ bytes as opaque inputs to SQLite. It does not rerun the merge in SQLite.
 
 The processes share a temporary directory. Only the designated checked
 updates enter the transfer database. Private files are accessible to
-the test harness. This establishes neither isolation between accounts
+the test harness. The relay checks capability requests when it prepares
+a snapshot. Its transfer script has no live grant to recheck at commit.
+This establishes neither isolation between accounts
 nor safety for arbitrary input. The native [Duet window](duet.md) still
 uses two in-memory pages. [Live](live.md) still exchanges single-frame
 color updates. Neither demo implements this restart protocol.

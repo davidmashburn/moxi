@@ -5,12 +5,19 @@ const {readFileSync} = require('node:fs')
 const Y = require('yjs')
 assert.equal(require('yjs/package.json').version, '13.6.33')
 
-function reopen(names) {
+const checked = name => readFileSync(name + '.bin')
+function fold(updates) {
   const doc = new Y.Doc()
-  const strokes = doc.getArray('ink.strokes')
-  for (const name of names) Y.applyUpdate(doc, readFileSync(name + '.bin'))
+  doc.getArray('ink.strokes')
+  for (const bytes of updates) Y.applyUpdate(doc, bytes)
   assert.equal(doc.store.pendingStructs, null)
   assert.equal(doc.store.pendingDs, null)
+  return doc
+}
+
+const reopen = names => inspect(fold(names.map(checked)))
+function inspect(doc) {
+  const strokes = doc.getArray('ink.strokes')
   const order = strokes.toArray().map((_, index) => {
     const {client, clock} = Y.createRelativePositionFromTypeIndex(strokes, index).item
     return client + ':' + clock
@@ -46,6 +53,29 @@ function publish(name, expected) {
   return result
 }
 
+// Maintenance can use only published bytes. A new publication needs separate consent.
+// Exact byte equality here is a fixture check with one encoder and fixed version.
+function maintenance(expected, privateName) {
+  const inputs = heads.map(checked)
+  const encode = parts => Buffer.from(Y.encodeStateAsUpdate(fold(parts)))
+  const wire = encode(inputs)
+  assert.ok(wire.equals(encode([...inputs].reverse())))
+  assert.deepEqual(inspect(fold([wire])), expected)
+  const {ds, structs} = Y.decodeUpdate(wire)
+  for (const item of structs) {
+    assert.equal(item.length, 1)
+    if (Y.isDeleted(ds, item.id)) assert.ok(item.content instanceof Y.ContentDeleted)
+    else assert.ok(item.content instanceof Y.ContentBinary)
+  }
+  if (privateName) {
+    const candidate = reopen([privateName])
+    assert.ok(covers(candidate, expected))
+    assert.ok(!covers(expected, candidate))
+    assert.ok(!wire.equals(encode([checked(privateName)])))
+    console.log('Maintenance excludes', privateName, 'despite coverage', expected.order, 'vs', candidate.order)
+  }
+}
+
 const both = ['11:0', '11:1', '11:2', '22:0']
 const naive = reopen(['b0'])
 assert.deepEqual(naive.order, ['22:0'])
@@ -55,6 +85,7 @@ assert.deepEqual(pair.order, both)
 assert.ok(!covers(naive, pair))
 console.log('Latest alone', naive.order, 'retaining independent heads', pair.order)
 
+maintenance(pair, 'b1') // The dot is still private.
 const merged = publish('b1', ['b1'])
 assert.deepEqual(merged.order, [...both, '42:0'])
 const parallel = publish('before', ['b1', 'before'])
@@ -62,8 +93,10 @@ assert.deepEqual(parallel.order, [...both, '31:0', '42:0'])
 assert.deepEqual(publish('review', ['review']), parallel)
 const accepted = publish('accepted', ['accepted'])
 assert.deepEqual(accepted.order, [...parallel.order, '31:1'])
+maintenance(accepted, 'undone') // Same clocks, unpublished deletion.
 const undone = publish('undone', ['undone'])
 assert.deepEqual(undone.clocks, accepted.clocks)
+maintenance(undone) // Now both the original hidden stroke and the Undo lack geometry.
 assert.deepEqual(undone.order, parallel.order)
 assert.ok(!covers(accepted, undone))
 assert.deepEqual(publish('accepted', ['undone']), undone)

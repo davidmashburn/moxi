@@ -104,6 +104,33 @@ def recover():
     deliver(name, retry=True)
 
 
+def stale_compaction():
+    # Serialized schedule, no racing connections. Only immutable publication
+    # names enter this index. relay_heads.cjs checks the actual Yjs union.
+    checkpoint = "a0+b0"
+    late = "before"
+    for selective in (False, True):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE heads (name TEXT PRIMARY KEY NOT NULL)")
+            with db:
+                db.executemany("INSERT INTO heads VALUES (?)", [("a0",), ("b0",)])
+            claimed = db.execute("SELECT name FROM heads ORDER BY name").fetchall()
+            assert claimed == [("a0",), ("b0",)]
+
+            # A publishes its new wing while maintenance builds the checkpoint.
+            with db:
+                db.execute("INSERT INTO heads VALUES (?)", (late,))
+            with db:
+                if selective:
+                    db.executemany("DELETE FROM heads WHERE name=?", claimed)
+                else:
+                    db.execute("DELETE FROM heads")
+                db.execute("INSERT INTO heads VALUES (?)", (checkpoint,))
+            heads = {row[0] for row in db.execute("SELECT name FROM heads")}
+            assert heads == ({checkpoint, late} if selective else {checkpoint})
+    print("PASS stale replacement lost before, deleting only a0 and b0 retained it")
+
+
 def run():
     Path(DB).touch(exist_ok=False)
     with closing(sqlite3.connect(DB)) as db:
@@ -127,6 +154,7 @@ def run():
     assert {p.stem for p in Path(".").glob("*.recv")} == set(DELIVERIES)
     for name in DELIVERIES:
         assert read(name) == Path(name + ".recv").read_bytes() == Path(name + ".bin").read_bytes()
+    stale_compaction()
     print("PASS four exact deliveries, interrupted restore, lost acknowledgment,"
           " zero-write retry, changed-byte rejection, private preview and final SVGs")
 

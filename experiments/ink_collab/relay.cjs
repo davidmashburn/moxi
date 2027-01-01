@@ -83,7 +83,7 @@ function inspect(bytes, name, live, deleted, local) {
   assert.deepEqual(seen.sort(), [...live, ...deleted].sort(), name)
 }
 
-function apply(doc, bytes, name) {
+function apply(doc, bytes, name, expected = cases[name]) {
   const array = doc.getArray('ink.strokes')
   Y.applyUpdate(doc, bytes)
   assert.equal(doc.store.pendingStructs, null, name)
@@ -93,7 +93,7 @@ function apply(doc, bytes, name) {
     assert.ok(marks.get(key).equals(value), name + ' live ' + key)
     return key
   })
-  assert.deepEqual([...order].sort(), [...cases[name]].sort(), name)
+  assert.deepEqual([...order].sort(), [...expected].sort(), name)
   return {order, vector: Y.decodeStateVector(Y.encodeStateVector(doc)),
     deleted: Y.decodeUpdate(Y.encodeStateAsUpdate(doc)).ds.clients}
 }
@@ -142,3 +142,36 @@ assert.deepEqual(states.accepted.order.map(k => k === '31:1' ? '31:2' : k), stat
 for (const [a,b] of [['review','undone'], ['accepted','restored'], ['restored','b2']])
   assert.ok(read(a + '.svg').equals(read(b + '.svg')))
 console.log('PASS Yjs 10 fresh checked/private pairs, exact editable marks, hidden 99 only private, duplicate delivery through Undo/Redo')
+
+// A receipt keyed by delta bytes collides even without deletions. A re-opened
+// recipient has lost its baseline, but the sender still uses its last vector.
+{
+  const { isDeepStrictEqual: same } = require('node:util')
+  const sender = fresh(), receiver = fresh()
+  const initial = read('b0.bin')
+  const prior = apply(receiver, initial, 'b0')
+  assert.deepEqual(apply(sender, initial, 'b0'), prior)
+  const receipt = Buffer.from(Y.encodeStateAsUpdate(sender, Y.encodeStateVector(receiver)))
+  sender.clientID = 42
+  sender.getArray('ink.strokes').push([Uint8Array.from(marks.get('42:0'))])
+  const full = Y.encodeStateAsUpdate(sender), expected = [...b0, '42:0']
+  const target = apply(receiver, full, 'body plus tap', expected)
+  assert.notDeepEqual(target.vector, prior.vector)
+  assert.equal(target.deleted.size, 0)
+  const held = Y.encodeStateAsUpdate(sender, Y.encodeStateVector(receiver))
+  assert.ok(receipt.equals(held))
+  assert.equal(receipt.toString('hex'), '0000')
+  receiver.destroy()
+  const reopened = fresh()
+  const missing = apply(reopened, held, 'lost baseline', [])
+  assert.equal(missing.vector.size, 0)
+  assert.equal(missing.deleted.size, 0)
+  // In this isolated case there are no additional local edits, so require equality.
+  const acknowledge = (identity, state) => same(identity, target) && same(state, target)
+  assert.equal(acknowledge(prior, target), false)
+  assert.equal(acknowledge(target, missing), false)
+  const retried = apply(reopened, full, 'full retry', expected)
+  assert.ok(acknowledge(target, retried))
+  console.log('PASS delta 0000 collided across 1 and 2 strokes, empty reopen had no pending data,',
+    full.length, 'byte full retry restored both')
+}
