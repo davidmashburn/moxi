@@ -483,6 +483,8 @@ For example, a fill of `#204080` picks up `#23437d` but leaves `#244080` alone. 
 
    To rotate a row of leaves without moving their centers, select them and turn on **Each object** in **Rotate** or **Stretch**. Tap **X · Center** to cycle through left, right and center. Tap **Y · Middle** to cycle through top, bottom and middle. Together they choose one of nine points on each object's painted bounds, including its stroke. For example, choose bottom middle to grow each leaf from its base. **Recenter** resets both axes. Turn **Each object** off to return to the shared pivot you set earlier.
 
+   For one selected object, **Anchor** gives you the same nine choices. Turn it off to pick a point on the page.
+
    With **Each object** on and more than 128 objects selected, the blue preview samples the selection and shows the count in the title. **Copy** and **Apply** still transform the whole selection in one undo step.
 4. Choose **Grid** for up to eight rows by eight columns. The original occupies the first cell. Each gap is a percentage of the motif's painted width or height, from −50% to 150%. Choose **Radial** for 3–16 positions around a center. Tap **Copy** to create individually editable objects. Undo removes all new copies together. There is no persistent link between copies.
 
@@ -503,6 +505,16 @@ For example, a fill of `#204080` picks up `#23437d` but leaves `#244080` alone. 
    **Spacing** sets the distance between copies to 10–100% of the normal step. **Shift** moves the first copy by a percentage of the entire path. To slide a row along an open path, reduce spacing first. For example, 60% spacing with 20% shift centers the row. Ink limits the shift to keep the last copy on the path. On a loop the row can wrap around the start.
 
    **Add copies** selects the new objects and leaves both the original motif and the guide in place. The copies are independent. Undo removes the batch.
+
+## Repeat a transform
+
+To arrange petals around a flower, select one petal and choose **Transform**. Tap the flower’s center on the page, choose the angle and tap **Copy**. The new petal is selected. Tap **Copy again** or press **T** to add the next petal. Undo removes one petal at a time.
+
+After you tap **Apply** in **Rotate**, **Stretch** or **Mirror**, **T** or **Apply again** changes the selected artwork in place. You can select different artwork first. When space is tight the button reads **Again** or disappears. For a preview on any screen, use **Transform → Recall** and choose **Apply** or **Copy**.
+
+Ink remembers the last successful rotation, stretch or reflection from this panel during the session. A centered pivot follows the current selection. **Each object** and **Anchor** recalculate positions from the new painted bounds. A point you tapped and a mirror line stay fixed on the page, even if you placed the line with an edge button. Mirroring twice across that line restores the original orientation.
+
+Canceling a preview leaves the previous settings available. Undo and redo change the drawing without changing the remembered settings. Reopening the drawing clears them. The regular Duplicate shortcut still makes an offset copy.
 
 ## Budgets and recovery
 
