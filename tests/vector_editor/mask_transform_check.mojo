@@ -127,9 +127,53 @@ def trim() raises:
     assert result.sample(65,0) == 0x102030FF
 
 
+def thumbnails() raises:
+    # The center can be read before the scheduler visits its source key.
+    # Coverage and color must each be scheduled once, even at the same key.
+    var width = 256*64
+    var source = PixelPlane(width,64,BUDGET)
+    var channel = PixelChannel(width,64,False)
+    source.begin()
+    for x in range(0,width,64):
+        source.put(x,32,UInt32(0x204080FF if x != width//2 else 0xEE3333FF))
+        channel.add(x,32,1)
+    assert source.commit()
+    source.install_mask(LayerMask(ChannelRef(channel^)))
+    var tiny = turns.PixelTransform(source,turns.NEAREST,BUDGET,width=1,height=1)
+    assert not tiny.advance(source,1)
+    assert tiny.advance(source,1)
+    var single = tiny^.finish()
+    assert single.mask.channel.coverage(0,0,0) == 255
+    assert single.sample(0,0) == 0xEE3333FF
+
+    # Leave three of four destination tiles empty. The scheduler cannot
+    # stop early, but duplicates must consume only bounded batches.
+    var sparse = PixelPlane(width*4,64,BUDGET)
+    sparse.begin()
+    for x in range(0,width,64):
+        sparse.put(x,32,0x204080FF)
+    assert sparse.commit()
+    var op = turns.PixelTransform(sparse,turns.NEAREST,BUDGET,width=256,height=1)
+    var calls = 0
+    while True:
+        var start = op._cursor
+        var done = op.advance(sparse,1)
+        # This quarter-filled fixture cannot trigger full-grid early exit.
+        assert 0 <= op._cursor-start <= 64
+        calls += 1
+        assert calls <= 70
+        if done:
+            break
+    var part = op^.finish()
+    assert part.tile_count() == 1
+    for x in range(256):
+        assert part.sample(x,0) == UInt32(0x204080FF if x < 64 else 0)
+
+
 def main() raises:
     check(False)
     check(True)
+    thumbnails()
     trim()
     sparse()
     print("Linked layer mask orientation, crop, soft scale, sparse seams and limits passed")

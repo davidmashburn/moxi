@@ -29,6 +29,7 @@ comptime SHEAR_Y_NEAREST = 12
 comptime WARP = 13
 comptime WARP_NEAREST = 14
 comptime BOUNDARY = 15
+comptime _PROJECTIONS = 64
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
 
 
@@ -102,6 +103,7 @@ struct PixelTransform(Movable):
     var _source_mask: LayerMask
     var _mask: Optional[MaskSampler]
     var _gather: Optional[ScaleGather]
+    var _scheduled: Int
     var _projection: Int
     var _scale_limit: Int
     var _scale: Optional[PixelScaler]
@@ -127,6 +129,7 @@ struct PixelTransform(Movable):
         self.dx = source.width//2-source.height//2 if turn else 0
         self.dy = -self.dx
         self._gather = None
+        self._scheduled = 0
         self._projection = 0
         self._scale_limit = 0
         self._scale = None
@@ -224,7 +227,7 @@ struct PixelTransform(Movable):
             self._seen[key] = masking
             self._dest.append(key)
 
-    def _scaled_tiles(mut self, box: TileBounds) raises -> Bool:
+    def _scaled_tiles(mut self, box: TileBounds, available: Int) raises -> Int:
         # Map only stored source tiles. One cell of support covers the
         # linear kernel in either axis. Area reduction needs no extra cells.
         var w = self.result.width
@@ -237,15 +240,34 @@ struct PixelTransform(Movable):
         var rows = b//TILE_SIDE-t//TILE_SIDE+1
         if self._scale_limit and cols*rows > self._scale_limit:
             raise Error("Scale covers too many tiles")
-        # Generate a bounded page of addresses. Defer advancing the
-        # source cursor until the last page, even for duplicate addresses.
-        var stop = min(cols*rows,self._projection+64)
+        var stop = min(cols*rows,self._projection+available)
+        var used = stop-self._projection
         for i in range(self._projection,stop):
             self._queue(l//TILE_SIDE+i%cols,t//TILE_SIDE+i//cols)
             if self._scale_limit and len(self._seen) > self._scale_limit:
                 raise Error("Scale covers too many tiles")
         self._projection = stop if stop < cols*rows else 0
-        return not self._projection
+        return used
+
+    def _schedule_scale(mut self, source: PixelPlane) raises:
+        # Each output gathers all its source pixels, including neighbors
+        # whose keys the forward scan has not visited yet. Once every tile
+        # is queued or finished in this phase the scan has no more work.
+        var remaining = _PROJECTIONS
+        var columns = (self.result.width+TILE_SIDE-1)//TILE_SIDE
+        var rows = (self.result.height+TILE_SIDE-1)//TILE_SIDE
+        while remaining and self._cursor < len(self._keys):
+            var key = self._keys[self._cursor]
+            var box = source._bounds(key) if self._mask else source.stored_bounds(key)
+            remaining -= self._scaled_tiles(box,remaining)
+            if not self._projection:
+                self._cursor += 1
+            if len(self._dest):
+                self._scheduled += len(self._dest)
+                if self._scheduled == columns*rows:
+                    self._cursor = len(self._keys)
+                    self._projection = 0
+                return
 
     def advance(mut self, source: PixelPlane, tiles: Int) raises -> Bool:
         if self._failed:
@@ -262,7 +284,13 @@ struct PixelTransform(Movable):
         if not self._mask and (self._scale or self._rotation or self.warp):
             self.result.begin()
         for _ in range(tiles):
-            if not len(self._dest):
+            if self._scale and not len(self._dest):
+                if self._cursor == len(self._keys):
+                    break
+                self._schedule_scale(source)
+                if not len(self._dest):
+                    continue
+            elif not len(self._dest):
                 if self._cursor == len(self._keys):
                     break
                 var address = self._keys[self._cursor]
@@ -288,9 +316,6 @@ struct PixelTransform(Movable):
                             self._queue(col,row)
                     if self.warp and len(self._seen) > self.warp.value().scheduling_limit:
                         raise Error("Perspective transform requires too many tiles")
-                elif self._scale:
-                    if not self._scaled_tiles(box):
-                        self._cursor -= 1
                 else:
                     # A rotated or cropped source spans at most four tiles.
                     self._schedule(box.x,box.y)
@@ -379,6 +404,7 @@ struct PixelTransform(Movable):
         if self._mask:
             if self._cursor == len(self._keys) and not len(self._dest):
                 self.result.install_mask(self._mask.take().finish())
+                self._scheduled = 0
                 swap(self._keys,self._colors)
                 self._cursor = 0
             self._failed = False
