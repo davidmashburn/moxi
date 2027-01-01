@@ -65,6 +65,48 @@ def check_tile_edges(page):
             return cold.findIndex((v,i)=>v!==live[i]);
         }""",matrix)
         assert result == -1, (matrix,result)
+    # The 16x16 source tiles occupy only four device samples. Count actual
+    # transfers and compare coverage before and after a transparent refresh.
+    uploads = page.evaluate("""() => {
+        const data=new Uint8Array(64*64*4);
+        const painter=createPainter(null,null,{memory:data});
+        const ctx=document.querySelector("canvas").getContext("2d");
+        ctx.canvas.width=240;
+        ctx.canvas.height=200;
+        const proto=CanvasRenderingContext2D.prototype, put=proto.putImageData;
+        let transfers=0;
+        proto.putImageData=function(...args) {
+            transfers++;
+            return put.apply(this,args);
+        };
+        try {
+            const results=[];
+            for (const m of [[1,0,0,1,5,6],[-1,0,0,1,7,6],[0,1,-1,0,7,6],
+                             [1,0,0,1,-2,6],[0,-1,1,0,5,202],[1,1,-1,1,244,6],
+                             [0,1,-1,0,222,6],[1,0,0,1,239,6]]) {
+                ctx.resetTransform();
+                ctx.clearRect(0,0,240,200);
+                ctx.setTransform(...m);
+                ctx.scale(1/512,1/512);
+                for (const erase of [false,true]) {
+                    transfers=0;
+                    data.fill(erase?0:255);
+                    for (let j=0;j<16;j++) for (let i=0;i<16;i++)
+                        painter.bitmap_tile(0,data.length,64,64,i*64,j*64,(i+1)*64,(j+1)*64,erase);
+                    const pixels=ctx.getImageData(0,0,240,200).data, coverage=[];
+                    for (let i=3;i<pixels.length;i+=4) if (pixels[i]) coverage.push(i>>2);
+                    results.push([transfers,coverage]);
+                }
+            }
+            return results;
+        } finally {
+            proto.putImageData=put;
+        }
+    }""")
+    four = [1445,1446,1685,1686]
+    expected = [[4,four],[4,[]]]*3 + [[0,[]]]*6
+    expected += [[4,[1660,1661,1900,1901]],[4,[]],[2,[1679,1919]],[2,[]]]
+    assert uploads == expected, uploads
     page.close()
 
 

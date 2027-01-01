@@ -298,33 +298,38 @@ function createPainter(controls,read,api) {
   function bitmap_tile(ptr,count,pw,ph,x,y,right,bottom,replace) {
     const m=ctx.getTransform(), {a,b,c,d,e,f}=m;
     const aligned=(!b && !c) || (!a && !d);
-    if (right<=x || bottom<=y || !upload(ptr,count,pw,ph,!aligned)) return;
+    if (right<=x || bottom<=y) return;
     const w=right-x, h=bottom-y;
-    ctx.save();
     if (aligned) {
       // Round the same two device coordinates on both sides of each
       // edge. Keep the ordinary, unrotated case on the drawImage path.
       const sx=a||b, sy=d||c, tx=a ? e : f, ty=d ? f : e;
       const x0=Math.round(x*sx+tx), x1=Math.round(right*sx+tx);
       const y0=Math.round(y*sy+ty), y1=Math.round(bottom*sy+ty);
-      if (x1!==x0 && y1!==y0) {
-        // Preserve the orientation using an exact device-space transform.
-        // Undoing a fractional scale can change nearest-sample ties on replay.
-        if (a) ctx.setTransform(Math.sign(a),0,0,Math.sign(d),x0,y0);
-        else ctx.setTransform(0,Math.sign(b),Math.sign(c),0,y0,x0);
-        const dw=Math.abs(x1-x0), dh=Math.abs(y1-y0);
-        if (replace) ctx.clearRect(0,0,dw,dh);
-        ctx.imageSmoothingEnabled=dw<pw || dh<ph;
-        if (!ctx.imageSmoothingEnabled && (dw%pw || dh%ph)) {
-          // WebKit drawImage can change nearest-sample ties between a
-          // clear and a refresh. Use a pattern for fractional magnification.
-          const pattern=ctx.createPattern(raster.canvas,'repeat');
-          pattern.setTransform(new DOMMatrix().scale(dw/pw,dh/ph));
-          ctx.fillStyle=pattern;
-          ctx.fillRect(0,0,dw,dh);
-        } else {
-          ctx.drawImage(raster.canvas,0,0,dw,dh);
-        }
+      // A tile can collapse to no samples at overview scales. Reject it
+      // before touching its RGBA buffer, including for swapped device axes.
+      const extentX=a ? ctx.canvas.width : ctx.canvas.height;
+      const extentY=a ? ctx.canvas.height : ctx.canvas.width;
+      if (x1===x0 || y1===y0 || Math.max(x0,x1)<=0 || Math.max(y0,y1)<=0 ||
+          Math.min(x0,x1)>=extentX || Math.min(y0,y1)>=extentY ||
+          !upload(ptr,count,pw,ph)) return;
+      ctx.save();
+      // Preserve the orientation using an exact device-space transform.
+      // Undoing a fractional scale can change nearest-sample ties on replay.
+      if (a) ctx.setTransform(Math.sign(a),0,0,Math.sign(d),x0,y0);
+      else ctx.setTransform(0,Math.sign(b),Math.sign(c),0,y0,x0);
+      const dw=Math.abs(x1-x0), dh=Math.abs(y1-y0);
+      if (replace) ctx.clearRect(0,0,dw,dh);
+      ctx.imageSmoothingEnabled=dw<pw || dh<ph;
+      if (!ctx.imageSmoothingEnabled && (dw%pw || dh%ph)) {
+        // WebKit drawImage can change nearest-sample ties between a
+        // clear and a refresh. Use a pattern for fractional magnification.
+        const pattern=ctx.createPattern(raster.canvas,'repeat');
+        pattern.setTransform(new DOMMatrix().scale(dw/pw,dh/ph));
+        ctx.fillStyle=pattern;
+        ctx.fillRect(0,0,dw,dh);
+      } else {
+        ctx.drawImage(raster.canvas,0,0,dw,dh);
       }
     } else {
       // Canvas antialiases even opaque image edges independently. At
@@ -334,7 +339,7 @@ function createPainter(controls,read,api) {
         ([u,v])=>[a*u+c*v+e,b*u+d*v+f]);
       const first=Math.max(0,Math.round(Math.min(...p.map(q=>q[1]))));
       const stop=Math.min(ctx.canvas.height,Math.round(Math.max(...p.map(q=>q[1]))));
-      const spans=new Path2D();
+      let spans;
       for (let row=first;row<stop;row++) {
         let lo=Infinity, hi=-Infinity;
         for (let i=0;i<4;i++) {
@@ -344,8 +349,13 @@ function createPainter(controls,read,api) {
           const edge=Math.round(u[0]+(v[0]-u[0])*(row+0.5-u[1])/(v[1]-u[1]));
           lo=Math.min(lo,edge); hi=Math.max(hi,edge);
         }
-        if (hi>lo) spans.rect(lo,row,hi-lo,1);
+        if (hi>lo && hi>0 && lo<ctx.canvas.width) {
+          if (!spans) spans=new Path2D();
+          spans.rect(lo,row,hi-lo,1);
+        }
       }
+      if (!spans || !upload(ptr,count,pw,ph,true)) return;
+      ctx.save();
       // A non-repeating pattern adds an antialiased clip on WebKit
       // when zoomed out. Only the integer spans own coverage here.
       const pattern=ctx.createPattern(raster.canvas,'repeat');
