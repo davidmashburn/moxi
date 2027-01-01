@@ -669,6 +669,15 @@ captured image. A 256 × 256 sample uses 262,144 bytes of RGBA plus
 Rotated and mirrored copies share the same storage. The table stays at
 the captured resolution when brush diameter, pressure or zoom changes.
 
+**Color** replaces the single table with four planes. One sums alpha.
+The other three sum each channel multiplied by alpha, so transparent
+pixels cannot tint a reduced mark. The largest table uses 1,056,784
+bytes, or 1,318,928 bytes including the captured RGBA. Painting in color
+also uses 256 bytes of ink values reused across rows of a mark.
+Erasing and mask painting skip that buffer. Check fractional sample
+averages with `tests/vector_editor/stamp_color_check.mojo` and overlap,
+spray and history with `tests/vector_editor/stamp_paint_check.mojo`.
+
 Each destination pixel averages an area of the sample, including clear
 space beyond its edges. The number of table lookups per pixel stays
 bounded even when the brush shrinks to one pixel. At oblique angles

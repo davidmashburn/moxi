@@ -169,10 +169,21 @@ original proportions and angle. Each side stays at least one layer
 pixel wide, so very thin samples can appear thicker at small sizes.
 Mirrors reflect the shape too.
 
-**Alpha** and **Darkness** use the current ink color. The sample supplies
-the edges, so hardness is disabled, and **Pencil** snaps placement
-without removing intermediate shades. Tap **Stamp** again to return to
-the repeating texture with its previous depth and scale.
+Choose **Color** to stamp the original colors, even on another layer.
+The preview shows what you captured. A new capture replaces the picture
+and keeps Color on. Choose **Alpha** or **Darkness** to paint with the
+current ink again. Erasing, layer masks and Quick Mask use only the
+shape of a color stamp.
+
+When marks overlap in one stroke, the strongest coverage at each pixel
+wins. The first mark wins ties. With **Airbrush**, each new deposit
+that raises coverage supplies the color until the pixel reaches its
+limit. Increase spacing if you want each copy to stay distinct.
+
+The sample supplies the edges, so hardness is disabled, and **Pencil**
+snaps placement without removing intermediate shades. Tap **Stamp** again
+to return to the repeating texture with its previous depth and scale.
+Leaving Color this way selects Alpha.
 
 Open **Pixel brush → Stroke** and raise **Steady** to smooth out small
 wobbles. The tip trails your pointer by up to 32 screen points at any
