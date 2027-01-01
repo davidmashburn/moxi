@@ -10,7 +10,7 @@ from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
 from std.utils import StaticTuple
-from std.memory import ArcPointer, bitcast
+from std.memory import ArcPointer, OwnedPointer, bitcast
 from std.bit import count_trailing_zeros, pop_count
 from std.collections import Dict, List
 
@@ -419,6 +419,32 @@ trait PixelTileSink(Movable, Deinitable):
         ...
 
 
+comptime PROJECTION_CHANGES = 256
+
+
+struct ProjectionChanges(Movable):
+    """A short history of changed tile addresses, independent of host damage.
+
+    Each overview can catch up at its own rate. Readers that fall behind
+    the ring must redraw. The identity changes on global invalidation.
+    """
+    var identity: ArcPointer[UInt8]
+    var total: Int
+    var keys: List[UInt32]
+
+    def __init__(out self):
+        self.identity = ArcPointer(UInt8(0))
+        self.total = 0
+        self.keys = List[UInt32]()
+
+    def record(mut self, key: Int):
+        # 14 bits per coordinate at the maximum layer size.
+        if not len(self.keys):
+            self.keys = List[UInt32](length=PROJECTION_CHANGES,fill=0)
+        self.keys[self.total%PROJECTION_CHANGES] = UInt32(key)
+        self.total += 1
+
+
 struct PixelPlane(Movable):
     """One active gesture. The owning document decides when to undo or redo.
 
@@ -442,9 +468,8 @@ struct PixelPlane(Movable):
     var _editing: Bool
     var _selection: PixelMarquee
     var _alpha_locked: Bool
-    # An overview retains this identity, never the plane or its source tiles.
-    # Allocate lazily and discard it on any change to the committed projection.
-    var _projection: Optional[ArcPointer[UInt8]]
+    # Only allocate tracking for planes drawn at reduced resolution.
+    var _projection: Optional[OwnedPointer[ProjectionChanges]]
     var _tracking: Bool
     var _dirty: Dict[Int,Bool]
     var _last_dirty: Int
@@ -484,10 +509,14 @@ struct PixelPlane(Movable):
 
     def _exchange_paint(mut self, mut delta: MaskDelta):
         assert not self._editing
-        self._projection = None
         delta.exchange(self.mask)
+        if delta.count() > PROJECTION_CHANGES:
+            self._projection = None
         for i in range(delta.count()):
-            self._changed(delta._entries[i].key)
+            var key = delta._entries[i].key
+            if self._projection:
+                self._projection.value()[].record(key)
+            self._changed(key)
 
     def _exchange_effects(mut self, mut other: LayerEffects):
         assert not self._editing
@@ -1190,10 +1219,13 @@ struct PixelPlane(Movable):
     def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False, pack: Bool = False):
         # A compact difference works in either direction. Whole versions
         # move between the two directories without copying any samples.
-        self._projection = None
+        if len(changes) > PROJECTION_CHANGES:
+            self._projection = None
         var empty = _Tile(List[UInt8]())
         for i in range(len(changes)):
             ref change = changes[i]
+            if self._projection:
+                self._projection.value()[].record(change.key)
             if not from_preview:
                 self._changed(change.key)
             var incoming = self._tiles.pop(change.key,empty.copy())

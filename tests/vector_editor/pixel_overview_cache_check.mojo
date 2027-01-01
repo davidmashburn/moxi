@@ -1,6 +1,7 @@
 """Check that repeated bitmap projections preserve colors and bounded storage."""
 from moxi.pixel_overview_cache import OverviewCache, OverviewOutput, OVERVIEW_BYTES, OVERVIEW_TILES
-from moxi.pixel_tiles import PixelPlane, TileBounds, TILE_BYTES, TILE_SIDE
+from moxi.pixel_tiles import PROJECTION_CHANGES, PixelPlane, TileBounds, TILE_BYTES, TILE_SIDE
+from moxi.pixel_mask_paint import MaskPaint
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, NEGATIVE
@@ -77,6 +78,93 @@ def revisions() raises:
     check(view,plane,next,False,0.125)
 
 
+def draw_three(mut view: OverviewCache[Probe], mut plane: PixelPlane, hits: Int, tiles: Int = 3) raises:
+    view.set_target(Probe(0,0,-1))
+    assert view.draw(plane,0.25,0,0,192,64)
+    assert view.hits() == hits and view.misses() == tiles-hits
+    assert view._visit.target.calls == tiles
+    assert len(view._visit.index) == tiles and len(view._visit.cells) == tiles
+    for i in range(tiles):
+        assert view._visit.index[view._visit.cells[i].key] == i
+
+
+def small_edits() raises:
+    var plane = PixelPlane(192,1,TILE_BYTES*16)
+    plane.begin()
+    for i in range(3):
+        plane.put(i*TILE_SIDE,0,0x123456FF)
+    assert plane.commit()
+    var fast = OverviewCache[Probe](Probe(0,0,-1))
+    var slow = OverviewCache[Probe](Probe(0,0,-1))
+    draw_three(fast,plane,0)
+    draw_three(slow,plane,0)
+    plane.begin()
+    plane.put(0,0,0xABCDEF80)
+    assert plane.commit()
+    # Let the host consume its independent damage before reducing tiles.
+    plane.presented()
+    draw_three(fast,plane,2)
+    check(fast,plane,0xABCDEF20,True)
+    assert plane.undo()
+    draw_three(fast,plane,2)
+    check(fast,plane,0x12345640,True)
+    assert plane.redo()
+    draw_three(fast,plane,2)
+    # A second view catches up after three changes to the same key.
+    draw_three(slow,plane,2)
+    check(slow,plane,0xABCDEF20,True)
+    plane.begin()
+    plane.put(TILE_SIDE,0,0)
+    assert plane.commit()
+    draw_three(fast,plane,2,2)
+    assert plane.undo()
+    draw_three(fast,plane,2)
+    assert plane.redo()
+    # Catch up offscreen, then branch after undo to replace the middle.
+    check(slow,plane,0xABCDEF20,True)
+    draw_three(slow,plane,2,2)
+    assert plane.undo()
+    plane.begin()
+    plane.put(TILE_SIDE,0,0x4488CCFF)
+    assert plane.commit()
+    draw_three(slow,plane,2)
+    assert slow.draw(plane,0.25,64,0,128,1)
+    assert slow._visit.target.first == 0x4488CC40 and slow.hits() == 1
+    draw_three(fast,plane,2)
+    # Exactly one ring is recoverable even after wrapping. One more
+    # invalidates only the view that fell behind.
+    for count in [PROJECTION_CHANGES,PROJECTION_CHANGES+1]:
+        for _ in range(count):
+            if plane.can_redo():
+                assert plane.redo()
+            else:
+                assert plane.undo()
+            draw_three(fast,plane,2)
+        draw_three(slow,plane,2 if count == PROJECTION_CHANGES else 0)
+        draw_three(slow,plane,3)
+    assert len(plane._projection.value()[].keys) == PROJECTION_CHANGES
+
+    plane.install_mask(LayerMask(ChannelRef(PixelChannel(192,1,True))))
+    draw_three(fast,plane,0)
+    var stroke = PixelChannel(192,1,False)
+    stroke.add(0,0,1)
+    var paint = MaskPaint(plane.mask,ChannelRef(stroke^),False,4096)
+    while not paint.advance(1):
+        pass
+    var delta = paint^.finish(plane.mask)
+    plane._exchange_paint(delta)
+    draw_three(fast,plane,2)
+    check(fast,plane,0,True)
+    plane._exchange_paint(delta)
+    draw_three(fast,plane,2)
+    check(fast,plane,0xABCDEF20,True)
+    var effects = PixelEffects()
+    effects.append(PixelEffect(NEGATIVE,100))
+    plane.install_effects(LayerEffects(effects))
+    draw_three(fast,plane,0)
+    check(fast,plane,0x54321020,True)
+
+
 struct Indexed(OverviewOutput):
     var calls: Int
 
@@ -143,5 +231,6 @@ def pressure() raises:
 
 def main() raises:
     revisions()
+    small_edits()
     pressure()
     print("Passed bitmap overview reuse, committed revisions, edits, levels, masks, effects, eviction and memory pressure")

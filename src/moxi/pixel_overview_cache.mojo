@@ -1,6 +1,7 @@
 """Reuse one level of a committed plane when the camera changes."""
-from std.memory import ArcPointer, Pointer
+from std.memory import ArcPointer, OwnedPointer, Pointer
 from .pixel_overview import TileOverview, overview_step
+from .pixel_tiles import ProjectionChanges, PROJECTION_CHANGES
 from .pixel_tiles import PixelPlane, PixelTileSink, TileBounds, TILE_SIDE, MAX_SIDE
 
 
@@ -47,6 +48,17 @@ struct _Visitor[S: OverviewOutput](PixelTileSink):
         self.hits = 0
         self.misses = 0
 
+    def forget(mut self, key: Int):
+        var slot = self.index.pop(key,-1)
+        if slot < 0:
+            return
+        # Close the hole immediately, including when a tile disappeared
+        # entirely or is offscreen. Duplicate invalidations are harmless.
+        var tail = self.cells.pop()
+        if slot < len(self.cells):
+            self.index[tail.key] = slot
+            self.cells[slot] = tail^
+
     def reuse(mut self, bounds: TileBounds) -> Bool:
         var slot = self.index.get(_key(bounds),-1)
         if slot < 0:
@@ -81,10 +93,12 @@ struct _Visitor[S: OverviewOutput](PixelTileSink):
 struct OverviewCache[S: OverviewOutput](Movable):
     """One bounded screen cache. Never retain source bytes or live previews."""
     var _projection: Optional[ArcPointer[UInt8]]
+    var _seen: Int
     var _visit: _Visitor[Self.S]
 
     def __init__(out self, var target: Self.S):
         self._projection = None
+        self._seen = 0
         self._visit = _Visitor[Self.S](target^)
 
     def set_target(mut self, var target: Self.S):
@@ -93,6 +107,7 @@ struct OverviewCache[S: OverviewOutput](Movable):
     def release(mut self):
         """Drop every reduced image and the directory without touching the source."""
         self._projection = None
+        self._seen = 0
         self._visit.index = Dict[Int,Int]()
         self._visit.cells = List[_Cell]()
         self._visit.image = TileOverview(1)
@@ -120,16 +135,22 @@ struct OverviewCache[S: OverviewOutput](Movable):
         if side == TILE_SIDE or plane._editing:
             return False
         if not plane._projection:
-            plane._projection = ArcPointer(UInt8(0))
+            plane._projection = OwnedPointer(ProjectionChanges())
+        ref changes = plane._projection.value()[]
         # Hold just the token so reuse of an address cannot mimic an old plane.
         if (not self._projection or side != visit.image.side
-                or Pointer(to=self._projection.value()[]) != Pointer(to=plane._projection.value()[])):
+                or Pointer(to=self._projection.value()[]) != Pointer(to=changes.identity[])
+                or changes.total-self._seen > PROJECTION_CHANGES):
             visit.index = Dict[Int,Int]()
             visit.cells = List[_Cell]()
             visit.image = TileOverview(scale)
             visit.cursor = 0
             visit.limit = min(OVERVIEW_TILES,OVERVIEW_BYTES//len(visit.image.data))
-            self._projection = plane._projection
+            self._projection = changes.identity
+        else:
+            for i in range(self._seen,changes.total):
+                visit.forget(Int(changes.keys[i%PROJECTION_CHANGES]))
+        self._seen = changes.total
         visit.frame += 1
         plane.visit_tiles(visit,left,top,right,bottom,False)
         return True

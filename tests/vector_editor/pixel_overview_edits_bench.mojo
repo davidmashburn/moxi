@@ -2,7 +2,7 @@
 from std.time import perf_counter_ns
 from moxi.pixel_overview import TileOverview
 from moxi.pixel_overview_cache import OverviewCache, OVERVIEW_BYTES
-from moxi.pixel_tiles import PixelPlane, TILE_SIDE
+from moxi.pixel_tiles import PROJECTION_CHANGES, PixelPlane, TILE_SIDE
 from pixel_overview_bench import Digest, Direct, VISIBLE, TILES, source, adjust
 
 
@@ -41,7 +41,8 @@ def measure_edits(mut plane: PixelPlane, filtered: Bool, changed: Int) raises:
             assert direct.target.count == TILES and view._visit.target.count == TILES
             assert direct.target.total == view._visit.target.total
             assert (direct.target.total == original) == Bool(back)
-            assert view.hits()+view.misses() == TILES and view.misses() >= changed
+            assert view.hits()+view.misses() == TILES
+            assert view.misses() == (changed if changed <= PROJECTION_CHANGES else TILES)
             assert view.payload_bytes() == OVERVIEW_BYTES
             if trial >= 2:
                 print(Int(filtered),changed,trial,back,uncached,cached,view.hits(),direct.target.total)
