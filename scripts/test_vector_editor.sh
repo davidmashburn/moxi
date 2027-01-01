@@ -104,6 +104,7 @@ mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_edit
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/extent_history_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/warp_history_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_wire_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_overview_cache_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_overview_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_planes_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_copy_check.mojo

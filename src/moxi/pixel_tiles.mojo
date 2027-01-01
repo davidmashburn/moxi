@@ -411,6 +411,10 @@ trait PixelTileSink(Movable, Deinitable):
     The visible extent of an edge tile can be smaller than the buffer.
     Tiles never overlap. Their order is unspecified.
     """
+    def reuse(mut self, bounds: TileBounds) -> Bool:
+        """True only if this sink has already emitted the matching projection."""
+        return False
+
     def tile(mut self, bounds: TileBounds, data: List[UInt8]):
         ...
 
@@ -438,6 +442,9 @@ struct PixelPlane(Movable):
     var _editing: Bool
     var _selection: PixelMarquee
     var _alpha_locked: Bool
+    # An overview retains this identity, never the plane or its source tiles.
+    # Allocate lazily and discard it on any change to the committed projection.
+    var _projection: Optional[ArcPointer[UInt8]]
     var _tracking: Bool
     var _dirty: Dict[Int,Bool]
     var _last_dirty: Int
@@ -459,6 +466,7 @@ struct PixelPlane(Movable):
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
+        self._projection = None
         self._ink = None
         self._tracking = False
         self._dirty = Dict[Int,Bool]()
@@ -476,12 +484,14 @@ struct PixelPlane(Movable):
 
     def _exchange_paint(mut self, mut delta: MaskDelta):
         assert not self._editing
+        self._projection = None
         delta.exchange(self.mask)
         for i in range(delta.count()):
             self._changed(delta._entries[i].key)
 
     def _exchange_effects(mut self, mut other: LayerEffects):
         assert not self._editing
+        self._projection = None
         swap(self.effects,other)
         self._tracking = False
         self._last_dirty = -1
@@ -495,6 +505,7 @@ struct PixelPlane(Movable):
     def _exchange_mask(mut self, mut other: LayerMask):
         """Owner has validated the mask and charged both sides of history."""
         assert not self._editing and other.fits(self.width,self.height)
+        self._projection = None
         swap(self.mask,other)
         self._tracking = False
         self._last_dirty = -1
@@ -551,6 +562,7 @@ struct PixelPlane(Movable):
         var key = ty*_STRIDE+tx
         if key not in source._tiles or key in self._tiles:
             raise Error("Missing or repeated source tile")
+        self._projection = None
         var fits = self.payload_bytes()+TILE_BYTES <= self._limit
         if not len(coverage):
             if not fits:
@@ -616,6 +628,7 @@ struct PixelPlane(Movable):
                 var dest, _ = _address(left,top)
                 if dest in self._tiles or self.payload_bytes()+TILE_BYTES > self._limit:
                     raise Error("Repeated or oversized crop tile")
+                self._projection = None
                 self._tiles[dest] = source._tiles[src].copy()
                 self._buffers += 1
             return
@@ -664,6 +677,7 @@ struct PixelPlane(Movable):
                             data[dest+i*4+channel] = before[offset+i*step+channel]
                 x += n
         if len(data):
+            self._projection = None
             self._tiles[key] = _Tile(data^)
             self._buffers += 1
 
@@ -1166,6 +1180,7 @@ struct PixelPlane(Movable):
     def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False, pack: Bool = False):
         # A compact difference works in either direction. Whole versions
         # move between the two directories without copying any samples.
+        self._projection = None
         var empty = _Tile(List[UInt8]())
         for i in range(len(changes)):
             ref change = changes[i]
@@ -1304,6 +1319,8 @@ struct PixelPlane(Movable):
     def _present[S: PixelTileSink](self, mut sink: S, box: TileBounds,
                                    data: List[UInt8], mut scratch: List[UInt8],
                                    effects: LayerEffects, live: Bool = True) raises:
+        if sink.reuse(box):
+            return
         if live and self._ink:
             self._ink.value().project(self.mask,box.x,box.y,data,scratch)
         elif self.mask.enabled or effects.active():
