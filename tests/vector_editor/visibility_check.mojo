@@ -332,6 +332,22 @@ def page_contracts(blocks: Bool) raises:
     for i in range(n):
         assert_true(index.cached_bounds(i) == page_box(i))
     var retained = index.retained_bytes()
+    if blocks:
+        var last = page_box(n-1)
+        var only_tail = VisibilityCursor(index,last,n)
+        assert_equal(only_tail.next(index),n-1)
+        assert_equal(only_tail.blocks_tested,1)
+        assert_equal(only_tail.next(index),-1)
+        assert_true(not index.page_overlaps(2,last))
+        # A single edit must grow the summary across a page boundary
+        # even for a view that misses the whole page before the edit.
+        assert_true(index.update(edge*2+10,last))
+        assert_true(index.page_overlaps(2,last))
+        var moved = VisibilityCursor(index,last,n)
+        assert_equal(moved.next(index),edge*2+10)
+        assert_equal(moved.next(index),n-1)
+        assert_equal(index.previous_candidate(n-1,last),edge*2+10)
+        assert_true(index.update(edge*2+10,page_box(edge*2+10)))
     var view = InkBounds(Float64(edge-35),-2,Float64(edge+98),2)
     var stale = VisibilityCursor(index,view,n)
     var foreign = PaintVisibility(use_blocks=blocks)
@@ -511,6 +527,16 @@ def main() raises:
     exchange_contracts(True,0)
     exchange_contracts(True,99,1)
     exchange_contracts(False,99)
+    # The first summary is charged when the last row of a page arrives.
+    var full = PaintVisibility()
+    for i in range(BOUNDS_PAGE-1):
+        assert_true(full.append(page_box(i)))
+    var held = full.retained_bytes()
+    assert_true(not full.append(page_box(BOUNDS_PAGE-1),held+size_of[InkBounds]()-1))
+    assert_equal(full.count(),BOUNDS_PAGE-1)
+    assert_equal(full.retained_bytes(),held)
+    assert_true(full.append(page_box(BOUNDS_PAGE-1),held+size_of[InkBounds]()))
+    assert_equal(full.retained_bytes(),held+size_of[InkBounds]())
     page_contracts(False)
     page_contracts(True)
     var args = argv()
