@@ -2836,13 +2836,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
         var y = bottom-44
         var pos = self.studio.order.position(index)
         var extra = Float32(0)
-        if self.on_pixels():
+        # Keep the destructive mask Apply action out of the zoom editor.
+        var show_channels = self.on_pixels() and not self.zoom_editing
+        if show_channels:
             extra = masks.height(self.studio.planes[self.studio.layers[index].plane].mask)+slots.ROW
         self.layers_top = y-108-extra
         self.layers_left = left-8
         self.layers_right = self.layers_left+rail+16
         h.rect(self.layers_left, self.layers_top, self.layers_right-self.layers_left, 212+extra, 12, CHROME)
-        if self.on_pixels():
+        if show_channels:
             if self.pixel.job and (self.pixel.job.value()[].mask or self.pixel.job.value()[].saved):
                 var label = "Cancel save" if self.pixel.job.value()[].saved else "Cancel mask"
                 h.button(pixels.STOP_JOB,left,y-100-extra,rail,44,label,"",h.STYLE_TOOL,ACCENT,CHROME,14)
@@ -4480,7 +4482,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.busy() or self.camera.navigating:
             return
         if self.on_pixels():
-            if self.showing_layers and id == slots.QUICK_MASK and self.journal.writable():
+            var show_channels = self.showing_layers and not self.zoom_editing
+            if show_channels and id == slots.QUICK_MASK and self.journal.writable():
                 try:
                     self.pixel.start_quick(self.page.width,self.page.height)
                     self.showing_layers = False
@@ -4553,7 +4556,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     except error:
                         self.status = String(error)
                 return
-            if self.showing_layers and slots.NEXT <= Int(id) <= slots.CLEAR:
+            if show_channels and slots.NEXT <= Int(id) <= slots.CLEAR:
                 try:
                     if id == slots.NEXT or id == slots.MODE:
                         self.pixel.slots.cycle(id)
@@ -4576,7 +4579,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.pixel.abort(self.studio)
                     self.status = String(error)
                 return
-            if self.showing_layers and id == masks.PAINT:
+            if show_channels and id == masks.PAINT:
                 var layer = self.studio.current_layer
                 if (self.journal.writable() and self.studio.pixel_editable(layer)
                         and self.studio.planes[self.studio.layers[layer].plane].mask.enabled):
@@ -4588,7 +4591,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.eraser.selected = False
                     self.status = "Moxi Ink"
                 return
-            if self.showing_layers and masks.FROM_SELECTION <= Int(id) <= masks.SELECT:
+            if show_channels and masks.FROM_SELECTION <= Int(id) <= masks.SELECT:
                 var layer = self.studio.current_layer
                 try:
                     if id == masks.SELECT:

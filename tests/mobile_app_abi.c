@@ -558,6 +558,7 @@ void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, u
     wave_circles++;
 }
 #if MOXI_TEST_VECTOR_EDITOR
+static int zoom_fields;
 static float expected_tile_extent;
 #endif
 void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
@@ -726,6 +727,9 @@ void moxi_host_text_field(int32_t id, float x, float y, float w, float h,
     assert(value && placeholder && label && *label && radius >= 0);
 #if MOXI_TEST_CATALOG_ACTIONS
     record_emitted(EMITTED_FIELD, id, value);
+#endif
+#if MOXI_TEST_VECTOR_EDITOR
+    if (id == 1421) ++zoom_fields;
 #endif
 #if MOXI_TEST_THEME
     record_bounds(x, y, w, h);
@@ -1906,6 +1910,18 @@ int main(void) {
     assert(!frame(0) && scene_bitmaps == 1);
     cache_enabled = 0;
     assert(!frame(0) && scene_bitmaps == 1);
+    // Events queued before opening Zoom cannot start a mask edit.
+    moxi_app_input(MOXI_APP_ACTION, 108, 0, 0);  // Layers
+    moxi_app_input(MOXI_APP_ACTION, 1420, 0, 0); // Zoom
+    zoom_fields = 0;
+    assert(!frame(0) && zoom_fields == 1);
+    moxi_app_input(MOXI_APP_ACTION, 1011, 0, 0); // White mask
+    moxi_app_input(MOXI_APP_ACTION, 1230, 0, 0); // Quick Mask
+    zoom_fields = 0;
+    assert(!frame(0) && zoom_fields == 1 && ink_records == 2);
+    moxi_app_input(MOXI_APP_ACTION, 1423, 0, 0); // 1:1
+    zoom_fields = 0;
+    assert(!frame(0) && !zoom_fields && ink_records == 2);
     // Zoom through every reduced source size and return to full resolution.
     check_pixel_zoom(MOXI_INK_COMMAND_ACTUAL, 64);
     for (int i = 0; i <= 6; i++) {

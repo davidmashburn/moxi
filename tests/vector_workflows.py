@@ -3990,6 +3990,8 @@ def exercise(page, args):
     def refresh_overview(text, lo, hi):
         click("Layers, layer 2","Zoom")
         button("Zoom percent").fill(text)
+        expect(button("Apply")).to_have_count(1)
+        expect(button("Paint mask")).to_be_hidden()
         click("Apply")
         expect(button("Fit")).to_be_visible()
         expect_red((512,382,lo,hi))
@@ -4021,6 +4023,41 @@ def exercise(page, args):
     refresh_overview("6.25",82,84)
     assert export(title=MIXED_EDITABLE) == before_overview
     print("Passed reduced image placement across zoom and undo")
+
+    # Hide two disjoint regions. Rebuild each view at the same reduction
+    # level so a stale tile in either region survives long enough to detect.
+    click("Layers, layer 2","White","Paint mask")
+    nib_value("Brush diameter",math.sqrt(111/255))
+    page.mouse.click(500,382)
+    expect_red((500,382,32,32),(524,382,82,84))
+    click("Done","Layers, layer 2","Zoom")
+    expect(button("Apply")).to_have_count(1)
+    expect(button("Paint mask")).to_be_hidden()
+    expect(button("Quick Mask")).to_be_hidden()
+    capture("overview-mask-zoom")
+    click("Back")
+    expect(button("Quick Mask")).to_be_enabled()
+    expect(button("Paint mask")).to_be_enabled()
+    click("Layers, layer 2")
+    refresh_overview("5",82,84)
+    expect_red((502,382,32,32),(522,382,82,84))
+    click("Layers, layer 2","Paint mask")
+    page.mouse.click(522,382)
+    expect_red((502,382,32,32),(522,382,32,32))
+    click("Done")
+    refresh_overview("6.25",82,84)
+    expect_red((500,382,32,32),(524,382,32,32))
+    click("Undo")
+    refresh_overview("5",82,84)
+    expect_red((502,382,32,32),(522,382,82,84))
+    click("Redo")
+    refresh_overview("6.25",82,84)
+    expect_red((500,382,32,32),(524,382,32,32))
+    click("Undo","Undo","Undo")
+    refresh_overview("5",82,84)
+    expect_red((502,382,82,84),(522,382,82,84))
+    assert export(title=MIXED_EDITABLE) == before_overview
+    print("Passed separate mask strokes, undo and redo across reduced bitmap redraws")
 
     # Moving a pixel layer should never resample its tiles or its vector backdrop.
     load(PAIR)
