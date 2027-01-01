@@ -677,6 +677,39 @@ approximates the rotated pixel footprint. Test coverage and the stroke
 pipeline with `tests/vector_editor/pixel_stamp_check.mojo` and
 `tests/vector_editor/stamp_stroke_check.mojo`.
 
+Upright and quarter-turn marks share the two corner integrals along
+each common pixel edge. For other angles the brush clips each row to
+the rotated footprint before sampling. A 256 × 1 tip turned along
+(0.6, 0.8) visits fewer than 1,536 candidate cells in a bounding box
+of over 31,000. The work limit still charges for the entire box.
+`tests/vector_editor/stamp_scanline_check.mojo` checks that bound and
+compares rendered opacity against individual box queries.
+
+To time a single mark, run
+`mojo run -j 2 -O3 -D ASSERT=all -I src tests/vector_editor/stamp_bench.mojo`.
+Each process warms up once, then visits 16 combinations of quarter-pixel
+offsets on a blank layer. The timer includes filtering and writing the
+preview. It excludes tip capture, commit, checksum and display.
+
+Median µs per mark on an Apple M4 with Mojo 1.1.0, before (1a3dd037)
+and after (d1e3cb69). Each cell covers six runs per version in
+alternating order, 96 observations per version. All 1,152 pairs of
+position-weighted alpha checksums matched.
+
+| Diameter | Upright (0) | Quarter turn (1) | Direction (0.6, 0.8) (2) |
+| ---: | ---: | ---: | ---: |
+| 16 px | 17 → 15 | 16 → 15 | 23 → 24 |
+| 64 px | 152 → 111 | 152 → 116 | 176 → 166.5 |
+| 128 px | 572 → 409.5 | 575 → 418 | 645.5 → 603.5 |
+| 256 px | 2,242 → 1,589.5 | 2,246.5 → 1,609 | 2,481.5 → 2,261 |
+
+The small diagonal mark took an extra microsecond. The largest marks
+took 28–29% less time on the axes and 9% less on the diagonal. A second
+six-run comparison gave 34% and 17% reductions respectively at 256 px,
+and the small diagonal median went from 31 to 29.5 µs. Machine load
+affected absolute times. Tablet frame rates and pen latency need
+separate measurements.
+
 ## Brush previews between vector layers
 
 The same 24 px dab took 37.5 µs before and 25 µs after the brush began
