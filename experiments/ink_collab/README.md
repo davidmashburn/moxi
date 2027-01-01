@@ -186,6 +186,8 @@ Each note includes reproduction instructions.
   deleted stroke data out of the exchange without losing local Redo.
   [Catching up](catchup.md) tests three long strokes against the local
   room’s frame limit and a recipient that forgot its drawing.
+  [Reopening a drawing](writer_fork.md) needs a fresh writer identity.
+  [Delayed approval](duet_scope.md) also needs an opening identity.
   [The page cache comparison](duet_latency.md) measures dense drag frames
   and verifies the bitmap after a same-count replacement.
 - [Filtering outgoing history](filtered.md) checks whether an independent
