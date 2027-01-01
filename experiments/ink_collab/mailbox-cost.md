@@ -21,7 +21,7 @@ without reading a frame, merging the document or saving a local snapshot.
 For a newer head, [Mailbox.poll](mailbox.mojo#L146) reads the binding for that sequence and
 `Journal.read` queries its payload twice for size and data. These reads
 verify the row. A single full snapshot covers skipped publications.
-[Live._receive](live.mojo#L79) then checks the local writer clock, updates private review
+[Live._receive](live.mojo#L81) then checks the local writer clock, updates private review
 and recovery state, and saves changed local state. A poll is therefore
 cheap when idle even though each new connection still does database work.
 The journal checks do not imply constant time as the database grows.
@@ -72,7 +72,7 @@ expect identical byte counts between sessions.
 
 Doubling the head from 256 to 512 roughly quadrupled the retained public
 payload in each run. Every paint appends growing snapshots to two journals.
-[Live.dispatch](live.mojo#L190) synchronously saves locally and then
+[Live.dispatch](live.mojo#L119) synchronously saves locally and then
 publishes. [Persistence.save](persistence.mojo#L186) and
 [Mailbox.publish_if_fits](mailbox.mojo#L123) each encode, verify the old
 prefix, append, read back and verify the new prefix. In ymo's

@@ -8,6 +8,11 @@ preview or Undo history. **Link pages** [checks outgoing updates](duet_wire.md)
 to keep deleted stroke geometry off the link. Undo cannot recall a stroke
 the other artist already received.
 
+To check **recovery across five process launches**, run the
+[headless relay](relay.md). It follows the butterfly through a private
+review, interrupted delivery, Undo and Redo. Its crash tests explain
+when another artist can safely stop retrying.
+
 For the **paired color demo**, paint one moth in two offline copies. Connect them, inspect a scripted color
 suggestion, and recover a color after simultaneous edits. The paired demo runs both artists
 inside one macOS window. Each has a separate ymo document and undo history.
