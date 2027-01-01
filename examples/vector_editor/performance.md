@@ -937,9 +937,18 @@ keeps up to 1 MiB of reduced RGBA or 4,096 tiles, whichever comes first.
 The directory, allocator overhead and up to 4 KiB of reduction scratch
 are extra. This cache holds one resolution and one committed layer.
 Moving the layer or the viewport changes placement without changing its
-pixels. Editing pixels, masks or effects invalidates the entire set, as
-does switching to a different reduction level. Live edits and previews
+pixels. A color edit, mask stroke, undo or redo evicts the changed tiles
+on the next redraw, including any that have moved offscreen. Each view
+can catch up independently. Changing effects, swapping the whole mask or
+switching reduction levels rebuilds the full set. Live edits and previews
 use the normal presenter. A cached host image can skip submission entirely.
+
+Each layer that has supplied a cached preview can retain up to 256 changed
+tile addresses (1 KiB plus bookkeeping). Ink allocates the address list on
+the first small edit. Repeated changes to the same tile count separately.
+If a view misses more than 256 changes, Ink rebuilds that view. Releasing
+a view frees its previews but leaves the layer history available to other
+views. A whole-layer invalidation drops the history.
 
 A host memory warning releases the directory, reduced pixels and scratch.
 The next redraw of the same view draws directly. Zooming lets Ink cache reduced
@@ -986,3 +995,32 @@ First-view times varied with machine load. The repeat and pan results
 show why reuse helps most when the working set fits. At 25% even a repeat
 has to project 768 tiles again. These measurements do not establish frame
 rates or iPad performance.
+
+### Cost of a redraw after editing
+
+A small brush mark once forced the next full view to rebuild every preview.
+For example, on an Apple M4 Mac at 12.5% zoom, a one-pixel edit on a masked,
+inverted layer took 21.66 ms of tile processing on the next redraw. Reusing
+1,023 previews brought the median to 0.35 ms. Another run with reuse
+measured 0.28 ms. This measures a forced redraw, such as zooming within
+one reduction level. A host that retains its image can update only the
+damaged area instead.
+
+| Tiles edited | Previews reused | Plain edit / undo (ms) | Filtered edit / undo (ms) |
+| ---: | ---: | ---: | ---: |
+| 1 | 1,023 | 0.16 / 0.19 | 0.35 / 0.36 |
+| 16 | 1,008 | 0.30 / 0.31 | 0.52 / 0.55 |
+| 256 | 768 | 1.17 / 1.32 | 5.49 / 5.83 |
+| 257 | 0 | 4.52 / 4.78 | 19.05 / 21.41 |
+
+These are medians with reuse enabled. At 257 tiles the edit exceeds the
+history limit and loses the benefit. Timings vary with system load.
+
+Run `mojo run -j 2 -O3 -D ASSERT=all -I src -I tests/vector_editor tests/vector_editor/pixel_overview_edits_bench.mojo`.
+Use the same command at `21aefcfc` for the earlier behavior. The benchmark
+uses the same 36 × 32 tile layer as above and warms a 32 × 32 tile view.
+It changes one pixel per affected tile, redraws, undoes and redraws again.
+Each case measures ten trials after two warm-ups. Direct and cached paths
+alternate order. All 160 reported checksums matched both the direct path
+and the earlier revision. The timer includes checksumming and excludes
+editing, undo preparation, host uploads, composition, input and storage.
