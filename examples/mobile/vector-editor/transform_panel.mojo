@@ -7,6 +7,7 @@ from moxi_vector.bezier import BezierKind
 from moxi_vector.radial_layout import RadialLayout, MIN_TOTAL, MAX_TOTAL, FULL_TURN
 from moxi_vector.repeat_grid import Grid, GridFlip, Stagger, GRID_LIMIT, MIN_GAP, MAX_GAP
 from moxi_vector.affine import Affine, WidthPolicy, Axes, Pivot
+from moxi_vector.arrange import Alignment, span
 import mirror_panel as mp
 import along_panel as ap
 from along import candidates, MAX_SELECTION
@@ -55,6 +56,8 @@ comptime RESET_X = 318
 comptime RESET_Y = 319
 comptime RESET_SHEAR = 320
 comptime EACH = 1440
+comptime X_ANCHOR = EACH+1
+comptime Y_ANCHOR = EACH+2
 comptime GHOST = UInt32(0x255EDCFF)
 comptime PREVIEW_POINTS = 2048
 comptime PREVIEW_MARKS = 128
@@ -68,6 +71,8 @@ struct TransformPanel(Movable):
     var pivot_y: Float64
     var custom: Bool
     var each: Bool
+    var local_x: Alignment
+    var local_y: Alignment
     var boxes: List[InkBounds]
     var revision: UInt64
     var degrees: Int
@@ -92,6 +97,8 @@ struct TransformPanel(Movable):
         self.pivot_y = (self.box.y0+self.box.y1)/2
         self.custom = False
         self.each = False
+        self.local_x = Alignment.CENTER
+        self.local_y = Alignment.CENTER
         # Keep slider updates independent of the total number of points.
         # For dense selections sample both ends and evenly spaced members.
         var samples = min(len(slots),PREVIEW_MARKS) if len(slots) > 1 else 0
@@ -143,12 +150,20 @@ struct TransformPanel(Movable):
     def individual(self) -> Bool:
         return self.each and self.can_split()
 
+    def anchored(self) -> Bool:
+        return self.local_x != Alignment.CENTER or self.local_y != Alignment.CENTER
+
+    def anchor(self, box: InkBounds) -> Pivot:
+        if not self.anchored():
+            return Pivot.center(box)
+        return Pivot(span(box,False).anchor(self.local_x),span(box,True).anchor(self.local_y))
+
     def pivots(self, source: Studio) -> List[Pivot]:
         if not self.individual():
             return List[Pivot]()
         var result = List[Pivot](capacity=len(self.slots))
         for slot in self.slots:
-            result.append(Pivot.center(source.bounds(slot)))
+            result.append(self.anchor(source.bounds(slot)))
         return result^
 
     def panel_height(self) -> Int:
@@ -225,7 +240,14 @@ struct TransformPanel(Movable):
                 self.radial.sweep = FULL_TURN
         elif id == EACH and self.can_split():
             self.each = not self.each
-        elif id == CENTER and not self.individual():
+        elif self.individual() and id == X_ANCHOR:
+            self.local_x = ap.next_anchor(self.local_x)
+        elif self.individual() and id == Y_ANCHOR:
+            self.local_y = ap.next_anchor(self.local_y)
+        elif self.individual() and id == CENTER:
+            self.local_x = Alignment.CENTER
+            self.local_y = Alignment.CENTER
+        elif id == CENTER:
             self.pivot_x = (self.box.x0+self.box.x1)/2
             self.pivot_y = (self.box.y0+self.box.y1)/2
             self.custom = False
@@ -373,12 +395,11 @@ struct TransformPanel(Movable):
             h.button(EACH,x,y0+50,w,44,"Each object","",h.STYLE_TOOL,
                      accent if self.each else panel,chrome if self.each else paper,14)
             h.control_state(EACH,True,self.each)
-            var hint = String("One shared pivot")
             if self.each:
-                hint = String("Individual centers")
-                if len(self.boxes) < len(self.slots):
-                    hint = String("Preview ",len(self.boxes)," of ",len(self.slots))
-            h.text(14,x+w+6,y0+50,rail-w-6,44,hint^,14,align=h.ALIGN_CENTER,color=paper)
+                var step = (rail-w)/2
+                ap.anchor_buttons(self.local_x,self.local_y,X_ANCHOR,Y_ANCHOR,x+w+4,y0+50,step,panel,paper)
+            else:
+                h.text(14,x+w+6,y0+50,rail-w-6,44,"One shared pivot",14,align=h.ALIGN_CENTER,color=paper)
         if self.mode == STRETCH:
             self.stretch_controls(x,bottom,rail,chrome,panel,paper,accent)
         for row in range(2 if self.mode == SINGLE else 0):
@@ -397,7 +418,7 @@ struct TransformPanel(Movable):
                      h.STYLE_TOOL,panel,paper,15)
         var step = side+4
         h.button(CENTER,x+step,bottom+8,side,44,"Recenter" if side >= 78 else "Center","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(CENTER,self.custom and not self.individual(),False)
+        h.control_state(CENTER,self.anchored() if self.individual() else self.custom,False)
         var label = "Scale strokes" if self.widths else "Keep widths"
         if side < 100:
             label = "Scale" if self.widths else "Keep"
@@ -465,7 +486,7 @@ struct TransformPanel(Movable):
             h.path_begin()
             for j in range(len(self.boxes) if each else 1):
                 var box = self.boxes[j] if each else self.box
-                var t = matrix.around(Pivot.center(box)) if each else matrix
+                var t = matrix.around(self.anchor(box)) if each else matrix
                 for i in range(4):
                     var corner = t.point(box.x1 if i == 1 or i == 2 else box.x0,
                                          box.y1 if i >= 2 else box.y0)
@@ -490,7 +511,7 @@ struct TransformPanel(Movable):
         h.path_begin()
         for j in range(len(self.slots)):
             var slot = self.slots[j]
-            var t = matrix.around(Pivot.center(self.boxes[j])) if each else matrix
+            var t = matrix.around(self.anchor(self.boxes[j])) if each else matrix
             ref mark = source.marks[slot]
             var d = source.offset(slot)
             if mark.curve >= 0:

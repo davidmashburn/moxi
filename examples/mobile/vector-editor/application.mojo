@@ -1258,7 +1258,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
             if mode == mp.SHOW:
                 title = "Tap to move axis"
             elif self.transform_draft.value().individual():
-                title = String("Transform each · ",len(self.transform_draft.value().slots))
+                ref draft = self.transform_draft.value()
+                if len(draft.boxes) < len(draft.slots):
+                    title = String("Preview ",len(draft.boxes)," of ",len(draft.slots))
+                else:
+                    title = String("Transform each · ",len(draft.slots))
         elif self.choosing_match:
             title = "Match first selected object" if selection_size > 1 else "Select same on this layer"
         elif self.matching:

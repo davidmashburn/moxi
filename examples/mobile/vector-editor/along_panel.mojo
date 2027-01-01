@@ -28,6 +28,18 @@ def next_anchor(value: Alignment) -> Alignment:
     return Alignment.END if value == Alignment.START else Alignment.CENTER
 
 
+def anchor_buttons(horizontal: Alignment, vertical: Alignment, x_id: Int32, y_id: Int32,
+                   x: Float32, y: Float32, step: Float32, panel: UInt32, paper: UInt32):
+    var across = String("X · Center")
+    var down = String("Y · Middle")
+    if horizontal != Alignment.CENTER:
+        across = "X · Left" if horizontal == Alignment.START else "X · Right"
+    if vertical != Alignment.CENTER:
+        down = "Y · Top" if vertical == Alignment.START else "Y · Bottom"
+    h.button(x_id,x,y,step-4,44,across,"",h.STYLE_TOOL,panel,paper,14)
+    h.button(y_id,x+step,y,step-4,44,down,"",h.STYLE_TOOL,panel,paper,14)
+
+
 struct AlongPanel(Movable):
     var slots: List[Int]
     var guides: List[Int]
@@ -155,14 +167,7 @@ struct AlongPanel(Movable):
             y -= 50
         h.rect(x-8,y-6,rail+16,bottom-y+8,12,chrome)
         if self.positioning:
-            var across = String("X · Center")
-            var down = String("Y · Middle")
-            if self.horizontal != Alignment.CENTER:
-                across = "X · Left" if self.horizontal == Alignment.START else "X · Right"
-            if self.vertical != Alignment.CENTER:
-                down = "Y · Top" if self.vertical == Alignment.START else "Y · Bottom"
-            h.button(X_ANCHOR,x,y,step-4,44,across,"",h.STYLE_TOOL,panel,paper,14)
-            h.button(Y_ANCHOR,x+step,y,step-4,44,down,"",h.STYLE_TOOL,panel,paper,14)
+            anchor_buttons(self.horizontal,self.vertical,X_ANCHOR,Y_ANCHOR,x,y,step,panel,paper)
             y += 50
             h.text(5,x,y,110,44,String("Spacing ",self.spacing,"%"),14,color=paper)
             h.slider(SPACING,x+112,y,rail-120,44,"Along spacing",

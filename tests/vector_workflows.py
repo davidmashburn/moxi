@@ -14812,6 +14812,43 @@ def exercise(page, args):
     assert export()==result
     print("Passed Transform Each preview, distinct centers, shared pivot retention, flip, copy, scale, apply and replay")
 
+    # Rotate the same painted corners that the ghost uses, even after switching modes.
+    load(pair_art)
+    initial = export()
+    click("Edit","Box","Select all","Transform")
+    page.mouse.click(450,246)
+    click("Each object","X · Center","Y · Middle")
+    expect_guide(157,182,6,68,35)
+    expect_guide(597,242,6,105,50)
+    capture("each-top-left")
+    click("X · Left","Y · Top","Stretch","Each object")
+    expect_guide(445,241,10,10,8)
+    click("Each object","Rotate")
+    expect(button("X · Right")).to_be_visible()
+    expect(button("Y · Bottom")).to_be_visible()
+    expect_guide(277,142,6,68,35)
+    click("Copy")
+    copies = paths(export())
+    assert len(copies)==4 and copies[:2]==paths(initial)
+    check_close(numbers(copies[2]),[280,80,280,160,240,80])
+    check_close(numbers(copies[3]),[800,140,800,260,720,140])
+    click("Undo")
+    assert export()==initial
+    load(pair_art)
+    click("Edit","Box","Select all","Transform","Each object","Y · Middle","Recenter")
+    expect(button("Recenter")).to_be_disabled()
+    click("X · Center","Y · Middle","Apply")
+    result = export()
+    turns = paths(result)
+    check_close(numbers(turns[0]),[160,120,160,200,120,120])
+    check_close(numbers(turns[1]),[600,180,600,300,520,180])
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    print("Passed per-object corner preview, shared pivot, copy, recenter, apply and recovery")
+
     # Preview a bounded sample, then transform even the objects between samples.
     row = 64
     count = row*row
