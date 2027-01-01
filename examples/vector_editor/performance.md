@@ -325,6 +325,24 @@ The indexed nearby median stayed at 0.217 ms. Without the index it was 44.887
 and 45.092 ms respectively. Batching saves repeated lookups and transitions
 but still scans every overlapping mark.
 
+The cursor now spends one unit to test a complete page of 4,096 marks.
+A miss skips 128 blocks. A hit resumes at the first block in reverse paint
+order, even if the cursor yielded just after checking the page. The table
+compares work counts against `267e9bb6` with the same 32 MiB index and
+512-unit bursts. Use the snap command above with `--large` in place of
+`--bench-snap`. Each of these million-dot results matched the full scan.
+
+| Layout | Work before | Work with pages | Bursts before | Bursts with pages |
+| --- | ---: | ---: | ---: | ---: |
+| Sparse, in row order | 31,320 | 460 | 62 | 1 |
+| Sparse, interleaved | 1,031,256 | 1,031,500 | 2,015 | 2,015 |
+| Dense, overlapping | 4,031,253 | 4,031,497 | 7,874 | 7,875 |
+
+Only the ordered query skipped whole pages. It checked 244 pages, 146
+blocks and 64 individual boxes. Each of the other searches paid for 244
+extra page tests. Bursts are calls to the search cursor. The tool can
+issue several in one input event before reaching its time limit.
+
 ### Swapping colors across a large selection
 
 Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/color_check.mojo --million`. In an early local Mac run, grouping a contiguous million-mark selection into two colors took 62 slices, with a slowest slice of 722 µs. The synchronous swap took 14.04 ms. The history charge was 4,000,080 bytes and the journal entry was 26 bytes. That size depends on contiguous slots and a small palette. A sparse selection can require four bytes per selected slot just for the indices. This measures the core edit and excludes rendering, input, file I/O and total memory footprint. The swap alone exceeded one 120 Hz frame on this machine.
