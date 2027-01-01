@@ -1,6 +1,6 @@
 """Layer-anchored procedural or sampled brush coverage."""
 from .pixel_pattern import PixelPattern
-from .pixel_tone import luma
+from .pixel_stamp import sampled_weight
 
 
 comptime SOLID = 0
@@ -63,10 +63,7 @@ struct PixelTexture(ImplicitlyCopyable):
         var sample: Int
         if self.kind == ALPHA or self.kind == DARKNESS:
             var pixel = self.pattern.sample(u,v)
-            sample = Int(pixel & 255)
-            if self.kind == DARKNESS:
-                # Black carries the current ink. White and hidden RGB leave gaps.
-                sample = (sample*(255-luma(pixel))+127)//255
+            sample = sampled_weight(pixel,self.kind == DARKNESS)
         else:
             sample = _grain(u,v) if self.kind == GRAIN else _weave(u,v) if self.kind == WEAVE else _dots(u,v)
         var weight = 25500-(255-sample)*self.depth
