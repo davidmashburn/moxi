@@ -12,6 +12,7 @@ comptime DONE = 1428
 comptime ACTUAL = 1429
 
 comptime PIXEL_GRID = 1430
+comptime BOX = 1431
 comptime GRID_SCALE = Float32(8)
 comptime GRID_LIMIT = 2048
 
@@ -32,13 +33,33 @@ def available(scale: Float32) -> Int:
 
 struct Hand(ImplicitlyCopyable):
     var active: Bool
+    var box: Bool
+    var width: Float32
+    var top: Float32
+    var bottom: Float32
     var grid: Bool
     var source: Int
 
     def __init__(out self):
+        self.box = False
+        self.width = 0
+        self.top = 0
+        self.bottom = 0
         self.grid = False
         self.active = False
         self.source = IDLE
+
+    def layout(mut self, mut camera: Camera, width: Float32, top: Float32, bottom: Float32):
+        if self.width != width or self.top != top or self.bottom != bottom:
+            if self.active or self.top != top or self.bottom != bottom:
+                self.release(camera)
+            self.width = width
+            self.top = top
+            self.bottom = bottom
+
+    def clipped(self, contact: Contact) -> Contact:
+        return Contact(contact.id,min(self.width,max(Float32(0),contact.x)),
+                       min(self.bottom,max(self.top,contact.y)))
 
     def enter(mut self, mut camera: Camera):
         self.active = True
@@ -46,6 +67,7 @@ struct Hand(ImplicitlyCopyable):
 
     def release(mut self, mut camera: Camera):
         self.source = IDLE
+        self.box = False
         camera.tracking = False
         camera.navigating = False
 
@@ -55,8 +77,13 @@ struct Hand(ImplicitlyCopyable):
             if self.source == IDLE:
                 self.source = source
                 camera.first = contact
+                if self.box:
+                    # Reserve the second slot for the fixed corner. Keep
+                    # the first finger live in case a pinch takes over.
+                    camera.second = self.clipped(contact)
             elif (source == TOUCH and self.source == TOUCH and not camera.navigating
                   and contact.id != camera.first.id):
+                self.box = False
                 camera.begin(contact)
             return
         if self.source != source:
@@ -75,6 +102,14 @@ struct Hand(ImplicitlyCopyable):
                     camera.first = camera.second
                 camera.navigating = False
             return
+        if self.box:
+            camera.first = contact
+            if end:
+                var start = camera.second
+                var finish = self.clipped(contact)
+                camera.zoom_box(start,finish,self.width,self.bottom-self.top)
+                self.release(camera)
+            return
         camera.dx += contact.x-camera.first.x
         camera.dy += contact.y-camera.first.y
         camera.first = contact
@@ -90,12 +125,33 @@ struct Hand(ImplicitlyCopyable):
                 camera = Camera()
             elif id == ACTUAL:
                 camera.set_scale(1)
+            elif id == BOX:
+                self.box = not self.box
             elif id == PIXEL_GRID:
                 self.grid = not self.grid
             elif id == SMALLER:
                 camera.set_scale(max(MIN_SCALE,min(MAX_SCALE,scale/2)))
             elif id == LARGER:
                 camera.set_scale(min(MAX_SCALE,scale*2))
+
+    def preview(self, camera: Camera, paper: UInt32, chrome: UInt32):
+        if not self.box or self.source == IDLE:
+            return
+        var tip = self.clipped(camera.first)
+        var x = min(tip.x,camera.second.x)
+        var y = min(tip.y,camera.second.y)
+        var w = abs(tip.x-camera.second.x)
+        var height = abs(tip.y-camera.second.y)
+        h.clip(0,self.top,self.width,self.bottom-self.top,0)
+        h.rect(x,y,w,height,0,0x4488FF29)
+        for i in range(2):
+            var color = chrome if i == 0 else paper
+            var stroke = Float32(3 if i == 0 else 1)
+            h.line(x,y,x+w,y,stroke,color)
+            h.line(x,y+height,x+w,y+height,stroke,color)
+            h.line(x,y,x,y+height,stroke,color)
+            h.line(x+w,y,x+w,y+height,stroke,color)
+        h.pop_clip()
 
     def draw_grid(self, view: InkBounds, left: Float32, top: Float32, scale: Float32):
         # The clipped page starts at (0,0). Visit only visible integer edges.
@@ -122,7 +178,10 @@ struct Hand(ImplicitlyCopyable):
 
     def shortcut(mut self, mut camera: Camera, scale: Float32, key: Int32):
         if self.active and key == shortcuts.KEY_ESCAPE:
-            self.action(camera,scale,DONE)
+            if self.box:
+                self.release(camera)
+            else:
+                self.action(camera,scale,DONE)
         elif self.source == IDLE:
             if key == shortcuts.KEY_HAND:
                 if self.active:
@@ -158,13 +217,17 @@ struct Hand(ImplicitlyCopyable):
         h.control_state(FIT,idle,False)
         h.button(DONE,right-70,top,70,44,"Done","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(DONE,idle,False)
+        h.button(BOX,left,bottom+8,100,44,"Cancel box" if self.box else "Box zoom","",h.STYLE_TOOL,
+                 accent if self.box else panel,chrome if self.box else paper,14)
+        h.control_state(BOX,idle,self.box)
+        var space = rail-Float32(300 if pixels else 184)
+        if space >= 112:
+            h.text(2,left+108,bottom+8,space,44,"Drag a box" if self.box else "Drag to pan",14,
+                   color=paper,align=h.ALIGN_CENTER)
         if pixels:
-            var hint = "Grid at 800%+" if self.grid and scale < GRID_SCALE else "Drag to pan"
-            h.text(2,left+4,bottom+8,rail-184,44,hint,14,color=paper)
-            h.button(PIXEL_GRID,right-176,bottom+8,100,44,"Pixel grid","",h.STYLE_TOOL,
-                     accent if self.grid else panel,chrome if self.grid else paper,14)
+            var label = "Grid at 800%+" if self.grid and scale < GRID_SCALE else "Pixel grid"
+            h.button(PIXEL_GRID,right-184,bottom+8,108,44,label,"",h.STYLE_TOOL,
+                     accent if self.grid else panel,chrome if self.grid else paper,13)
             h.control_state(PIXEL_GRID,idle,self.grid)
-        else:
-            h.text(2,left+4,bottom+8,rail-80,44,"Pan · Drag the canvas",15,color=paper)
         h.button(ACTUAL,right-68,bottom+8,68,44,"1:1","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(ACTUAL,idle,False)

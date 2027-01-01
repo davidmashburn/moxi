@@ -29,6 +29,19 @@ def main():
     assert not view.at_fit()
     view.toggle()
     assert view.at_fit()
+    var box = Camera()
+    box.resize(1000,50,750,1000,700)
+    box.zoom_box(Contact(1,750,475),Contact(1,250,125),1000,700)
+    assert box.zoom == 2 and box.dx == 0 and box.dy == 200
+    box.angle = QUARTER
+    box.zoom_box(Contact(1,450,500),Contact(1,450,500),1000,700)
+    assert box.zoom == 4 and box.dx == 100 and box.dy == 200
+    assert box.angle == QUARTER
+    box.zoom_box(Contact(1,500,225),Contact(1,500,575),1000,700)
+    assert box.zoom == 8 and box.dx == 200 and box.dy == 400
+    box.zoom_box(Contact(1,496,400),Contact(1,504,400),1000,700)
+    assert box.zoom == 64 and box.dx == 1600 and box.dy == 3200
+    assert box.page_scale(0.5) == 64
     var c = Camera()
     c.resize(1000,50,750,1000,700)
     c.first = Contact(1,500,420)

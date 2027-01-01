@@ -3,6 +3,7 @@ from std.math import sqrt, sin, cos, atan2
 
 comptime QUARTER = Float32(1.5707963267948966)
 comptime TURN_SLOP = QUARTER/30
+comptime BOX_SLOP = 6
 comptime TWIST_SPAN = 24
 
 
@@ -159,6 +160,21 @@ struct Camera(ImplicitlyCopyable):
         self.dy *= ratio
         self._absolute = scale
         self.zoom = scale/self._fit
+
+    def zoom_box(mut self, start: Contact, finish: Contact, width: Float32, height: Float32):
+        """Fit a viewport rectangle while preserving the paper rotation."""
+        var w = abs(start.x-finish.x)
+        var h = abs(start.y-finish.y)
+        var factor = Float32(2)
+        if max(w,h) >= BOX_SLOP:
+            # A horizontal or vertical drag still has one limiting axis.
+            factor = min(width/max(w,Float32(1)),height/max(h,Float32(1)))
+        var scale = self._fit*self.zoom
+        if scale > MAX_SCALE or width <= 0 or height <= 0:
+            return
+        self.dx += self._center_x-(start.x+finish.x)/2
+        self.dy += self._center_y-(start.y+finish.y)/2
+        self.set_scale(min(MAX_SCALE,max(MIN_SCALE,scale*factor)))
 
     def at_fit(self) -> Bool:
         return self._absolute == FIT_RELATIVE and self.zoom == 1 and self.angle == 0

@@ -907,8 +907,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.release_requested:
             self.trim()
         var old = self.page
-        if self.paper_top != top+50 or self.paper_bottom != bottom:
-            self.hand.release(self.camera)
+        self.hand.layout(self.camera,width,top+50,bottom)
         self.paper_top = top+50
         self.paper_bottom = bottom
         self.wide_tune = width-16 >= 470 and bottom-self.paper_top < 286
@@ -1108,6 +1107,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if result >= files.FILE_EXPORT_SAVED:
             files.acknowledge_hosted_file_export()
         if self.hand.active:
+            self.hand.preview(self.camera,PAPER,CHROME)
             self.hand.controls(painting,self.contacts.active(),page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0

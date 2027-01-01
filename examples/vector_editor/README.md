@@ -941,6 +941,12 @@ Use [compound paths](editing.md#make-a-hole-or-group-separate-outlines) to cut a
 
 In **Layers**, use ↑ and ↓ to select a neighbor or [arrange whole layers](editing.md#arrange-layers) with Raise, Lower, Top and Bottom.
 
+For a closer look at a detail, open **Pan** and choose **Box zoom**.
+Drag in either direction to frame the detail, or tap to double the zoom
+around that point. The rectangle stays upright when you rotate the canvas.
+Releasing returns to Pan. Press Escape to cancel the box, or start a
+two-finger pinch to navigate freely instead.
+
 For keyboard navigation, press **H** to enter Pan and **H** again to
 return to your tool. Use **=** to zoom in, **−** (the minus key) to zoom
 out or **1** for actual size. These zoom keys also work directly on the
