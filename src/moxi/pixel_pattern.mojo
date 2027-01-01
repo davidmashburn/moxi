@@ -14,7 +14,7 @@ struct _Sample(Movable):
     var colors: List[UInt32]
 
     def __init__(out self, plane: PixelPlane, box: PixelMarquee) raises:
-        if (not box.can_crop() or box.lasso.count() or box.ellipse or box.feather
+        if (not box.can_crop() or box.channel.active() or box.lasso.count() or box.ellipse or box.feather
                 or not (0.0 <= box.left < box.right <= Float64(plane.width))
                 or not (0.0 <= box.top < box.bottom <= Float64(plane.height))):
             raise Error("Select a plain rectangle inside the pixel layer")

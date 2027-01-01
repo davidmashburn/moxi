@@ -46,7 +46,7 @@ def reference(width: Int, height: Int, step: Int) raises:
             pass
         var selection = job^.finish(-7,21)
         var local = selection.local(-7,21)
-        assert not local.can_crop()
+        assert local.can_crop()
         for i in range(n):
             var expected = seen[i] if adjacent else not wall[i]
             assert local.coverage(i%width,i//width) == UInt8(255 if expected else 0)

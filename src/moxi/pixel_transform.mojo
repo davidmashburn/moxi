@@ -47,10 +47,10 @@ def crop_bounds(source: PixelPlane, selection: PixelMarquee) raises -> TileBound
     """Intersect the outward-rounded selection bounds with this layer."""
     if not selection.can_crop():
         raise Error("Crop requires one non-inverted selection")
-    var r = Float64(selection.feather)
-    return TileBounds(Int(floor(max(0.0,selection.left-r))),Int(floor(max(0.0,selection.top-r))),
-                      Int(ceil(min(Float64(source.width),selection.right+r))),
-                      Int(ceil(min(Float64(source.height),selection.bottom+r))))
+    var box = selection.frame_bounds()
+    return TileBounds(Int(floor(max(0.0,box[0]))),Int(floor(max(0.0,box[1]))),
+                      Int(ceil(min(Float64(source.width),box[2]))),
+                      Int(ceil(min(Float64(source.height),box[3]))))
 
 
 struct PixelTrim(Movable):

@@ -6717,6 +6717,27 @@ def exercise(page, args):
     click("Fit page")
     print("Passed tight color selection framing, shortcut and saved channel replay")
 
+    click("Layers, layer 2","Recall","Mask","Pixel brush")
+    # Move the source under the fixed page selection before cropping.
+    click("Move layer")
+    drag(180,240,240,240)
+    expect_red((150,240,32,32),(410,240,236,236))
+    click("Crop")
+    expect(button("Apply transform")).to_be_enabled()
+    kept_channel = ((150,240,32,32),(200,240,236,236),(410,240,235,235),(210,400,253,255))
+    expect_red(*kept_channel)
+    click("Cancel transform")
+    expect_red((410,240,236,236),(210,400,32,32))
+    click("Crop","Apply transform")
+    expect_red(*kept_channel)
+    reload()
+    expect_red(*kept_channel)
+    click("Undo")
+    expect_red((410,240,236,236),(210,400,32,32))
+    click("Redo")
+    expect_red(*kept_channel)
+    print("Passed channel crop preview, page registration, cancel, recovery and undo")
+
     # Frame a moved bitmap without resampling it, then a page-space guide.
     load(PAIR)
     click("Layers, layer 1")

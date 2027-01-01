@@ -116,7 +116,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                           Float64(y)+Float64(data.height),False,False,feather)
         result.channel = channel
         # Keep the origin and whole channel dimensions for sampling. Only
-        # framing needs the tight bounds. Local copies share this measurement.
+        # framing and cropping use the tight bounds. Local copies share them.
         result._extent = channel_bounds(channel)
         return result
 
@@ -148,18 +148,17 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
 
     def frame_bounds(self) -> Tuple[Float64,Float64,Float64,Float64]:
         """Outer edges for one selection. Return an empty box if unavailable."""
-        if not self.active() or self.inverted or self._steps:
+        if not self.can_crop():
             return 0.0,0.0,0.0,0.0
         var r = Float64(self.feather)
         if self.channel.active():
-            if not self._extent.active():
-                return 0.0,0.0,0.0,0.0
             return (self.left+Float64(self._extent.left)-r,self.top+Float64(self._extent.top)-r,
                     self.left+Float64(self._extent.right)+r,self.top+Float64(self._extent.bottom)+r)
         return self.left-r,self.top-r,self.right+r,self.bottom+r
 
     def can_crop(self) -> Bool:
-        return self.active() and not self.inverted and not self._steps and not self.channel.active()
+        return (self.active() and not self.inverted and not self._steps
+                and (not self.channel.active() or self._extent.active()))
 
     def combined(self, shape: Self, mode: Int) raises -> Self:
         """Append a primitive. Inversion applies to the result so far.

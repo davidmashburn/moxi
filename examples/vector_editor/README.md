@@ -292,9 +292,11 @@ preview and choose **Apply transform** to keep them.
 To crop one layer, make a selection, open **Move layer** and tap **Crop**.
 Ink keeps the rectangular bounds of the selection, rounded outward to whole
 pixels and clipped to the layer. This includes the feather radius and
-also applies to ellipses and freehand outlines. Use
-**Copy to layer** for a shaped cutout. Crop is hidden for inverted, combined
-or color-based selections. Check the dimensions and preview before applying. The remaining
+also applies to ellipses, freehand outlines and selection channels. For
+example, **By color** keeps the area from the first to the last matching
+pixel along each axis, including any gaps. Use **Copy to layer** for a
+shaped cutout. Crop is hidden for inverted or combined selections and
+empty channels. Check the dimensions and preview before applying. The remaining
 pixels stay in place, the page size stays the same, and Undo restores the
 original layer and position.
 

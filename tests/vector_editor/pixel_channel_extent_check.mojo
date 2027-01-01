@@ -3,6 +3,9 @@ from std.time import perf_counter_ns
 from moxi.pixel_channel import ChannelRef, PixelChannel, LIMIT, MAX_CHANNEL_TILES, SIDE
 from moxi.pixel_marquee import ADD, PixelMarquee
 from moxi.pixel_mask import LayerMask
+from moxi.pixel_pattern import PixelPattern
+from moxi.pixel_tiles import PixelPlane
+from moxi.pixel_transform import crop_bounds
 from moxi.pixel_channel_extent import ChannelBounds, channel_bounds
 
 
@@ -64,8 +67,41 @@ def check_frame() raises:
     assert empty.frame_bounds() == none
 
 
+def check_crop() raises:
+    var plane = PixelPlane(95,80,1048576)
+    var data = PixelChannel(95,80,False)
+    data.add(0,8,2)
+    data.add(64,66,4)
+    var region = PixelMarquee.from_channel(data^,11,-6)
+    var local = region.local(11,-6)
+    var box = crop_bounds(plane,local)
+    assert (box.x,box.y,box.right,box.bottom) == (1,8,67,67)
+    # Prove the same bounds would be eligible as a plain rectangle.
+    plane.begin()
+    plane.put(1,8,0x214263FF)
+    assert plane.commit()
+    assert PixelPattern(plane,PixelMarquee(0,0,95,80,False,False)).active()
+    var rejected = False
+    try:
+        _ = PixelPattern(plane,local)
+    except:
+        rejected = True
+    assert rejected
+    region.feather = 3
+    # A layer moved right and up under the fixed page selection.
+    box = crop_bounds(plane,region.local(20,-24))
+    assert (box.x,box.y,box.right,box.bottom) == (0,23,61,80)
+    var outside = crop_bounds(plane,region.local(-500,0))
+    assert outside.right <= outside.x
+    assert not region.combined(local,ADD).can_crop()
+    region.inverted = True
+    assert not region.can_crop()
+    assert not PixelMarquee.from_channel(PixelChannel(7,7,False),0,0,1).can_crop()
+
+
 def main() raises:
     check_frame()
+    check_crop()
     assert not channel_bounds(ChannelRef()).active()
     for full in [True,False]:
         for soft in [True,False]:
