@@ -1955,12 +1955,18 @@ int main(void) {
     moxi_app_input(MOXI_APP_ACTION, 1297, 0, 0); // Invert RGB
     moxi_app_input(MOXI_APP_ACTION, 1308, .5f, 0);
     check_effect_pixel(faded_rgba, 2);
+    // Multiply the inversion by its input, then mix at 50% once.
+    const uint8_t multiplied_rgba[] = {124, 19, 92, 128};
+    moxi_app_input(MOXI_APP_ACTION, 1460, 0, 0); // Blend
+    moxi_app_input(MOXI_APP_ACTION, 1462, 0, 0); // Multiply
+    check_effect_pixel(multiplied_rgba, 2);
     moxi_app_input(MOXI_APP_ACTION, 917, 0, 0);  // Apply
-    check_effect_pixel(faded_rgba, 3);
-    assert(ink_lengths[2] == 10 && ink_journal[2][0] == 99 && ink_journal[2][5] == 50);
+    check_effect_pixel(multiplied_rgba, 3);
+    assert(ink_lengths[2] == 11 && ink_journal[2][0] == 99 &&
+           ink_journal[2][5] == 50 && ink_journal[2][6] == 1);
     ink_cursor = 0;
     moxi_app_reset();
-    check_effect_pixel(faded_rgba, 3);
+    check_effect_pixel(multiplied_rgba, 3);
     assert(ink_cursor == 3);
     moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);  // Undo effect
     check_effect_pixel(original_rgba, 4);

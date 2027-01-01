@@ -706,11 +706,18 @@ to mix its result with the colors entering that step. For example, set
 **Invert RGB** to 50% opacity to turn every visible color gray. A later
 effect sees that gray. The layer and its mask keep their own opacity.
 
-Ink mixes each sRGB channel separately and rounds to the nearest byte
-before the next effect. At 0% the effect keeps its settings and contributes
-no color. At 100% Ink uses the original file encoding. Earlier versions of
-Ink cannot read editable effects saved below 100%. To share with an older
-version, bake the effects in a copy of your drawing.
+Tap **Blend · Normal** to choose one of the 16 layer blend modes for
+just this effect. **Multiply** darkens the image, while **Screen**
+lightens it. For example, try **Invert RGB** with each mode. Use **Back**
+to leave the choice unchanged. Each effect blends its result with the
+colors entering that step, so moving the effect can change the result.
+
+Ink applies the blend mode first, then mixes the blended color back into
+the input at the chosen opacity. It rounds to byte values at each step
+and leaves pixel alpha unchanged. At 0% the effect keeps its settings
+and contributes no color. Normal at 100% keeps the original file encoding.
+To share with an older version of Ink that lacks blend modes or effect
+opacity, bake the effects in a copy of your drawing.
 
 For a targeted change, add **Curves**, choose **Edit**, and tap the
 graph to add a point. Drag it to change the tone and lift to preview.
