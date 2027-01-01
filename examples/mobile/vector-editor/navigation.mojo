@@ -13,6 +13,7 @@ comptime ACTUAL = 1429
 
 comptime PIXEL_GRID = 1430
 comptime BOX = 1431
+comptime PREVIOUS = 1432
 comptime GRID_SCALE = Float32(8)
 comptime GRID_LIMIT = 2048
 
@@ -75,6 +76,7 @@ struct Hand(ImplicitlyCopyable):
               begin: Bool, end: Bool, cancel: Bool):
         if begin:
             if self.source == IDLE:
+                camera.remember()
                 self.source = source
                 camera.first = contact
                 if self.box:
@@ -84,7 +86,7 @@ struct Hand(ImplicitlyCopyable):
             elif (source == TOUCH and self.source == TOUCH and not camera.navigating
                   and contact.id != camera.first.id):
                 self.box = False
-                camera.begin(contact)
+                camera.begin(contact,continuing=True)
             return
         if self.source != source:
             return
@@ -122,7 +124,10 @@ struct Hand(ImplicitlyCopyable):
             self.active = False
         elif self.source == IDLE:
             if id == FIT:
-                camera = Camera()
+                camera.reset()
+            elif id == PREVIOUS:
+                self.box = False
+                camera.revert()
             elif id == ACTUAL:
                 camera.set_scale(1)
             elif id == BOX:
@@ -197,7 +202,7 @@ struct Hand(ImplicitlyCopyable):
             elif key == shortcuts.KEY_SMALLER:
                 self.action(camera,scale,SMALLER)
 
-    def controls(self, pixels: Bool, held: Bool, scale: Float32, width: Float32, top: Float32, bottom: Float32,
+    def controls(self, previous: Bool, pixels: Bool, held: Bool, scale: Float32, width: Float32, top: Float32, bottom: Float32,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var idle = self.source == IDLE
         var keys = 1 << (shortcuts.KEY_ESCAPE-1)
@@ -217,17 +222,23 @@ struct Hand(ImplicitlyCopyable):
         h.control_state(FIT,idle,False)
         h.button(DONE,right-70,top,70,44,"Done","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(DONE,idle,False)
-        h.button(BOX,left,bottom+8,100,44,"Cancel box" if self.box else "Box zoom","",h.STYLE_TOOL,
-                 accent if self.box else panel,chrome if self.box else paper,14)
+        var narrow = pixels and rail < 380
+        var box = Float32(82 if narrow else 100)
+        var back = Float32(72 if narrow else 94)
+        var actual = Float32(44 if narrow else 68)
+        h.button(BOX,left,bottom+8,box,44,"Cancel box" if self.box else "Box zoom","",h.STYLE_TOOL,
+                 accent if self.box else panel,chrome if self.box else paper,13)
         h.control_state(BOX,idle,self.box)
-        var space = rail-Float32(300 if pixels else 184)
-        if space >= 112:
-            h.text(2,left+108,bottom+8,space,44,"Drag a box" if self.box else "Drag to pan",14,
-                   color=paper,align=h.ALIGN_CENTER)
+        h.button(PREVIOUS,left+box+4,bottom+8,back,44,"Previous","",h.STYLE_TOOL,panel,paper,13)
+        h.control_state(PREVIOUS,idle and previous,False)
         if pixels:
-            var label = "Grid at 800%+" if self.grid and scale < GRID_SCALE else "Pixel grid"
-            h.button(PIXEL_GRID,right-184,bottom+8,108,44,label,"",h.STYLE_TOOL,
+            var start = left+box+back+8
+            h.button(PIXEL_GRID,start,bottom+8,right-actual-4-start,44,
+                     "Grid at 800%+" if self.grid and scale < GRID_SCALE else "Pixel grid","",h.STYLE_TOOL,
                      accent if self.grid else panel,chrome if self.grid else paper,13)
             h.control_state(PIXEL_GRID,idle,self.grid)
-        h.button(ACTUAL,right-68,bottom+8,68,44,"1:1","",h.STYLE_TOOL,panel,paper,14)
+        elif rail >= 392:
+            h.text(2,left+210,bottom+8,rail-286,44,"Drag a box" if self.box else "Drag to pan",14,
+                   color=paper,align=h.ALIGN_CENTER)
+        h.button(ACTUAL,right-actual,bottom+8,actual,44,"1:1","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(ACTUAL,idle,False)

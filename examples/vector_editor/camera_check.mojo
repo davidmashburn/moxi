@@ -42,6 +42,62 @@ def main():
     box.zoom_box(Contact(1,496,400),Contact(1,504,400),1000,700)
     assert box.zoom == 64 and box.dx == 1600 and box.dy == 3200
     assert box.page_scale(0.5) == 64
+    var modes = Camera()
+    modes.set_scale(1)
+    modes.resize(1000,50,750,1000,700)
+    assert Bool(modes.previous)
+    assert modes.page_scale(0.5) == 1
+    modes.revert()
+    assert modes.at_fit() and modes.page_scale(0.5) == 0.5
+    modes.revert()
+    assert modes.page_scale(1) == 1 and not modes.at_fit()
+    modes.reset()
+    modes.resize(1000,50,750,1000,700)
+    assert modes.page_scale(0.25) == 0.25
+    modes.revert()
+    assert modes.page_scale(0.25) == 1
+    var last = Camera()
+    last.resize(1000,50,750,1000,700)
+    last.revert()
+    assert not last.previous
+    last.remember()
+    last.dx = 20
+    last.resize(1000,50,750,1000,700)
+    assert not last.previous and last.dx == 0
+    last.toggle()
+    last.resize(1000,50,750,2000,1400)
+    assert last.previous and last.previous.value().zoom == 1
+    last.remember()
+    last.dx = 20
+    last.resize(1000,50,750,2000,1400)
+    last.dx = 100
+    last.resize(1000,50,750,2000,1400)
+    last.revert()
+    assert last.zoom == 2 and last.dx == 0
+    last.revert()
+    assert last.dx == 100
+    last.turn(0.5,True)
+    last.resize(1000,50,750,2000,1400)
+    last.turn(QUARTER,True)
+    last.resize(1000,50,750,2000,1400)
+    last.revert()
+    assert last.angle == 0 and last.dx == 100
+    last.revert()
+    assert last.angle == QUARTER
+    last.set_scale(4)
+    last.resize(1000,50,750,4000,2800)
+    assert last.page_scale(0.5) == 4
+    last.revert()
+    assert last.page_scale(0.5) == 1 and last.dx == 50 and last.angle == QUARTER
+    last.revert()
+    assert last.page_scale(0.5) == 4 and last.dx == 200 and last.angle == QUARTER
+    last.reset()
+    last.resize(500,50,400,500,350)
+    last.remember()
+    last.dx = 64
+    last.resize(500,50,400,500,350)
+    last.revert()
+    assert last.page_scale(0.5) == 4 and last.dx == 200 and last.angle == QUARTER
     var c = Camera()
     c.resize(1000,50,750,1000,700)
     c.first = Contact(1,500,420)

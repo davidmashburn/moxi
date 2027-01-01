@@ -125,7 +125,7 @@ from moxi_vector.bezier import BezierPath
 import selection as choose
 from moxi_vector.selection_set import Combine
 from selection import Selection
-from camera import parse_zoom, zoom_label, Camera, Projection, QUARTER, snapped, Contact, HistoryTap, UNDO_FINGERS, REDO_FINGERS
+from camera import parse_zoom, zoom_label, Camera, Projection, QUARTER, Contact, HistoryTap, UNDO_FINGERS, REDO_FINGERS
 from std.time import perf_counter_ns
 
 # A partial image ends on a whole mark or group. One oversized mark or
@@ -907,6 +907,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.release_requested:
             self.trim()
         var old = self.page
+        if not self.showing_layers or self.zoom_editing:
+            self.camera.turning = False
         self.hand.layout(self.camera,width,top+50,bottom)
         self.paper_top = top+50
         self.paper_bottom = bottom
@@ -1108,7 +1110,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             files.acknowledge_hosted_file_export()
         if self.hand.active:
             self.hand.preview(self.camera,PAPER,CHROME)
-            self.hand.controls(painting,self.contacts.active(),page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
+            self.hand.controls(Bool(self.camera.previous),painting,self.contacts.active(),page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         var idle = not self.busy() and not self.camera.navigating and self.journal.status != log.WAITING
@@ -5119,9 +5121,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.outlines = not self.outlines
         elif self.showing_layers and (id == VIEW_ANGLE or id == TURN_LEFT or id == TURN_RIGHT):
             if id == VIEW_ANGLE:
-                self.camera.angle = snapped((x*4-2)*QUARTER)
+                self.camera.turn((x*4-2)*QUARTER,True)
             else:
-                self.camera.angle = snapped(self.camera.angle+Float32(1 if id == TURN_RIGHT else -1)*QUARTER)
+                self.camera.turn(self.camera.angle+Float32(1 if id == TURN_RIGHT else -1)*QUARTER,False)
         elif id == ZOOM:
             self.zoom_editing = False
             self.camera.toggle()
@@ -5205,7 +5207,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             elif key == shortcuts.KEY_UNDO or key == shortcuts.KEY_REDO:
                 self.action(Int32(UNDO if key == shortcuts.KEY_UNDO else REDO),0)
             elif key == shortcuts.KEY_FIT and not self.busy() and not self.camera.navigating:
-                self.camera = Camera()
+                self.camera.reset()
             return
         if self.guides.armed() and key == shortcuts.KEY_ESCAPE:
             self.guides.rulers.cancel()
@@ -5267,7 +5269,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif key == shortcuts.KEY_NODES:
             self.action(POINTS, 0)
         elif key == shortcuts.KEY_FIT:
-            self.camera = Camera()
+            self.camera.reset()
         elif shortcuts.KEY_HAND <= Int(key) <= shortcuts.KEY_ACTUAL and self.can_navigate():
             self.hand.shortcut(self.camera,self.page.scale,key)
         elif key == shortcuts.KEY_LAYERS:

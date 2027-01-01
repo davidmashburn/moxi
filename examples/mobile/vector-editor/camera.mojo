@@ -81,11 +81,25 @@ struct Contact(ImplicitlyCopyable):
     var y: Float32
 
 
+@fieldwise_init
+struct SavedView(ImplicitlyCopyable):
+    """A document view, without contacts, history entries or tile buffers."""
+    var fit: Float32
+    var absolute: Float32
+    var zoom: Float32
+    var angle: Float32
+    var dx: Float32
+    var dy: Float32
+
+
 struct Camera(ImplicitlyCopyable):
     var first: Contact
     var second: Contact
     var tracking: Bool
     var navigating: Bool
+    var previous: Optional[SavedView]
+    var _before: Optional[SavedView]
+    var turning: Bool
     var _fit: Float32
     var _absolute: Float32
     var zoom: Float32
@@ -107,6 +121,9 @@ struct Camera(ImplicitlyCopyable):
         self.second = self.first
         self.tracking = False
         self.navigating = False
+        self.previous = None
+        self._before = None
+        self.turning = False
         self._fit = 1
         self._absolute = FIT_RELATIVE
         self.zoom = 1
@@ -123,10 +140,56 @@ struct Camera(ImplicitlyCopyable):
         self._center_x = 0
         self._center_y = 0
 
+    def snapshot(self) -> SavedView:
+        return SavedView(self._fit,self._absolute,self.zoom,self.angle,self.dx,self.dy)
+
+    def remember(mut self):
+        self._before = self.snapshot()
+        self.turning = False
+
+    def turn(mut self, angle: Float32, slider: Bool):
+        # Native sliders publish values without press/release events.
+        # Treat the visible angle control as one continuous adjustment.
+        if not slider or not self.turning:
+            self.remember()
+        self.turning = slider
+        self.angle = snapped(angle)
+
+    def revert(mut self):
+        if not self.previous:
+            return
+        var saved = self.previous.value()
+        self.previous = self.snapshot()
+        self._before = None
+        self.turning = False
+        self._absolute = saved.absolute
+        self.angle = saved.angle
+        # Relative views follow the new fit after a resize. Absolute
+        # magnification keeps the original offset in canvas units.
+        var relative = self._absolute == FIT_RELATIVE
+        var ratio = self._fit/saved.fit if relative else Float32(1)
+        self.zoom = saved.zoom if relative else saved.absolute/self._fit
+        self.dx = saved.dx*ratio
+        self.dy = saved.dy*ratio
+
     def resize(mut self, width: Float32, top: Float32, bottom: Float32,
                page_width: Float32, page_height: Float32):
         self._center_x = width/2
         self._center_y = (top+bottom)/2
+        self._clamp(width,top,bottom,page_width,page_height)
+        # Commit once, after bounds checks. A tap or a pan against the
+        # page edge must not overwrite the last useful view.
+        if self._before:
+            var start = self._before.value()
+            if start.fit != self._fit:
+                self._before = None
+            elif (start.absolute != self._absolute or start.zoom != self.zoom or start.angle != self.angle
+                  or start.dx != self.dx or start.dy != self.dy):
+                self.previous = start
+                self._before = None
+
+    def _clamp(mut self, width: Float32, top: Float32, bottom: Float32,
+               page_width: Float32, page_height: Float32):
         if self.angle != 0:
             # Keep the screen center on the paper, even at oblique angles.
             var basis = Projection(self.angle)
@@ -154,6 +217,10 @@ struct Camera(ImplicitlyCopyable):
     def set_scale(mut self, scale: Float32):
         if not MIN_SCALE <= scale <= MAX_SCALE:
             return
+        self.remember()
+        self._scale(scale)
+
+    def _scale(mut self, scale: Float32):
         # Preserve the document point at the viewport center before edge clamping.
         var ratio = scale/(self._fit*self.zoom)
         self.dx *= ratio
@@ -172,15 +239,25 @@ struct Camera(ImplicitlyCopyable):
         var scale = self._fit*self.zoom
         if scale > MAX_SCALE or width <= 0 or height <= 0:
             return
+        self.remember()
         self.dx += self._center_x-(start.x+finish.x)/2
         self.dy += self._center_y-(start.y+finish.y)/2
-        self.set_scale(min(MAX_SCALE,max(MIN_SCALE,scale*factor)))
+        self._scale(min(MAX_SCALE,max(MIN_SCALE,scale*factor)))
 
     def at_fit(self) -> Bool:
         return self._absolute == FIT_RELATIVE and self.zoom == 1 and self.angle == 0
 
     def toggle(mut self):
-        self.zoom = 2 if self.at_fit() else 1
+        var double = self.at_fit()
+        self.reset()
+        if double:
+            self.zoom = 2
+
+    def reset(mut self):
+        self.remember()
+        self.tracking = False
+        self.navigating = False
+        self.zoom = 1
         self._absolute = FIT_RELATIVE
         self.angle = 0
         self.dx = 0
@@ -191,7 +268,9 @@ struct Camera(ImplicitlyCopyable):
         var dy = self.first.y-self.second.y
         return max(Float32(8), sqrt(dx*dx+dy*dy))
 
-    def begin(mut self, contact: Contact):
+    def begin(mut self, contact: Contact, continuing: Bool = False):
+        if not continuing:
+            self.remember()
         self.tracking = False
         self.navigating = True
         self.second = contact

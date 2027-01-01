@@ -947,6 +947,12 @@ around that point. The rectangle stays upright when you rotate the canvas.
 Releasing returns to Pan. Press Escape to cancel the box, or start a
 two-finger pinch to navigate freely instead.
 
+In **Pan**, choose **Previous** to go back to the view before your last
+pan, zoom or rotation. Changes with the angle slider count as one adjustment
+until you leave the angle controls. Choose **Previous** again to switch back.
+You can compare a detail with the whole page even after painting. Undo and Redo
+still apply to the drawing. Opening a document starts a fresh view history.
+
 For keyboard navigation, press **H** to enter Pan and **H** again to
 return to your tool. Use **=** to zoom in, **−** (the minus key) to zoom
 out or **1** for actual size. These zoom keys also work directly on the
