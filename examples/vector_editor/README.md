@@ -701,6 +701,17 @@ It counts the whole layer by pixel opacity, even outside the selection
 or behind the layer mask. You can move the sliders while Ink reads the
 layer. **Stretch** and **Auto** use the finished histogram.
 
+Use **Prev** and **Next** to select an effect, then drag **Effect opacity**
+to mix its result with the colors entering that step. For example, set
+**Invert RGB** to 50% opacity to turn every visible color gray. A later
+effect sees that gray. The layer and its mask keep their own opacity.
+
+Ink mixes each sRGB channel separately and rounds to the nearest byte
+before the next effect. At 0% the effect keeps its settings and contributes
+no color. At 100% Ink uses the original file encoding. Earlier versions of
+Ink cannot read editable effects saved below 100%. To share with an older
+version, bake the effects in a copy of your drawing.
+
 For a targeted change, add **Curves**, choose **Edit**, and tap the
 graph to add a point. Drag it to change the tone and lift to preview.
 The histogram shows the input to that effect. Switch between **RGB**
