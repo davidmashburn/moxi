@@ -1,5 +1,7 @@
 """Native experiment using the scratchpad's accessible controls and navigation."""
 
+from moxi.accessibility import AccessibilitySnapshot
+from moxi.event import Event
 from moxi.frame import FramePacket, SurfaceMetrics
 from moxi.geometry import Rect
 from moxi.invalidation import INVALIDATE_ALL
@@ -24,6 +26,23 @@ comptime WHITE = Color(1, 1, 1, 1)
 comptime INK = Color(0.12, 0.16, 0.22, 1)
 comptime MUTED = Color(0.32, 0.36, 0.42, 1)
 comptime WARNING = Color(0.67, 0.21, 0.11, 1)
+
+
+# Stable commands fit in the low byte. A retained native button must refer
+# to the same suggestion, pin contents or recovery offer on every redraw.
+# Only unpack controls after Panel validates the complete ID against the
+# current enabled accessibility nodes.
+comptime CONTROL_STRIDE = 256
+
+
+def color_control(action: Int, request: Int, pins: Int, offers: Int) -> Int:
+    if action in [CONFIRM, DISCARD, PIN, PREVIEW, REFRESH]:
+        return (request + 1) * CONTROL_STRIDE + action
+    if action in [FIRST_PIN, SECOND_PIN]:
+        return (pins + 1) * CONTROL_STRIDE + action
+    if action in [RESTORE_LEFT, RESTORE_RIGHT, KEEP]:
+        return (offers + 1) * CONTROL_STRIDE + action
+    return action
 
 
 def config() -> WindowConfig:
@@ -136,6 +155,12 @@ struct View:
         self.generation = 0
         self.pin_revision = 0
 
+    def control_id(self, action: Int) -> Int:
+        return color_control(action, self.shown, self.pin_revision, self.generation)
+
+    def respond(mut self, event: Event, ax: AccessibilitySnapshot) -> Int:
+        return self.input.dispatch(event, ax) % CONTROL_STRIDE
+
     @no_inline
     def frame(mut self, app: Workspace, metrics: SurfaceMetrics) raises -> FramePacket:
         var packet = FramePacket(metrics)
@@ -148,7 +173,7 @@ struct View:
         if self.pin_revision != app.pins.revision:
             self.input.pressed = IDLE
             self.pin_revision = app.pins.revision
-            self.input.focus = PREVIEW if pending and not stale else SUGGEST
+            self.input.focus = self.control_id(PREVIEW) if pending and not stale else SUGGEST
         if self.generation != app.generation:
             self.input.pressed = IDLE
             self.generation = app.generation
@@ -156,19 +181,19 @@ struct View:
             self.stale = stale
             self.input.pressed = IDLE
             self.shown = app.a.pending
-            self.input.focus = REFRESH if stale else (PREVIEW if pending else SUGGEST)
-        if (self.input.focus == RESTORE_LEFT and not app.left.available
-                or self.input.focus == RESTORE_RIGHT and not app.right.available
-                or self.input.focus == KEEP and not app.choosing()):
+            self.input.focus = self.control_id(REFRESH if stale else (PREVIEW if pending else SUGGEST))
+        if (self.input.focus % CONTROL_STRIDE == RESTORE_LEFT and not app.left.available
+                or self.input.focus % CONTROL_STRIDE == RESTORE_RIGHT and not app.right.available
+                or self.input.focus % CONTROL_STRIDE == KEEP and not app.choosing()):
             self.input.focus = LINK
             self.input.pressed = IDLE
         var committed = app.a.replica.color(LEFT_WING)
         var first_pin = app.pins.at(0)
         var second_pin = app.pins.at(1)
-        if ((self.input.focus == FIRST_PIN and first_pin.rgb == committed)
-                or (self.input.focus == SECOND_PIN and second_pin.rgb == committed)):
+        if ((self.input.focus % CONTROL_STRIDE == FIRST_PIN and first_pin.rgb == committed)
+                or (self.input.focus % CONTROL_STRIDE == SECOND_PIN and second_pin.rgb == committed)):
             self.input.pressed = IDLE
-            self.input.focus = REFRESH if stale else (PREVIEW if pending else SUGGEST)
+            self.input.focus = self.control_id(REFRESH if stale else (PREVIEW if pending else SUGGEST))
         var focus = self.input.focus
         var down = self.input.pressed
         _label(packet, 301, "Shared colors", Rect(x, y + 13, 300, 48), 28, INK, 700)
@@ -185,7 +210,7 @@ struct View:
         _label(packet, 304, title, Rect(x + 18, y + 518, 396, 35), 18, INK, 650)
         _button(packet, PAIR, "Pair colors", "D", Rect(x + 440, y + 519, 152, 38),
                 focus, down, not pending)
-        _button(packet, PREVIEW, "Show original" if app.preview else "Preview in A", "V",
+        _button(packet, self.control_id(PREVIEW), "Show original" if app.preview else "Preview in A", "V",
                 Rect(x + 603, y + 519, 231, 38), focus, down, pending and not stale)
         var detail = String("Suggest a new color for A’s left wing.")
         if pending:
@@ -203,21 +228,21 @@ struct View:
                15, WARNING if stale else MUTED)
         # A second click on Refresh must never approve the replacement.
         if stale:
-            _button(packet, REFRESH, "Refresh", "R", Rect(x + 440, y + 570, 130, 38),
+            _button(packet, self.control_id(REFRESH), "Refresh", "R", Rect(x + 440, y + 570, 130, 38),
                     focus, down, True, True)
         else:
             _button(packet, SUGGEST, "Suggest", "P", Rect(x + 440, y + 570, 130, 38),
                     focus, down, not pending, not pending)
-        _button(packet, DISCARD, "Reject", "X", Rect(x + 576, y + 570, 120, 38),
+        _button(packet, self.control_id(DISCARD), "Reject", "X", Rect(x + 576, y + 570, 120, 38),
                 focus, down, pending)
-        _button(packet, CONFIRM, "Accept", "A", Rect(x + 702, y + 570, 132, 38),
+        _button(packet, self.control_id(CONFIRM), "Accept", "A", Rect(x + 702, y + 570, 132, 38),
                 focus, down, pending and not stale, pending and not stale)
         _label(packet, 308, "Pins · this window only", Rect(x + 18, y + 623, 196, 38),
                15, MUTED, 600)
         var pin_label = String("Pin color")
         if self.pin_revision >= 2:
             pin_label = String("Replace ", 1 + self.pin_revision % 2)
-        _button(packet, PIN, pin_label, "S", Rect(x + 213, y + 623, 151, 38), focus, down,
+        _button(packet, self.control_id(PIN), pin_label, "S", Rect(x + 213, y + 623, 151, 38), focus, down,
                 pending and not stale and self.shown != first_pin.id and self.shown != second_pin.id)
         for i in range(2):
             var pin = app.pins.at(i)
@@ -229,17 +254,17 @@ struct View:
                                                  swatch(pin.rgb), 6)
                 var verb = String("Current " if not enabled else ("Retry " if pin.changed(app.a) else "Try "))
                 label = verb + color_name(pin.rgb)
-            _button(packet, FIRST_PIN if i == 0 else SECOND_PIN, label, String(i + 1),
+            _button(packet, self.control_id(FIRST_PIN if i == 0 else SECOND_PIN), label, String(i + 1),
                     Rect(start + 30, y + 623, 175, 38), focus, down, enabled)
         var width: Float32 = 320 if app.choosing() else 852
         _label(packet, 307, app.status, Rect(x, y + 685, width, 38), 15, INK)
         if app.choosing():
             if app.left.available:
-                _button(packet, RESTORE_LEFT, String("Left to ", color_name(app.left.rgb)),
+                _button(packet, self.control_id(RESTORE_LEFT), String("Left to ", color_name(app.left.rgb)),
                         "L", Rect(x + 320, y + 685, 174, 38), focus, down)
             if app.right.available:
-                _button(packet, RESTORE_RIGHT, String("Right to ", color_name(app.right.rgb)),
+                _button(packet, self.control_id(RESTORE_RIGHT), String("Right to ", color_name(app.right.rgb)),
                         "H", Rect(x + 502, y + 685, 174, 38), focus, down)
-            _button(packet, KEEP, "Keep current", "M", Rect(x + 684, y + 685, 168, 38),
+            _button(packet, self.control_id(KEEP), "Keep current", "M", Rect(x + 684, y + 685, 168, 38),
                     focus, down)
         return packet^

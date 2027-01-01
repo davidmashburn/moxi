@@ -140,7 +140,11 @@ The replay needs a fresh directory and an interactive macOS desktop. It
 drives the real AppKit host through the keyboard and accessibility actions,
 checks both displayed palettes and captures all 45 steps. A second process
 reopens the session, exports both drawings and verifies that they match.
-Inspect the PNGs for layout.
+Both color replays retain the native Accept button across a replacement
+suggestion. Pressing the old button must return false and queue no event
+while the new button is enabled. This checks AppKit accessibility objects
+directly. It does not exercise VoiceOver. Inspect the PNGs for layout.
+
 The log measures dispatch through frame submission, including the nested
 exchange interval. This excludes queueing and physical screen refresh. In
 one macOS arm64 run with persistence enabled, submission took 4.0–33.8 ms

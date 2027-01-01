@@ -15,7 +15,7 @@ from live import Live, SHARE, PAUSE, RECEIVE
 from panel import Panel, IDLE, _button, _label
 from replica import LEFT_WING, RIGHT_WING
 from session import NO_REQUEST
-from view import Bitmaps, PAPER, WHITE, INK, MUTED, WARNING, swatch
+from view import CONTROL_STRIDE, color_control, Bitmaps, PAPER, WHITE, INK, MUTED, WARNING, swatch
 from workspace import (
     A_LEFT, A_RIGHT, A_UNDO, SUGGEST, DISCARD, CONFIRM, REFRESH,
     RESTORE_LEFT, RESTORE_RIGHT, KEEP, PAIR, PREVIEW, PIN, FIRST_PIN,
@@ -67,6 +67,9 @@ struct LiveView:
         self._stale = False
         self._seen = 0
 
+    def control_id(self, action: Int) -> Int:
+        return color_control(action, self.shown, self.pin_revision, self.last_revision)
+
     @no_inline
     def respond(mut self, event: Event, ax: AccessibilitySnapshot) -> Int:
         # A picture press can finish only on the same exposed wing.
@@ -103,7 +106,7 @@ struct LiveView:
         if command != IDLE and self._picture_press:
             self.input.pressed = IDLE
             self._picture_press = False
-        return command
+        return command % CONTROL_STRIDE
 
     @no_inline
     def frame(mut self, app: Live, metrics: SurfaceMetrics) raises -> FramePacket:
@@ -135,15 +138,19 @@ struct LiveView:
             self.input.pressed = IDLE
         if (self.shown != app.w.a.pending or self._stale != stale
                 or self.pin_revision != app.w.pins.revision
-                or (self.input.focus == FIRST_PIN and first.rgb == committed)
-                or (self.input.focus == SECOND_PIN and second.rgb == committed)):
+                or (self.input.focus % CONTROL_STRIDE == FIRST_PIN and first.rgb == committed)
+                or (self.input.focus % CONTROL_STRIDE == SECOND_PIN and second.rgb == committed)):
             self.input.pressed = IDLE
-            self.input.focus = REFRESH if stale else (PREVIEW if fresh else SUGGEST)
-        if ((self.input.focus == RESTORE_LEFT and not offer_left)
-                or (self.input.focus == RESTORE_RIGHT and not offer_right)
-                or (self.input.focus == KEEP and not (offer_left or offer_right))):
+            self.input.focus = color_control(REFRESH if stale else (PREVIEW if fresh else SUGGEST),
+                                             app.w.a.pending, app.w.pins.revision, app.last.revision)
+        if ((self.last_revision != app.last.revision and self.input.focus % CONTROL_STRIDE in [
+                RESTORE_LEFT, RESTORE_RIGHT, KEEP])
+                or (self.input.focus % CONTROL_STRIDE == RESTORE_LEFT and not offer_left)
+                or (self.input.focus % CONTROL_STRIDE == RESTORE_RIGHT and not offer_right)
+                or (self.input.focus % CONTROL_STRIDE == KEEP and not (offer_left or offer_right))):
             self.input.pressed = IDLE
-            self.input.focus = REFRESH if stale else (PREVIEW if fresh else SUGGEST)
+            self.input.focus = color_control(REFRESH if stale else (PREVIEW if fresh else SUGGEST),
+                                             app.w.a.pending, app.w.pins.revision, app.last.revision)
         if self.generation != app.generation:
             # After Pause, Return should never restart sharing by surprise.
             self.input.focus = PAUSE if app.online else RECEIVE
@@ -191,7 +198,7 @@ struct LiveView:
         _label(packet, 208, "Color assistant", Rect(x + 16, y + 459, 163, 38), 18, INK, 650)
         _button(packet, PAIR, "Pair colors", "D", Rect(x + 181, y + 459, 136, 38),
                 focus, down, not pending)
-        _button(packet, PREVIEW, "Show original" if preview else "Preview", "V",
+        _button(packet, self.control_id(PREVIEW), "Show original" if preview else "Preview", "V",
                 Rect(x + 325, y + 459, 165, 38), focus, down, fresh)
         var detail = String("Suggest a new left wing color or pair it with the right.")
         if pending:
@@ -209,17 +216,17 @@ struct LiveView:
         _label(packet, 210, detail, Rect(x + Float32(51 if pending else 17), y + 499, 437, 40),
                15, WARNING if stale else MUTED)
         # Refresh and Accept occupy different positions even across two clicks.
-        _button(packet, REFRESH if stale else SUGGEST, "Refresh" if stale else "Suggest",
+        _button(packet, self.control_id(REFRESH if stale else SUGGEST), "Refresh" if stale else "Suggest",
                 "R" if stale else "P", Rect(x + 14, y + 542, 114, 38),
                 focus, down, not fresh, not fresh)
-        _button(packet, DISCARD, "Reject", "X", Rect(x + 135, y + 542, 101, 38),
+        _button(packet, self.control_id(DISCARD), "Reject", "X", Rect(x + 135, y + 542, 101, 38),
                 focus, down, pending)
-        _button(packet, CONFIRM, "Accept", "A", Rect(x + 243, y + 542, 105, 38),
+        _button(packet, self.control_id(CONFIRM), "Accept", "A", Rect(x + 243, y + 542, 105, 38),
                 focus, down, fresh, fresh)
         var label = String("Pin color")
         if self.pin_revision >= 2:
             label = String("Replace ", 1 + self.pin_revision % 2)
-        _button(packet, PIN, label, "S", Rect(x + 355, y + 542, 135, 38), focus, down,
+        _button(packet, self.control_id(PIN), label, "S", Rect(x + 355, y + 542, 135, 38), focus, down,
                 fresh and self.shown != first.id and self.shown != second.id)
 
         _label(packet, 211, "Private pins", Rect(x + 17, y + 598, 99, 38), 15, MUTED, 600)
@@ -233,18 +240,18 @@ struct LiveView:
                                                  swatch(pin.rgb), 6)
                 var verb = String("Current " if not enabled else ("Retry " if pin.changed(app.w.a) else "Try "))
                 name = verb + color_name(pin.rgb)
-            _button(packet, FIRST_PIN if i == 0 else SECOND_PIN, name, String(i + 1),
+            _button(packet, self.control_id(FIRST_PIN if i == 0 else SECOND_PIN), name, String(i + 1),
                     Rect(start + 29, y + 598, 154, 38), focus, down, enabled)
 
         _label(packet, 214, app.w.status, Rect(x, y + 657, 504, 34), 15, INK)
         if offer_left:
-            _button(packet, RESTORE_LEFT, String("Left to ", color_name(app.last.color(LEFT_WING))),
+            _button(packet, self.control_id(RESTORE_LEFT), String("Left to ", color_name(app.last.color(LEFT_WING))),
                     "L", Rect(x, y + 692, 162, 38), focus, down)
         if offer_right:
-            _button(packet, RESTORE_RIGHT, String("Right to ", color_name(app.last.color(RIGHT_WING))),
+            _button(packet, self.control_id(RESTORE_RIGHT), String("Right to ", color_name(app.last.color(RIGHT_WING))),
                     "H", Rect(x + 170, y + 692, 166, 38), focus, down)
         if offer_left or offer_right:
-            _button(packet, KEEP, "Keep current", "M", Rect(x + 344, y + 692, 160, 38), focus, down)
+            _button(packet, self.control_id(KEEP), "Keep current", "M", Rect(x + 344, y + 692, 160, 38), focus, down)
         else:
             _label(packet, 215, "Tab moves focus. Return activates the focused button.",
                    Rect(x, y + 690, 504, 32), 14, MUTED)

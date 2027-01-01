@@ -120,7 +120,7 @@ def check(step: Int, app: Workspace, view: View) raises:
     elif step == 38:
         assert_true(app.a.stale() and not app.preview)
         assert_true(app.pins.at(0).changed(app.a))
-        assert_equal(view.input.focus, REFRESH)
+        assert_equal(view.input.focus, view.control_id(REFRESH))
     elif step == 40 or step == 43:
         assert_false(app.preview)
         assert_equal(app.b.replica.color(LEFT_WING), TEAL if step == 40 else CORAL)
@@ -179,7 +179,7 @@ def main() raises:
                     ord("1") if step == 35 else ord("2")))
                 external_call["scratchpad_key", NoneType](Int32(key))
             else:
-                external_call["moxi_lifecycle_press", NoneType](Int32(steps[step]))
+                external_call["moxi_lifecycle_press", NoneType](Int32(view.control_id(steps[step])))
         window.pump()
         if not window.is_open():
             break
@@ -188,7 +188,7 @@ def main() raises:
         var start = 0
         var redraw = False
         while event.kind != NONE_KIND:
-            var action = view.input.dispatch(event, frame.semantics)
+            var action = view.respond(event, frame.semantics)
             if action != IDLE:
                 comptime if replay:
                     start = Int(perf_counter_ns())
@@ -208,11 +208,13 @@ def main() raises:
             assert_equal(handled, 1)
             print("step", step, "action", steps[step], "submit_us", elapsed // 1000, "exchange_us", app.exchange_ns // 1000)
             check(step, app, view)
+            if step == 3 or step == 5:
+                external_call["color_review_probe", NoneType](Int32(step == 5))
             if step == 30 or step == 33:
-                assert_false(frame.semantics.node_for_id(PIN).enabled)
+                assert_false(frame.semantics.node_for_id(view.control_id(PIN)).enabled)
             elif step == 38:
-                assert_false(frame.semantics.node_for_id(CONFIRM).enabled)
-                assert_true(frame.semantics.node_for_id(FIRST_PIN).enabled)
+                assert_false(frame.semantics.node_for_id(view.control_id(CONFIRM)).enabled)
+                assert_true(frame.semantics.node_for_id(view.control_id(FIRST_PIN)).enabled)
             var name = String("step-", step, ".png")
             external_call["moxi_lifecycle_snapshot", NoneType](name.as_c_string_span().ptr(), Int32(0))
             step += 1

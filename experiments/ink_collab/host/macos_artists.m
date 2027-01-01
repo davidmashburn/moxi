@@ -1,7 +1,7 @@
 // Each trial process owns exactly one NSWindow. Keep the backend's
 // vertical placement and arrange the two views on the current display.
 #ifdef INK_REPLAY
-#import "tests/macos_pointer_probe.m"
+#import "tests/color_review_probe.m"
 #else
 #import "../../../native/macos_window.m"
 #endif

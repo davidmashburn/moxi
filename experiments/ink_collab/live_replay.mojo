@@ -33,6 +33,7 @@ struct Replay:
     var path: String
     var step: Int
     var action: Int
+    var held_request: Int
     var deadline: Int
     var artists: List[Int]
     var steps: List[Int]
@@ -43,6 +44,7 @@ struct Replay:
         self.deadline = Int(perf_counter_ns()) + 30_000_000_000
         self.step = 0
         self.action = IDLE
+        self.held_request = NO_REQUEST
         self.artists = [1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2,
                         1, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2]
         self.steps = [A_LEFT, A_RIGHT, SHARE, SHARE, PAIR, PIN, PREVIEW,
@@ -65,11 +67,12 @@ struct Replay:
             return False
         if self.full_room:
             self.action = self.steps[self.step]
-            assert_true(frame.semantics.node_for_id(self.action).enabled)
+            var control = view.control_id(self.action)
+            assert_true(frame.semantics.node_for_id(control).enabled)
             if self.action == A_LEFT:
                 _click(view, 78, 104)
             else:
-                external_call["moxi_lifecycle_press", NoneType](Int32(self.action))
+                external_call["moxi_lifecycle_press", NoneType](Int32(control))
             return True
         # A marker may become visible just after the last poll. Wait for
         # that exact publication to reach the visible frame before input.
@@ -87,8 +90,8 @@ struct Replay:
         elif self.step == 8:
             assert_true(app.w.a.stale())
             assert_false(app.w.preview)
-            assert_false(frame.semantics.node_for_id(CONFIRM).enabled)
-            assert_true(frame.semantics.node_for_id(REFRESH).enabled)
+            assert_false(frame.semantics.node_for_id(view.control_id(CONFIRM)).enabled)
+            assert_true(frame.semantics.node_for_id(view.control_id(REFRESH)).enabled)
             assert_equal(view.left, TEAL)
             assert_equal(view.right, DEFAULT_RGB)
         elif self.step == 10 or self.step == 12:
@@ -122,8 +125,8 @@ struct Replay:
         if self.step == 14 or self.step == 15:
             # One Pause click, a redraw, then another click at exactly
             # the same point. A repeated shortcut must be harmless too.
-            assert_equal(frame.semantics.node_for_id(PAUSE).enabled, self.step == 14)
-            assert_equal(frame.semantics.node_for_id(SHARE).enabled, self.step == 15)
+            assert_equal(frame.semantics.node_for_id(view.control_id(PAUSE)).enabled, self.step == 14)
+            assert_equal(frame.semantics.node_for_id(view.control_id(SHARE)).enabled, self.step == 15)
             _click(view, 202, -87)
             if self.step == 15:
                 external_call["scratchpad_key", NoneType](Int32(ord("u")))
@@ -136,8 +139,9 @@ struct Replay:
         elif self.step == 10 or self.step == 15:
             _click(view, 78, 104)
         elif self.action != IDLE:
-            assert_true(frame.semantics.node_for_id(self.action).enabled)
-            external_call["moxi_lifecycle_press", NoneType](Int32(self.action))
+            var control = view.control_id(self.action)
+            assert_true(frame.semantics.node_for_id(control).enabled)
+            external_call["moxi_lifecycle_press", NoneType](Int32(control))
         return True
 
     def capture(self, var name: String):
@@ -156,6 +160,15 @@ struct Replay:
             self.capture(String("step-", self.step, ".png"))
             self.step += 1
             return
+        if self.step == 4 or self.step == 8:
+            # Recalling the same coral swatch still opens a distinct review.
+            assert_true(view.shown != NO_REQUEST and not app.w.a.stale())
+            assert_equal(view.shown, app.w.a.pending)
+            if self.step == 4:
+                self.held_request = view.shown
+            else:
+                assert_true(self.held_request != NO_REQUEST and self.held_request != view.shown)
+            external_call["color_review_probe", NoneType](Int32(self.step == 8))
         if self.step == 9:
             _mouse(view, 139, 104, True)
         if self.step == 6 or self.step == 8:
