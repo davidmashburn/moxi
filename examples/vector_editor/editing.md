@@ -485,7 +485,9 @@ For example, a fill of `#204080` picks up `#23437d` but leaves `#244080` alone. 
 
    For one selected object, **Anchor** gives you the same nine choices. Turn it off to pick a point on the page.
 
-   With **Each object** on and more than 128 objects selected, the blue preview samples the selection and shows the count in the title. **Copy** and **Apply** still transform the whole selection in one undo step.
+   With **Each object** on and more than 128 objects selected, the blue preview samples the selection and shows the count in the title. When available, **Copy** and **Apply** transform the whole selection in one undo step.
+
+   To rotate thousands of dots in place, use **Apply**. It can change up to 65,536 dots at once. Longer strokes and curves use that allowance faster. If the selection exceeds the copy limits, **Copy**, **Grid** and **Radial** are disabled. Use a smaller selection to duplicate the artwork. Older builds that restrict **Apply** to the copy limits cannot replay larger edits.
 4. Choose **Grid** for up to eight rows by eight columns. The original occupies the first cell. Each gap is a percentage of the motif's painted width or height, from −50% to 150%. Choose **Radial** for 3–16 positions around a center. Tap **Copy** to create individually editable objects. Undo removes all new copies together. There is no persistent link between copies.
 
    For a textile layout, tap **Straight** to cycle to **Brick rows** or **Brick cols**. Every second row shifts right by half a column pitch, or every second column shifts down by half a row pitch. Pitch includes the gap. Ink leaves the original in the first cell. The last row or column can extend beyond the page.
@@ -545,7 +547,7 @@ Canceling a preview leaves the previous settings available. Undo and redo change
 | Draw behind | Up to 65,536 existing layer positions. An opaque pressure stroke on an opaque layer can keep 600,000 samples. Fill or translucent underpainting stops at 16,384. Oversized mirror groups fall back to the original beneath the artwork. |
 | Freehand Width | 32,768 samples per stroke for profile preview. The clipboard holds up to two arrays of 32,768 Float64 values. Width history charges the allocated sample capacity plus per-entry overhead against 2,097,152 Float64 words. |
 | Align | At most 65,536 objects and 524,288 freehand samples. The synchronous sort and publication can exceed a display frame. Only changed axis positions enter history. |
-| Transform | Up to 4,096 objects and 65,536 points, counting authored samples, knots and derived curve samples together. Apply retains alternate geometry within a 16 MiB budget. A shared pivot costs 39 bytes (64 with Stretch parameters) plus four bytes per slot in the journal. Each object uses a 48-byte header plus 20 bytes per slot, including the exact pivot used for replay. |
+| Transform | **Apply** allows up to 65,536 objects and a 3 MiB source estimate. **Copy** allows 4,096 objects and a 2 MiB estimate. Both allow up to 65,536 points, counting authored samples, knots and derived curve samples together. Apply retains alternate geometry within a 16 MiB budget. A shared pivot costs 39 bytes (64 with Stretch parameters) plus four bytes per slot in the journal. Each object uses a 48-byte header plus 20 bytes per slot, including the exact pivot used for replay. |
 | Along | Up to 64 selected objects, one continuous guide with at most 16,384 flattened points and a motif of up to 4,096 author points or knots. The preview holds 2–64 placements, at most 256 new objects and 32,768 author and flattened points combined. The 2 MiB copy record and document limits also apply. |
 | Grid and radial copies | Copy limits cover all additions together. Encoded copies must also fit a 2 MiB record and document limits. |
 | Cut and Join | Alternate paths and any appended tail charge a 262,144-knot history budget, including allocation capacity and per-entry overhead. |

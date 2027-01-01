@@ -28,30 +28,47 @@ On an 11-inch iPad Pro simulator, I opened the generated 88,096,767-byte file, d
 
 The [workspace measurements](workspace.md) document the earlier cache, culling and synchronous query comparisons. Their total times should be compared with like-for-like work. A fast pointer callback alone can mean that work was deferred.
 
-### Transform 4,096 pressure strokes
+### Transform up to 65,536 objects
 
-To turn and enlarge a full selection, Ink can share a pivot or use a separate
-painted center for each stroke. This test uses 16 samples per stroke, a total
-of 65,536 points, rotated 37° and scaled to 125%. These are median wall times
-on an Apple M4 after one warm-up pair and nine alternating pairs.
+A selection of dots can cost more to transform than a drawing with the same
+number of samples in long strokes. Each mark has its own geometry, position
+in the layer and entry in the visibility cache. Ink now refreshes the
+combined bounds of a 32-mark block once per consecutive run of edits in that
+block. It can also skip a directory lookup when a mark's slot number matches
+its position in the layer.
 
-| Pivot | Apply | Replay | Command bytes before framing | Temporary pivot array |
-| --- | ---: | ---: | ---: | ---: |
-| Shared | 1.48 ms | 1.48 ms | 16,423 | 0 B |
-| Per object | 1.77 ms | 1.55 ms | 81,968 | 65,536 B |
+Each case below rotates 65,536 pressure samples by 37° and scales them to
+125%. Times are median milliseconds on an Apple M4. The two numbers in
+each timing column are before and after the cache changes.
 
-Both edits charged 1,933,568 bytes to geometry history. This charge covers
-retained geometry and bookkeeping, and excludes transient allocations and
-the rest of the document. Ink records the resolved pivots so a change to
-stroke bounds in a later version cannot move old edits on reload.
+| Selection | Pivot | Apply (ms) | Replay (ms) | History bytes | Command bytes | Pivot array bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4,096 strokes of 16 samples | Shared | 2.39 → 2.35 | 2.41 → 2.63 | 1,933,568 | 16,423 | 0 |
+| 4,096 strokes of 16 samples | Per object | 3.03 → 2.69 | 2.57 → 2.68 | 1,933,568 | 81,968 | 65,536 |
+| 32,768 lines | Shared | 11.66 → 9.03 | 11.94 → 9.05 | 4,456,704 | 131,111 | 0 |
+| 32,768 lines | Per object | 11.84 → 9.82 | 12.32 → 9.62 | 4,456,704 | 655,408 | 524,288 |
+| 65,536 dots | Shared | 23.98 → 17.22 | 22.72 → 17.05 | 7,340,288 | 262,183 | 0 |
+| 65,536 dots | Per object | 24.50 → 19.82 | 25.00 → 19.82 | 7,340,288 | 1,310,768 | 1,048,576 |
 
-Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/transform_check.mojo`
-and compare the `BATCH` lines. Apply starts with the selection and matrix ready
-and includes finding individual centers, staging geometry, encoding the command
-and exchanging geometry. Replay starts with the command in memory. Each trial
-checks the geometry after replay and both undos outside the timer. The timings
-exclude opening the panel, drawing the frame and writing to storage. Physical
+The biggest gains were on the lines and dots. Both stroke replays were
+slower in this run. These are local measurements under shared load.
+Even the faster dot edits can take longer than a 60 Hz frame. Physical
 iPad latency remains unmeasured.
+
+History includes retained geometry and bookkeeping. The pivot array is
+temporary. Command sizes exclude framing. Ink records the resolved pivots
+so a later change to stroke bounds cannot move old edits on reload.
+
+Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/transform_check.mojo --bench`
+and compare the `BATCH` lines. The baseline was `b087f988`. We ran the
+baseline, the new build twice, then the baseline again. Each run warms up
+both pivots before nine pairs in alternating order, for 18 measured trials
+per build, selection and pivot. Apply starts with the selection and matrix
+ready and includes finding individual centers, staging geometry, encoding
+the command and exchanging geometry. Replay starts with the command in
+memory. Each trial checks the geometry after replay and both undos outside
+the timer. Timings exclude opening the panel, drawing the frame and writing
+to storage.
 
 ### Eyedropper and Behind on a sparse layer
 
