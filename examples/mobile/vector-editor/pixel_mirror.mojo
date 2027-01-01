@@ -133,7 +133,7 @@ struct PixelMirror(ImplicitlyCopyable):
         h.text(MINIMUM_LABEL,start,row,104,44,minimum^,14,color=paper)
         h.slider(MINIMUM,start+104,row,span-168,44,"Minimum brush size",Float32(self.size.minimum)/100,accent,panel)
         h.control_state(MINIMUM,idle,False)
-        var shaped = self.nib.active()
+        var shaped = self.nib.active() or self.nib.shape.active(self.pattern.brush.tip.active())
         h.button(tip.OPEN,left+rail-60,row,60,44,"Tip","",h.STYLE_TOOL,
                  accent if shaped else panel,chrome if shaped else paper,14)
         h.control_state(tip.OPEN,idle,shaped)

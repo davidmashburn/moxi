@@ -756,7 +756,7 @@ struct PixelJob(Movable):
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
             comptime assert EFFECT+adjust.COUNT <= texture_panel.OPEN
-            comptime assert texture_panel.BACK < gradients.SOLID
+            comptime assert texture_panel.STAMP < gradients.SOLID
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
@@ -1541,8 +1541,10 @@ struct PixelTools(Movable):
 
     def spacing_control(self, left: Float32, y: Float32, width: Float32, idle: Bool,
                         panel: UInt32, paper: UInt32, accent: UInt32):
+        var auto = (self.clone.fixed() or self.mirror.air.active() or self.mirror.nib.active()
+                    or (self.brush_mode() and self.mirror.pattern.brush.tip.active()))
         var label = String("Spacing ",self.spacing,"%") if self.spacing else String(
-            "Auto spacing" if self.clone.fixed() or self.mirror.air.active() or self.mirror.nib.active() else "Spacing off")
+            "Auto spacing" if auto else "Spacing off")
         h.text(7,left,y,104,44,label^,14,color=paper)
         h.slider(SPACING,left+104,y,width-104,44,"Brush spacing",Float32(self.spacing)/MAX_SPACING,accent,panel)
         h.control_state(SPACING,idle,False)
@@ -1595,7 +1597,7 @@ struct PixelTools(Movable):
         var hard = 100 if self.pencil else self.hardness
         h.text(6,left,y+50,112,44,String("Hardness ",hard,"%"),14,color=paper)
         h.slider(HARDNESS,left+112,y+50,size-112,44,"Brush hardness",Float32(hard)/100,accent,panel)
-        h.control_state(HARDNESS,idle and not self.pencil,False)
+        h.control_state(HARDNESS,idle and not self.pencil and not self.mirror.pattern.brush.tip.active(),False)
         var x = left+rail-size
         var opacity_y = bottom-44 if self.compact_mask else y+50
         h.text(4,x,opacity_y,106,44,String("Opacity ",(self.alpha*100+127)//255,"%"),14,color=paper)
@@ -1617,6 +1619,8 @@ struct PixelTools(Movable):
         if self.mirror.expanded:
             self.mirror.controls(left,bottom,rail,idle,self.compact_spacing,
                                  not self.quick and self.mask_layer < 0,chrome,panel,paper,accent)
+            if self.mirror.pattern.expanded and self.mirror.pattern.brush.tip.active():
+                self.spacing_control(left,bottom-94,rail,idle,panel,paper,accent)
             return
         if self.quick or self.mask_layer >= 0:
             self.mask_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
@@ -1693,7 +1697,7 @@ struct PixelTools(Movable):
                 start += 40
             h.slider(HARDNESS,left+start,y,end-start,44,"Brush hardness",
                      Float32(1) if pencil else Float32(self.hardness)/100,accent,panel)
-            h.control_state(HARDNESS,idle and not pencil,False)
+            h.control_state(HARDNESS,idle and not pencil and not (symmetry and self.mirror.pattern.brush.tip.active()),False)
         if self.marquee.region.active() and self.marquee.armed:
             self.marquee.mode_controls(left,bottom-144,rail,idle,chrome,panel,paper,accent)
         elif self.marquee.region.active():
