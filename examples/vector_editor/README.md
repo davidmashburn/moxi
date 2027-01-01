@@ -299,18 +299,27 @@ even when disabled. **Reset corners** restores the original shape, and
 **Apply transform** commits one undoable edit. Large stretches can exceed
 the tile or memory limit. For a smaller area, use **Copy to layer** first.
 
-Use **Move layer → Scale** to resize the whole layer around its center,
-including off-page pixels. To change only how large the image looks on
-screen, use **Zoom** instead.
+Use **Move layer → Scale** to resize the whole layer, including off-page
+pixels. To change only how large the image looks on screen, use **Zoom**.
 
-Choose **Drag** to show the resize frame. Drag a corner toward or away
-from the center. Side handles appear when there’s room between the
-corners. With **Link** on, every handle keeps the original proportions.
-Turn it off to stretch both dimensions independently with a corner
-or change just one dimension with a side handle.
+Scaling keeps the center fixed by default. Choose **Pin** to hold a corner
+or the middle of an edge in place. For example, choose **Top left** to
+keep an image aligned with the page margins as you shrink it. The pin
+applies to drags, sliders and typed sizes. Change it to reposition the
+preview at the same size. **100%** keeps your pin. Each new Scale session
+starts at **Center**.
 
-If a corner is hidden, start on the canvas in the same quarter of the
-frame, away from the other handles. Ink follows the distance you drag.
+Choose **Drag** to show the resize frame. A square with a cross marks an
+off-center pin. Drag one of the round handles on the free edges. Side
+handles appear when there’s room between the corners. With **Link** on,
+every handle keeps the original proportions. Turn it off to stretch both
+dimensions independently with a corner or change just one dimension
+with a side handle.
+
+If a corner is hidden, start on the canvas away from the other handles.
+Ink moves the nearest free corner on your side of the frame. If you
+pinned a corner, dragging anywhere away from the handles moves its
+opposite.
 The frame and size readout move while the last preview stays in place.
 Release to preview the new pixels. Choose **Drag** again to hide the
 frame and inspect the edges before applying.
@@ -333,7 +342,8 @@ accounting for transparency. Choose **Nearest** to preserve sharp pixel
 art. Every preview starts with the original pixels. The layer mask follows
 even when disabled. Check the dimensions, then choose **Apply transform**.
 Undo restores the original samples and position. The page and other layers
-keep their size.
+keep their size. Earlier versions of Ink can’t replay a recovery journal
+that includes an off-center resize.
 
 With no selection, **Move layer → Trim** removes transparent margins from
 the active layer. Even a faint pixel counts toward the bounds. Hidden color
