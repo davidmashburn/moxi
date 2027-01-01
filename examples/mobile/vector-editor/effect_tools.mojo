@@ -1,4 +1,6 @@
 """Edit whole-layer color effects. Apply keeps the stack editable. Bake commits its visible colors."""
+from moxi.compositing import BlendMode
+import opacity_panel
 from moxi import app_host as h
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
@@ -38,6 +40,8 @@ comptime PICK = RAISE+1
 comptime CHOICES = 12
 comptime BAKE = PICK+CHOICES
 comptime OPACITY = BAKE+1
+comptime BLEND = 1460
+comptime MODE = BLEND+1
 
 
 def _name(kind: Int) -> String:
@@ -80,6 +84,7 @@ struct EffectPanel(Movable):
     var draft: LayerEffects
     var index: Int
     var picking: Bool
+    var choosing_mode: Bool
     var editing: Bool
     var original: Bool
     var source_kelvin: Bool
@@ -102,6 +107,7 @@ struct EffectPanel(Movable):
         self.initial = stack
         self.draft = stack
         self.index = max(0,len(stack)-1)
+        self.choosing_mode = False
         self.picking = not len(stack)
         self.editing = False
         self.original = False
@@ -114,7 +120,7 @@ struct EffectPanel(Movable):
         return LayerEffects() if self.original else self.draft
 
     def can_bake(self) -> Bool:
-        return (not self.original and not self.picking and not self.editing
+        return (not self.original and not self.picking and not self.editing and not self.choosing_mode
                 and not self.bake and len(self.initial) > 0 and self.draft == self.initial)
 
     def begin_bake(mut self, book: Studio) raises:
@@ -145,7 +151,7 @@ struct EffectPanel(Movable):
         var item = stack.get(self.index)
         if not self.editing or item.kind != CURVES:
             raise Error("Select a curve before editing points")
-        stack.replace(self.index,PixelEffect(spec,enabled=item.enabled,opacity=item.opacity))
+        stack.replace(self.index,PixelEffect(spec,enabled=item.enabled,opacity=item.opacity,mode=item.mode))
         self.draft = LayerEffects(stack)
 
     def change(mut self, book: Studio, mut curves: Optional[CurvePanel], id: Int32, x: Float32) raises:
@@ -154,6 +160,18 @@ struct EffectPanel(Movable):
         if self.confirming:
             if id == BACK:
                 self.confirming = False
+            return
+        if self.choosing_mode:
+            if id == BACK:
+                self.choosing_mode = False
+            elif MODE <= Int(id) < MODE+BlendMode.COUNT:
+                var recipe = self.draft.recipe()
+                var chosen = recipe.get(self.index)
+                chosen.mode = BlendMode(Int(id)-MODE)
+                recipe.replace(self.index,chosen)
+                self.draft = LayerEffects(recipe)
+                self.original = False
+                self.choosing_mode = False
             return
         if id == BAKE:
             self.confirming = self.can_bake()
@@ -202,7 +220,7 @@ struct EffectPanel(Movable):
                     var spec = item.levels()
                     if not level_tools.change(spec,self.level_channel,id,x,self.input.value().histogram):
                         return
-                    item = PixelEffect(spec,enabled=item.enabled,opacity=item.opacity)
+                    item = PixelEffect(spec,enabled=item.enabled,opacity=item.opacity,mode=item.mode)
                 elif item.kind == MIXER:
                     if not mixer_tools.OUTPUT <= Int(id) <= mixer_tools.RESET_ALL:
                         return
@@ -211,7 +229,7 @@ struct EffectPanel(Movable):
                         return
                     var mixer = item.mixer()
                     mixer_tools.change(mixer,self.level_channel,id,x)
-                    item = PixelEffect(mixer,enabled=item.enabled,opacity=item.opacity)
+                    item = PixelEffect(mixer,enabled=item.enabled,opacity=item.opacity,mode=item.mode)
                 elif item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
                     exposure.change(item.amount,item.black,id,x)
                 elif item.kind == TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
@@ -230,6 +248,9 @@ struct EffectPanel(Movable):
                 else:
                     return
                 stack.replace(self.index,item)
+            elif id == BLEND:
+                self.choosing_mode = True
+                return
             elif id == OPACITY:
                 item.opacity = Int(h.clamp(x,0,1)*Float32(FULL_OPACITY)+0.5)
                 stack.replace(self.index,item)
@@ -267,6 +288,8 @@ struct EffectPanel(Movable):
             return "Baking effects…"
         if self.confirming:
             return "Bake entire layer?"
+        if self.choosing_mode:
+            return "Effect blend mode"
         if self.original:
             return "Original · No effects"
         if self.picking:
@@ -276,7 +299,10 @@ struct EffectPanel(Movable):
     def controls(self, mut curves: Optional[CurvePanel], left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
         var show_opacity = len(self.draft) > 0 and not self.picking and not self.editing and not self.confirming
-        var top = bottom-Float32(244 if self.picking else 194 if show_opacity else 144)
+        var compact = rail < 460
+        var top = bottom-Float32(244 if self.picking or (compact and show_opacity) else 194 if show_opacity else 144)
+        if self.choosing_mode:
+            top = bottom-Float32(294 if compact else 244)
         h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
         if self.confirming:
             h.text(4,left+4,top,rail-8,30,"Visible effects become pixels.",14,weight=h.WEIGHT_BOLD,color=paper)
@@ -304,6 +330,21 @@ struct EffectPanel(Movable):
                 item = self.draft.recipe().get(self.index)
             except:
                 assert False, "Missing selected effect"
+        if self.choosing_mode:
+            var cols = 3 if compact else 4
+            var width = (rail+4)/Float32(cols)
+            for i in range(BlendMode.COUNT):
+                var mode = BlendMode(i)
+                var selected = item.mode == mode
+                var id = Int32(MODE+i)
+                h.button(id,left+width*Float32(i%cols),top+50*Float32(i//cols),width-4,44,
+                         opacity_panel.label(mode),"",h.STYLE_TOOL,accent if selected else panel,
+                         chrome if selected else paper,14)
+                h.control_state(id,True,selected)
+            var inset = width if compact else Float32(0)
+            h.button(BACK,left+inset,bottom-44,rail-inset,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(BACK,True,False)
+            return
         if self.editing:
             if curves:
                 top = bottom-Float32(244 if rail >= 460 else 344)
@@ -381,7 +422,12 @@ struct EffectPanel(Movable):
         h.button(BAKE,left+3*cell,top+100,cell-4,44,"Bake","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(BAKE,self.can_bake(),False)
         if show_opacity:
-            h.text(5,left+4,top+150,110,44,String("Opacity ",item.opacity,"%"),14,color=paper)
-            h.slider(OPACITY,left+116,top+150,rail-116,44,"Effect opacity",
+            var width = rail if compact else Float32(164)
+            h.button(BLEND,left,top+150,width,44,String("Blend · ",opacity_panel.label(item.mode)),
+                     "",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(BLEND,True,False)
+            var inset = Float32(0 if compact else 168)
+            h.text(5,left+inset+4,bottom-44,110,44,String("Opacity ",item.opacity,"%"),14,color=paper)
+            h.slider(OPACITY,left+inset+116,bottom-44,rail-inset-116,44,"Effect opacity",
                      Float32(item.opacity)/Float32(FULL_OPACITY),accent,panel)
             h.control_state(OPACITY,True,False)
