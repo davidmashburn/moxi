@@ -7,18 +7,24 @@ from ymo.binary import Buf, Reader, bytes_equal
 from ymo.doc import decode_update
 from ymo.journal import Journal
 from live import Live, PAUSE, RECEIVE, SHARE
-from mailbox import create_room
+from mailbox import Mailbox, create_room
 from peers import MAX_FRAME
 from persistence import Persistence
-from replica import DEFAULT_RGB, LEFT_WING, RIGHT_WING
+from replica import Replica, DEFAULT_RGB, LEFT_WING, RIGHT_WING
 from sharing import Grant, Intent
 from visible_update import visible_update, _ANY, _DELETED
 from workspace import A_LEFT, A_RIGHT, A_UNDO, TEAL
 
 
+comptime GRANT_ONLY = 0
+comptime PRIVATE_HEAD = 1
+comptime BOTH_HEADS = 2
+
+
 @fieldwise_init
 struct Held(Movable):
     var intent: Intent
+    var public_head: Int
     var frame: List[UInt8]
 
 
@@ -39,24 +45,32 @@ def _prepare(mut a: Live, mut grant: Grant, action: Int) raises -> Held:
     var before = a._mail.deferred
     _press(a, action)
     assert_equal(a._mail.deferred, before + 1)
+    return _capture(a, grant)
+
+
+@no_inline
+def _capture(a: Live, mut grant: Grant) raises -> Held:
     assert_true(a.online and grant.allows(a._mail, a.member, a.generation))
     a._local.check_current()
     var intent = _current(a, grant)
+    var public_head = a.sent()
     var update = visible_update(a.w.a.replica)
     var frame = Buf()
     a._mail._route._write_header(frame, len(update))
     frame.write_bytes(update)
     assert_true(len(frame.data) <= MAX_FRAME)
-    return Held(intent, frame.as_list())
+    return Held(intent, public_head, frame.as_list())
 
 
 @no_inline
-def _finish(mut a: Live, mut grant: Grant, job: Held, *, grant_only: Bool = False) raises -> Bool:
+def _finish(mut a: Live, mut grant: Grant, job: Held, policy: Int = BOTH_HEADS) raises -> Bool:
     # Even the control authorizes again. It asks only whether sharing is allowed now.
     if not a.online or not grant.allows(a._mail, a.member, a.generation):
         return False
-    if not grant_only:
+    if policy != GRANT_ONLY:
         if job.intent != _current(a, grant):
+            return False
+        if policy == BOTH_HEADS and job.public_head != a.sent():
             return False
         a._local.check_current()
     return a._mail.append_prepared(job.frame)
@@ -107,11 +121,19 @@ def _undo(room: String, svg: String, control: Bool) raises:
     assert_equal(saved.a.replica.color(LEFT_WING), DEFAULT_RGB)
     assert_equal(local._seq, fresh.intent.private_head)
     _inspect(a, 1, 1, List[Int](), 0)
-    assert_equal(_finish(a, grant, old, grant_only=control), control)
+    assert_equal(_finish(a, grant, old, GRANT_ONLY if control else PRIVATE_HEAD), control)
     _press(b, RECEIVE)
     assert_equal(b.seen(), 1 + Int(control))
     assert_equal(b.w.a.replica.color(LEFT_WING), TEAL if control else DEFAULT_RGB)
-    assert_true(_finish(a, grant, fresh))
+    if control:
+        # The bad send changed the base beneath the pending correction.
+        assert_false(_finish(a, grant, fresh))
+        var replacement = _capture(a, grant)
+        assert_true(replacement.intent == fresh.intent)
+        assert_equal(replacement.public_head, fresh.public_head + 1)
+        assert_true(_finish(a, grant, replacement))
+    else:
+        assert_true(_finish(a, grant, fresh))
     var last = 2 + Int(control)
     _inspect(a, last, last, List[Int](), 1)
     if control:
@@ -121,6 +143,78 @@ def _undo(room: String, svg: String, control: Bool) raises:
     assert_equal(b.w.a.replica.color(LEFT_WING), DEFAULT_RGB)
     print(room, "equal vectors, private heads", old.intent.private_head, fresh.intent.private_head,
           "old teal appended", control, "final public head", last, "final RGB payloads 0")
+
+
+@no_inline
+def _observe(room: String, svg: String, a: Live, mut b: Live) raises:
+    # Compare a fresh read of the latest public row and a continuing peer
+    # with the writer, including item identity, not just matching colors.
+    var box = Mailbox(room, svg, a.member, read_only=True)
+    var restored = Replica(1)
+    box.restore_own(restored)
+    _press(b, RECEIVE)
+    assert_equal(box.published, a.sent())
+    assert_equal(b.seen(), a.sent())
+    for wing in [LEFT_WING, RIGHT_WING]:
+        var rgb = a.w.a.replica.color(wing)
+        var version = a.w.a.replica.version(wing)
+        assert_equal(restored.color(wing), rgb)
+        assert_equal(restored.version(wing), version)
+        assert_equal(b.w.a.replica.color(wing), rgb)
+        assert_equal(b.w.a.replica.version(wing), version)
+
+
+@no_inline
+def _retry(room: String, svg: String, policy: Int) raises:
+    create_room(room, svg)
+    var a = Live(room, svg, 1)
+    var b = Live(room, svg, 2)
+    var grant = Grant()
+    var initial = _prepare(a, grant, SHARE)
+    assert_true(_finish(a, grant, initial, policy))
+    var stale = Mailbox(room, svg, a.member)
+    var empty = Replica(1)
+    stale.restore_own(empty)
+    var paint = _prepare(a, grant, A_LEFT)
+    assert_equal(paint.public_head, 1)
+    assert_true(_finish(a, grant, paint, policy))
+    _inspect(a, 2, 2, [TEAL], 0)
+    _observe(room, svg, a, b)
+
+    # Losing the mailbox's own bookkeeping is a different failure. Even
+    # if the cached head matches, the original SQLite check must refuse.
+    swap(stale, a._mail)
+    var refused = False
+    try:
+        _ = _finish(a, grant, paint, policy)
+    except err:
+        assert_equal(String(err), String("Another writer changed this mailbox. Reopen the room."))
+        refused = True
+    swap(stale, a._mail)
+    assert_true(refused)
+    _inspect(a, 2, 2, [TEAL], 0)
+
+    # Drop the caller's acknowledgment after the mailbox returned success.
+    # Deliver exactly the same held completion, with no intervening edit.
+    assert_true(paint.intent == _current(a, grant))
+    var duplicate = policy == PRIVATE_HEAD
+    assert_equal(_finish(a, grant, paint, policy), duplicate)
+    var head = 2 + Int(duplicate)
+    _inspect(a, head, head, [TEAL], 0)
+    var db = Journal(a._mail._outbox, expected=a._mail._mine, read_only=True)
+    assert_true(bytes_equal(db.read(2, a.member), paint.frame))
+    assert_true(bytes_equal(db.read(head, a.member), paint.frame))
+    _observe(room, svg, a, b)
+
+    var next_paint = _prepare(a, grant, A_RIGHT)
+    assert_equal(next_paint.public_head, head)
+    assert_equal(next_paint.intent.private_head, paint.intent.private_head + 1)
+    assert_true(_finish(a, grant, next_paint, policy))
+    assert_false(_finish(a, grant, paint, policy))
+    _inspect(a, head + 1, head + 1, [TEAL, TEAL], 0)
+    _observe(room, svg, a, b)
+    print(room, "duplicate appended", duplicate, "heads 2", head, head + 1,
+          "stale mailbox refused, public and peer versions match")
 
 
 @no_inline
@@ -179,3 +273,5 @@ def main() raises:
     _undo("grant-only", svg, True)
     _undo("revision-checked", svg, False)
     _transitions(svg)
+    _retry("retry-private", svg, PRIVATE_HEAD)
+    _retry("retry-both", svg, BOTH_HEADS)
