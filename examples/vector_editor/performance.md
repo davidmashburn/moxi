@@ -28,6 +28,31 @@ On an 11-inch iPad Pro simulator, I opened the generated 88,096,767-byte file, d
 
 The [workspace measurements](workspace.md) document the earlier cache, culling and synchronous query comparisons. Their total times should be compared with like-for-like work. A fast pointer callback alone can mean that work was deferred.
 
+### Transform 4,096 pressure strokes
+
+To turn and enlarge a full selection, Ink can share a pivot or use a separate
+painted center for each stroke. This test uses 16 samples per stroke, a total
+of 65,536 points, rotated 37° and scaled to 125%. These are median wall times
+on an Apple M4 after one warm-up pair and nine alternating pairs.
+
+| Pivot | Apply | Replay | Command bytes before framing | Temporary pivot array |
+| --- | ---: | ---: | ---: | ---: |
+| Shared | 1.48 ms | 1.48 ms | 16,423 | 0 B |
+| Per object | 1.77 ms | 1.55 ms | 81,968 | 65,536 B |
+
+Both edits charged 1,933,568 bytes to geometry history. This charge covers
+retained geometry and bookkeeping, and excludes transient allocations and
+the rest of the document. Ink records the resolved pivots so a change to
+stroke bounds in a later version cannot move old edits on reload.
+
+Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/transform_check.mojo`
+and compare the `BATCH` lines. Apply starts with the selection and matrix ready
+and includes finding individual centers, staging geometry, encoding the command
+and exchanging geometry. Replay starts with the command in memory. Each trial
+checks the geometry after replay and both undos outside the timer. The timings
+exclude opening the panel, drawing the frame and writing to storage. Physical
+iPad latency remains unmeasured.
+
 ### Eyedropper and Behind on a sparse layer
 
 A cached group of 32 marks can often be ruled out with one bounds test.

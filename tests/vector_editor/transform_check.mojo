@@ -392,6 +392,51 @@ def measure(source: Studio, slots: List[Int], label: String) raises:
           "curve_samples",stage.curve_samples_used)
 
 
+def measure_apply(mut book: Studio, slots: List[Int], matrix: Affine,
+                  before: UInt64, each: Bool, trial: Int) raises:
+    # Start after opening the panel. Measure the edit without UI refresh or I/O.
+    var start = perf_counter_ns()
+    var pivots = List[Pivot](capacity=len(slots) if each else 0)
+    if each:
+        for slot in slots:
+            pivots.append(Pivot.center(book.bounds(slot)))
+    var stage = stage_transform(book,slots,matrix,replacing=True,pivots=pivots)
+    var frame = transform_wire.encode(slots,book.current_layer,matrix,pivots)
+    book.replace_geometry(slots,stage^,book.current_layer)
+    var elapsed = Int(perf_counter_ns()-start)
+    assert len(frame) == (48+20*len(slots) if each else 39+4*len(slots))
+    var after = digest(book,len(slots))
+    assert after != before
+    var history = book.geometry_bytes
+    book.undo()
+    assert digest(book,len(slots)) == before
+    start = perf_counter_ns()
+    transform_wire.decode(book,frame)
+    var replay = Int(perf_counter_ns()-start)
+    assert digest(book,len(slots)) == after and book.geometry_bytes == history
+    book.undo()
+    assert digest(book,len(slots)) == before
+    if trial > 0:
+        print("BATCH",trial,"each",Int(each),"edit_ns",elapsed,"replay_ns",replay,
+              "pivot_B",pivots.capacity()*size_of[Pivot](),"wire_B",len(frame),"history_B",history)
+
+
+def batch_performance() raises:
+    var book = Studio()
+    var slots = List[Int](capacity=4096)
+    for i in range(4096):
+        var points = List[InkVertex](capacity=16)
+        for j in range(16):
+            points.append(InkVertex(Float64(20*(i%64)+j),Float64(20*(i//64)+j%4),1+Float64(j)/8))
+        book.append_mark(Mark(points^,0xAABBCC99))
+        slots.append(i)
+    var matrix = selection_transform(book,slots,37,1.25)
+    var before = digest(book,len(slots))
+    for i in range(10):
+        measure_apply(book,slots,matrix,before,i%2==0,i)
+        measure_apply(book,slots,matrix,before,i%2!=0,i)
+
+
 def performance() raises:
     var dots = Studio()
     var slots = List[Int]()
@@ -711,6 +756,7 @@ def main() raises:
     safety()
     wire_safety()
     performance()
+    batch_performance()
     if len(argv())>1 and argv()[1] == "--export":
         export_fixtures()
     print("TRANSFORM_CHECK PASS")

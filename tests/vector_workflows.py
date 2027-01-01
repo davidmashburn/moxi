@@ -14849,6 +14849,23 @@ def exercise(page, args):
     assert export()==result
     print("Passed per-object corner preview, shared pivot, copy, recenter, apply and recovery")
 
+    # The left pivot includes half of a round stroke's width on each object.
+    stroked_pair = pair_art.replace(b'<path ',b'<path stroke="#441100" stroke-width="10" '
+                                  b'stroke-linejoin="round" stroke-linecap="round" ')
+    load(stroked_pair)
+    initial = export()
+    click("Edit","Box","Select all","Transform","Stretch","Each object","X · Center","Flip X","Apply")
+    mirrored = export()
+    turns = paths(mirrored)
+    check_close(numbers(turns[0]),[150,120,70,120,150,160])
+    check_close(numbers(turns[1]),[590,180,470,180,590,260])
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==mirrored
+    print("Passed painted-edge flip and replay with round outlines")
+
     # Preview a bounded sample, then transform even the objects between samples.
     row = 64
     count = row*row
