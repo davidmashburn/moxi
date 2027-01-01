@@ -6,7 +6,7 @@ SQLite. A separate Yjs reader compares all ten stages with the private
 documents and the editable rows in the saved SVGs.
 
 From the repository root, activate the [Mojo and ymo environment](README.md#run).
-Use Python 3, Node with support for `Array.at` and a cached npm installation
+Use Python 3.11 or later, Node with support for `Array.at` and a cached npm installation
 of Yjs 13.6.33, or set `NODE_PATH` to a directory containing that package.
 The runner works offline and removes its temporary directory.
 
@@ -29,8 +29,8 @@ bash experiments/ink_collab/relay.sh
   by this writer](writer_fork.md). A denied one-shot Receive kept A unchanged.
 - Opening a preview changed no document bytes, outgoing bytes or SVG.
   The dot arrived during review without changing the proposed reflection.
-  Two Accept attempts produced one authorization and one wing. Undo kept the dot. Redo restored the
-  picture with a new item ID. Both final SVGs matched byte for byte.
+  Two Accept attempts produced one authorization and one wing.
+  Undo kept the dot. Redo restored the picture with a new item ID. Both final SVGs matched byte for byte.
 - The first private document held the undone fourth stroke. No checked
   update carried its shape. After Undo the checked update also omitted
   the removed reflection. Deletion records still crossed. A recipient
@@ -83,6 +83,29 @@ other. Checking the target against the restored state required a
 1,836-byte full retry. This control has no additional local work.
 In a general receive, allow extra local edits and require coverage of
 the specified publication’s clocks and deletion ranges.
+
+## Can Pause overtake a send?
+
+[The publication trial](relay_publish.py) models one opening in a
+private SQLite file. A second file holds the public frames. After the
+sender checks its grant and private revision, a competing connection
+tries to commit Pause or Undo. Without a lock, both actions succeeded
+before the older reflected wing became public.
+
+Holding a private write reservation from validation through the public
+commit made the competing action return busy. It succeeded on retry.
+After that success, the older job could no longer send. When the sender
+exited after the public commit, the row survived and a retry against
+the previous public head failed.
+
+The lock orders successful writes. The window must stop queuing sends
+on a Pause request, show that a send already in progress may finish
+and confirm Pause only when it has taken effect. A busy result requires
+retry. The two files do not form one atomic transaction. The test uses
+cooperating writers and checked pictures as opaque data. The
+[native journal check](late_publish.md#a-save-between-the-check-and-the-append)
+repeats the private save collision through ymo and verifies the outgoing
+color frame before releasing the reservation.
 
 ## Limits
 

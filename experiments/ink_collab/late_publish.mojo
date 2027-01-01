@@ -1,15 +1,17 @@
 """Hold a checked color frame across events that happen before its SQLite append."""
 
+from std.ffi import external_call
 from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_false
 from ymo.any import any_at
 from ymo.binary import Buf, Reader, bytes_equal
 from ymo.doc import decode_update
-from ymo.journal import Journal
+from ymo.journal import Journal, Request
+from ymo.lifecycle import new_guid
 from live import Live, PAUSE, RECEIVE, SHARE
 from mailbox import Mailbox, create_room
 from peers import MAX_FRAME
-from persistence import Persistence
+from persistence import Persistence, _DATABASE, _FORMAT, _STREAM, _snapshot
 from replica import Replica, DEFAULT_RGB, LEFT_WING, RIGHT_WING
 from sharing import Grant, Intent
 from visible_update import visible_update, _ANY, _DELETED
@@ -63,7 +65,7 @@ def _capture(a: Live, mut grant: Grant) raises -> Held:
 
 
 @no_inline
-def _finish(mut a: Live, mut grant: Grant, job: Held, policy: Int = BOTH_HEADS) raises -> Bool:
+def _eligible(a: Live, mut grant: Grant, job: Held, policy: Int) raises -> Bool:
     # Even the control authorizes again. It asks only whether sharing is allowed now.
     if not a.online or not grant.allows(a._mail, a.member, a.generation):
         return False
@@ -73,6 +75,13 @@ def _finish(mut a: Live, mut grant: Grant, job: Held, policy: Int = BOTH_HEADS) 
         if policy == BOTH_HEADS and job.public_head != a.sent():
             return False
         a._local.check_current()
+    return True
+
+
+@no_inline
+def _finish(mut a: Live, mut grant: Grant, job: Held, policy: Int = BOTH_HEADS) raises -> Bool:
+    if not _eligible(a, grant, job, policy):
+        return False
     return a._mail.append_prepared(job.frame)
 
 
@@ -265,6 +274,55 @@ def _transitions(svg: String) raises:
     print("Pause, revoke, regrant, out-of-order finish and competing private save rejected")
 
 
+@no_inline
+def _reserved(svg: String) raises:
+    var room = String("reserved")
+    create_room(room, svg)
+    var a = Live(room, svg, 1)
+    var b = Live(room, svg, 2)
+    var grant = Grant()
+    var initial = _prepare(a, grant, SHARE)
+    assert_true(_finish(a, grant, initial))
+    var paint = _prepare(a, grant, A_LEFT)
+
+    # Prepare a distinct, valid private save against the very same base.
+    var other = Persistence(a._local._path, svg)
+    var drawing = other.restore(existing_only=True)
+    drawing.dispatch(A_RIGHT, drawing.a.pending, drawing.generation)
+    assert_equal(drawing.a.replica.color(RIGHT_WING), TEAL)
+    var snapshot = _snapshot(drawing)
+    var base = other._seq
+    var request = Request(_STREAM, 1, base + 1, new_guid())
+    var path = other._path + _DATABASE
+    var rival = Journal(path, expected=other._identity, busy_ms=0)
+    var c_path = path.as_c_string_span()
+    var guard = external_call["ymo_test_lock", Int](c_path.ptr(), other._identity, Int(0))
+    if guard == 0:
+        raise Error("Could not reserve private journal")
+    try:
+        assert_true(_eligible(a, grant, paint, BOTH_HEADS))
+        var blocked = False
+        try:
+            _ = rival._append(request, base, snapshot, _FORMAT)
+        except err:
+            assert_equal(String(err), String("journal append failed or stale revision"))
+            blocked = True
+        assert_true(blocked)
+        assert_equal(rival.head(), base)
+        assert_true(a._mail.append_prepared(paint.frame))
+        var public_db = Journal(a._mail._outbox, expected=a._mail._mine, read_only=True)
+        assert_true(bytes_equal(public_db.read(2, a.member), paint.frame))
+        _inspect(a, 2, 2, [TEAL], 0)
+    finally:
+        external_call["ymo_close", NoneType](guard)
+
+    assert_equal(rival._append(request, base, snapshot, _FORMAT), base + 1)
+    assert_true(bytes_equal(rival.read(base + 1, _STREAM), snapshot))
+    _observe(room, svg, a, b)
+    assert_equal(b.w.a.replica.color(RIGHT_WING), DEFAULT_RGB)
+    print("Private reservation blocked a save through public readback. Same save retried OK.")
+
+
 def main() raises:
     var args = argv()
     var svg: String
@@ -275,3 +333,4 @@ def main() raises:
     _transitions(svg)
     _retry("retry-private", svg, PRIVATE_HEAD)
     _retry("retry-both", svg, BOTH_HEADS)
+    _reserved(svg)

@@ -35,8 +35,9 @@ stage("mailbox.mojo", [
 for name in ["live.mojo", "sharing.mojo", "late_publish.mojo"]:
     stage(name, [])
 PY
-"${CC:-cc}" -std=c11 -c "$ymo/native/journal.c" -o "$work/journal.o"
+"${CC:-cc}" -std=c11 -DYMO_FAULT_TEST -c "$ymo/native/journal.c" -o "$work/journal.o"
 nice -n 15 "${MOJO:-mojo}" build -j 1 -O1 -D ASSERT=all -I "$work" -I "$root/src" -I "$ymo" -I "$here" \
     -Xlinker "$work/journal.o" -Xlinker -lsqlite3 "$work/late_publish.mojo" -o "$work/trial"
 cd "$work"
+unset YMO_CRASH
 ./trial "$root/examples/vector_editor/fixtures/moth.svg"

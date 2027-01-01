@@ -74,9 +74,20 @@ just before append. Keep Mailbox’s prefix check and locked append. A
 changed head alone cannot establish which job succeeded. Reconcile the
 current state before deciding whether a replacement is needed.
 
-The private check and public append use separate databases. Another
-process can still write between them. This trial assumes serialized use
-by one artist and covers a competing save **before** that check. It
-doesn't establish exactly-once delivery across restarts or cover simultaneous
-commits or revocation after append. Neither filtering nor Undo erases a prior
-publication. Writer IDs, clocks and deletion ranges remain visible.
+## A save between the check and the append
+
+The two checks alone leave a gap. Separate SQLite databases hold the
+private drawing and public frame. In the final schedule the harness uses
+ymo’s test-only lock to [start a private write transaction](https://www.sqlite.org/lang_transaction.html)
+before validation. A second connection tries to save a teal right wing
+after validation. It has zero busy timeout. That append must fail and
+the private head must stay unchanged. The sender publishes the left wing
+and verifies the exact public bytes before releasing the reservation.
+The same private request then succeeds. The peer sees only the left paint.
+
+This checks real journal calls on one thread. [The relay test](relay.md#can-pause-overtake-a-send)
+models competing Pause and Undo actions and an exit after the public
+commit. A busy action still needs a retry. The reservation orders
+cooperating writes across the two files. It gives neither an atomic
+cross-file commit nor a way to withdraw an earlier publication.
+Writer IDs, clocks and deletion ranges remain visible.
