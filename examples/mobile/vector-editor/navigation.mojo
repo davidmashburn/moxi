@@ -21,6 +21,15 @@ comptime TOUCH = 2
 comptime PEN = 3
 
 
+def available(scale: Float32) -> Int:
+    var keys = Int(shortcuts.NAVIGATION)
+    if scale <= MIN_SCALE:
+        keys &= ~(1 << (shortcuts.KEY_SMALLER-1))
+    if scale >= MAX_SCALE:
+        keys &= ~(1 << (shortcuts.KEY_LARGER-1))
+    return keys
+
+
 struct Hand(ImplicitlyCopyable):
     var active: Bool
     var grid: Bool
@@ -111,12 +120,30 @@ struct Hand(ImplicitlyCopyable):
             h.line(low,y-0.5,high,y-0.5,1,0xFFFFFF42)
             h.line(low,y+0.5,high,y+0.5,1,0x00000030)
 
-    def controls(self, pixels: Bool, scale: Float32, width: Float32, top: Float32, bottom: Float32,
+    def shortcut(mut self, mut camera: Camera, scale: Float32, key: Int32):
+        if self.active and key == shortcuts.KEY_ESCAPE:
+            self.action(camera,scale,DONE)
+        elif self.source == IDLE:
+            if key == shortcuts.KEY_HAND:
+                if self.active:
+                    self.action(camera,scale,DONE)
+                else:
+                    self.enter(camera)
+            elif key == shortcuts.KEY_FIT:
+                self.action(camera,scale,FIT)
+            elif key == shortcuts.KEY_ACTUAL:
+                self.action(camera,scale,ACTUAL)
+            elif key == shortcuts.KEY_LARGER:
+                self.action(camera,scale,LARGER)
+            elif key == shortcuts.KEY_SMALLER:
+                self.action(camera,scale,SMALLER)
+
+    def controls(self, pixels: Bool, held: Bool, scale: Float32, width: Float32, top: Float32, bottom: Float32,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var idle = self.source == IDLE
         var keys = 1 << (shortcuts.KEY_ESCAPE-1)
-        if idle:
-            keys |= 1 << (shortcuts.KEY_FIT-1)
+        if idle and not held:
+            keys |= available(scale) | (1 << (shortcuts.KEY_FIT-1))
         shortcuts.publish(keys)
         var rail = min(width-16,Float32(460))
         var left = (width-rail)/2

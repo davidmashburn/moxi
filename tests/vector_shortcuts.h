@@ -16,7 +16,11 @@ enum {
     MOXI_INK_COMMAND_DUPLICATE = 12,
     MOXI_INK_COMMAND_DELETE = 13,
     MOXI_INK_COMMAND_ESCAPE = 14,
-    MOXI_INK_COMMAND_COUNT = 15
+    MOXI_INK_COMMAND_HAND = 15,
+    MOXI_INK_COMMAND_LARGER = 16,
+    MOXI_INK_COMMAND_SMALLER = 17,
+    MOXI_INK_COMMAND_ACTUAL = 18,
+    MOXI_INK_COMMAND_COUNT = 19
 };
 enum { MOXI_INK_COMMAND_ALL = (1u << (MOXI_INK_COMMAND_COUNT - 1)) - 1 };
 static inline MoxiInkBinding moxi_ink_command_binding(MoxiInkCommand command) {
@@ -35,6 +39,10 @@ static inline MoxiInkBinding moxi_ink_command_binding(MoxiInkCommand command) {
         case MOXI_INK_COMMAND_DUPLICATE: return (MoxiInkBinding){'d', MOXI_INK_KEY_COMMAND, command};
         case MOXI_INK_COMMAND_DELETE: return (MoxiInkBinding){127, 0, command};
         case MOXI_INK_COMMAND_ESCAPE: return (MoxiInkBinding){27, 0, command};
+        case MOXI_INK_COMMAND_HAND: return (MoxiInkBinding){'h', 0, command};
+        case MOXI_INK_COMMAND_LARGER: return (MoxiInkBinding){'=', 0, command};
+        case MOXI_INK_COMMAND_SMALLER: return (MoxiInkBinding){'-', 0, command};
+        case MOXI_INK_COMMAND_ACTUAL: return (MoxiInkBinding){'1', 0, command};
         default: return (MoxiInkBinding){0, 0, MOXI_INK_COMMAND_NONE};
     }
 }

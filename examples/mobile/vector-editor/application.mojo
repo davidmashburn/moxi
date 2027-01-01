@@ -628,6 +628,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var focused: Bool
     var outlines: Bool
     var outline_cache: Bool
+    var contacts: h.ActiveContacts
     var hand: nav.Hand
     var zoom_editing: Bool
     var zoom_text: String
@@ -754,6 +755,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.camera = Camera()
         self.zoom_editing = False
         self.zoom_text = String()
+        self.contacts = h.ActiveContacts()
         self.hand = nav.Hand()
         self.history_tap = HistoryTap()
         self.paper_top = 0
@@ -1106,7 +1108,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if result >= files.FILE_EXPORT_SAVED:
             files.acknowledge_hosted_file_export()
         if self.hand.active:
-            self.hand.controls(painting,page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
+            self.hand.controls(painting,self.contacts.active(),page.scale,width,top,bottom,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         var idle = not self.busy() and not self.camera.navigating and self.journal.status != log.WAITING
@@ -1135,6 +1137,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if painting:
             keys &= ~((1 << (shortcuts.KEY_NODES-1)) | (1 << (shortcuts.KEY_PEN-1))
                       | (1 << (shortcuts.KEY_BOX-1)))
+        keys &= ~shortcuts.NAVIGATION | (nav.available(page.scale) if self.can_navigate() else 0)
         if not self.studio.cursor or not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_UNDO-1))
         if not self.studio.can_redo() or not self.journal.writable():
@@ -5188,6 +5191,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 or (self.on_pixels() and self.pixel.marquee.region.active())
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
 
+    def can_navigate(self) -> Bool:
+        return not (self.focused or self.file_menu or self.showing_layers or self.showing_brushes
+                    or self.pen.draft.count() or self.eraser.finishing or self.camera.tracking or self.contacts.active())
+
     def shortcut(mut self, key: Int32):
         if (self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
             self.cancel()
@@ -5261,6 +5268,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.action(POINTS, 0)
         elif key == shortcuts.KEY_FIT:
             self.camera = Camera()
+        elif shortcuts.KEY_HAND <= Int(key) <= shortcuts.KEY_ACTUAL and self.can_navigate():
+            self.hand.shortcut(self.camera,self.page.scale,key)
         elif key == shortcuts.KEY_LAYERS:
             self.focused = False
             self.action(LAYERS, 0)
@@ -6081,6 +6090,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.guides.place(sample,self.page.width,self.page.height,self.page.scale,end)
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
+        self.contacts.pointer(kind,id)
         if kind == h.MEMORY_PRESSURE:
             self.trim()
             return
@@ -6089,9 +6099,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.hand.active:
             if kind == h.ACTION or kind == h.SEMANTIC_ACTION:
                 self.hand.action(self.camera,self.page.scale,id)
-            elif kind == h.SHORTCUT:
-                if id == shortcuts.KEY_ESCAPE or id == shortcuts.KEY_FIT:
-                    self.hand.action(self.camera,self.page.scale,Int32(nav.DONE if id == shortcuts.KEY_ESCAPE else nav.FIT))
+            elif kind == h.SHORTCUT and (id == shortcuts.KEY_ESCAPE or not self.contacts.active()):
+                self.hand.shortcut(self.camera,self.page.scale,id)
             elif kind == h.POINTER_CANCEL:
                 if self.hand.source != nav.PEN:
                     self.hand.point(self.camera,Contact(Int(id),x,y),self.hand.source,False,False,True)
@@ -6500,6 +6509,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         return tilt_nib(Float64(event.altitude),Float64(event.azimuth-self.page.view.angle),event.flags)
 
     def ink_input(mut self, event: h.InkInput):
+        self.contacts.ink(event)
         if self.hand.active:
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
                     (event.phase == h.INK_UPDATE or event.phase == h.INK_END or

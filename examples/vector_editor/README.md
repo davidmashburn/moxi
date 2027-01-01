@@ -941,6 +941,11 @@ Use [compound paths](editing.md#make-a-hole-or-group-separate-outlines) to cut a
 
 In **Layers**, use ↑ and ↓ to select a neighbor or [arrange whole layers](editing.md#arrange-layers) with Raise, Lower, Top and Bottom.
 
+For keyboard navigation, press **H** to enter Pan and **H** again to
+return to your tool. Use **=** to zoom in, **−** (the minus key) to zoom
+out or **1** for actual size. These zoom keys also work directly on the
+drawing canvas. Finish typing in any text field first.
+
 With a hardware keyboard, focus the canvas. Use B for the brush, E for the eraser, P for Pen, V for Box, N for nodes, ⌘D to duplicate, Delete to remove the selection, Escape to cancel a draft or dismiss editing, L for layers, Tab for focus mode, ⌘0 for Fit, ⌘Z and ⇧⌘Z for history and ⇧⌘E for Plain SVG. Commands depend on the current tool, focus and document state.
 
 ## Draw the marigold

@@ -69,6 +69,45 @@ struct InkInput(ImplicitlyCopyable):
     var flags: UInt32
 
 
+struct ActiveContacts(Movable):
+    """Track held contacts even when a tool declines the press.
+
+    Pointer and touch events share a cancel channel. Pen IDs occupy their
+    own namespace. Predictions and late pressure corrections are not presses.
+    """
+    var _pointers: List[Int]
+    var _pens: List[Int]
+
+    def __init__(out self):
+        self._pointers = List[Int]()
+        self._pens = List[Int]()
+
+    def active(self) -> Bool:
+        return len(self._pointers) != 0 or len(self._pens) != 0
+
+    @staticmethod
+    def _update(mut ids: List[Int], id: Int, pressed: Bool):
+        for i in range(len(ids)):
+            if ids[i] == id:
+                if not pressed:
+                    _ = ids.pop(i)
+                return
+        if pressed:
+            ids.append(id)
+
+    def pointer(mut self, kind: Int32, id: Int32):
+        if kind == POINTER_DOWN or kind == TOUCH_BEGIN:
+            Self._update(self._pointers,Int(id),True)
+        elif kind == POINTER_UP or kind == TOUCH_END or kind == POINTER_CANCEL:
+            Self._update(self._pointers,Int(id),False)
+
+    def ink(mut self, event: InkInput):
+        if event.phase == INK_CANCEL:
+            Self._update(self._pens,Int(event.pointer_id),False)
+        elif (event.flags & INK_PREDICTED) == 0 and (event.phase == INK_BEGIN or event.phase == INK_END):
+            Self._update(self._pens,Int(event.pointer_id),event.phase == INK_BEGIN)
+
+
 def is_button_press(kind: Int32, value: Float32) -> Bool:
     """Direct controls deliver ACTION. A semantic event carries an action code in x."""
     return kind == ACTION or (kind == SEMANTIC_ACTION and value == ACTION_PRESS)

@@ -957,6 +957,30 @@ int main(void) {
     moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_FIT, 0, 0);
     assert(!frame(0) && ink_points == 2 && first_ink_x == 100 && first_ink_y == 180);
     assert(first_ink_width == 6 && ink_records == 2);
+    assert(ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_HAND));
+    // A press outside the drawing surface starts no tool, but must still
+    // gate zoom and Pan until both contacts with the same ID are gone.
+    hand.phase=MOXI_INK_BEGIN; hand.y=0; hand.sample_id++;
+    moxi_app_ink_input(&hand);
+    moxi_app_input(MOXI_HOST_POINTER_DOWN, 71, 110, 0);
+    moxi_app_input(MOXI_HOST_POINTER_UP, 71, 110, 0);
+    assert(!frame(0) && !(ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_HAND)));
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_LARGER, 0, 0);
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_HAND, 0, 0);
+    assert(!frame(0) && first_ink_width == 6 && ink_records == 2);
+    hand.phase=MOXI_INK_CANCEL;
+    moxi_app_ink_input(&hand);
+    assert(!frame(0) && (ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_HAND)));
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_SMALLER, 0, 0);
+    assert(!frame(0) && first_ink_width == 3);
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_HAND, 0, 0);
+    assert(!frame(0) && !(ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_BRUSH)));
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_LARGER, 0, 0);
+    assert(!frame(0) && first_ink_width == 6);
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_HAND, 0, 0);
+    assert(!frame(0) && (ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_BRUSH)));
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_FIT, 0, 0);
+    assert(!frame(0) && ink_records == 2 && first_ink_x == 100);
     MoxiInkSample s = {.pointer_id=11, .sample_id=1, .phase=MOXI_INK_BEGIN,
         .timestamp=1, .x=10, .y=201, .pressure=.3f, .flags=MOXI_INK_PENCIL | MOXI_INK_PRESSURE};
     moxi_app_ink_input(&s);

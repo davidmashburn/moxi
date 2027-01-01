@@ -58,6 +58,10 @@ weakly. Ink currently declares the following bindings on Apple platforms.
 | 12 | Duplicate selection | Command D |
 | 13 | Delete selection | Delete |
 | 14 | Cancel Pen draft, dismiss panel or exit editing | Escape |
+| 15 | Toggle Pan | H |
+| 16 | Zoom in | = |
+| 17 | Zoom out | - |
+| 18 | Actual size | 1 |
 
 Enable only available operations using `enabledMask` and
 `moxi_ink_command_mask(command)`. Reassigning the same
@@ -120,7 +124,7 @@ helper bypasses that missing path through existing semantic app actions.
 
 Verified on the local Apple Silicon host with the installed Xcode SDK:
 
-- C17 ASan/UBSan test: 4,096 logical key/modifier pairs, 3,670,016 mask/focus/text/
+- C17 ASan/UBSan test: 4,096 logical key/modifier pairs, 75,497,472 mask/focus/text/
   gesture/foreground combinations, all 256 physical latch identities with
   repeated begin, consumed release, cancellation/reset, invalid and null input.
 - Real headless Mac Catalyst UIKit command construction and copies, per-command

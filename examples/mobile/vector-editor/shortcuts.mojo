@@ -15,7 +15,12 @@ comptime KEY_BOX = 11
 comptime KEY_DUPLICATE = 12
 comptime KEY_DELETE = 13
 comptime KEY_ESCAPE = 14
-comptime ALL = (1 << KEY_ESCAPE)-1
+comptime KEY_HAND = 15
+comptime KEY_LARGER = 16
+comptime KEY_SMALLER = 17
+comptime KEY_ACTUAL = 18
+comptime ALL = (1 << KEY_ACTUAL)-1
+comptime NAVIGATION = ALL ^ ((1 << KEY_ESCAPE)-1)
 
 
 def publish(mask: Int):
@@ -34,4 +39,8 @@ def publish(mask: Int):
         h.shortcut(KEY_DUPLICATE, ord("d"), h.SHORTCUT_PRIMARY, "Duplicate Selection")
         h.shortcut(KEY_DELETE, h.SHORTCUT_DELETE, 0, "Delete Selection")
         h.shortcut(KEY_ESCAPE, h.SHORTCUT_ESCAPE, 0, "Cancel or Dismiss")
+        h.shortcut(KEY_HAND, ord("h"), 0, "Toggle Pan")
+        h.shortcut(KEY_LARGER, ord("="), 0, "Zoom In")
+        h.shortcut(KEY_SMALLER, ord("-"), 0, "Zoom Out")
+        h.shortcut(KEY_ACTUAL, ord("1"), 0, "Actual Size")
     h.enable_shortcuts(mask)
