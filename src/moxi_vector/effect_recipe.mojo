@@ -1,11 +1,13 @@
 """Canonical layer effect recipes shared by drawing snapshots and edit records.
 
 Bottom entry first. Bit 7 hides an entry. Bit 6 adds one opacity byte
-(0–99) after the type. Full strength retains the original layout. The two
+(0–99) after the type. Bit 5 adds a non-normal blend mode byte after
+any opacity. Normal at full strength retains the original layout. The two
 little-endian u16 fields are either original and intended kelvins or a
 biased amount and black level. Levels, Curves and Channel Mixer carry
 their own settings instead. Only version 5 snapshots use fixed slots and zero padding.
 """
+from moxi.compositing import BlendMode
 from moxi.pixel_effects import (MAX_EFFECTS, PixelEffects, PixelEffect, LayerEffects,
                                  TEMPERATURE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES, MIXER, FULL_OPACITY)
 from moxi.pixel_temperature import PixelTemperature
@@ -15,11 +17,12 @@ from .wire import append_unsigned as _put, read_unsigned as _read
 
 comptime HIDDEN = UInt8(128)
 comptime PARTIAL = UInt8(64)
+comptime BLENDED = UInt8(32)
 comptime ENTRY_BYTES = 5
 comptime RECIPE_BYTES = 1+MAX_EFFECTS*ENTRY_BYTES
 
 
-comptime MAX_RECIPE_BYTES = 1+MAX_EFFECTS*(2+MAX_CURVE_BYTES)
+comptime MAX_RECIPE_BYTES = 1+MAX_EFFECTS*(3+MAX_CURVE_BYTES)
 
 
 def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = False) raises:
@@ -30,11 +33,15 @@ def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = Fa
     for i in range(len(stack)):
         var item = stack.get(i)
         var tag = UInt8(item.kind) | (UInt8(0) if item.enabled else HIDDEN)
-        if item.opacity == FULL_OPACITY:
-            data.append(tag)
-        else:
-            data.append(tag | PARTIAL)
+        if item.mode != BlendMode.NORMAL:
+            tag |= BLENDED
+        if item.opacity != FULL_OPACITY:
+            tag |= PARTIAL
+        data.append(tag)
+        if tag & PARTIAL:
             data.append(UInt8(item.opacity))
+        if tag & BLENDED:
+            data.append(UInt8(item.mode.value))
         if item.kind == LEVELS:
             write_levels(data,item.levels())
         elif item.kind == CURVES:
@@ -65,7 +72,7 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
         if at >= len(data):
             raise Error("Missing layer effect")
         var tag = data[at]
-        var kind = Int(tag & ~(HIDDEN | PARTIAL))
+        var kind = Int(tag & ~(HIDDEN | PARTIAL | BLENDED))
         var enabled = (tag & HIDDEN) == 0
         at += 1
         var opacity = FULL_OPACITY
@@ -74,15 +81,23 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
                 raise Error("Invalid effect opacity")
             opacity = Int(data[at])
             at += 1
+        var mode = BlendMode.NORMAL
+        if tag & BLENDED:
+            if padded or at >= len(data):
+                raise Error("Unexpected effect blend mode")
+            mode = BlendMode(Int(data[at]))
+            if not mode.valid() or mode == BlendMode.NORMAL:
+                raise Error("Invalid effect blend mode")
+            at += 1
         if kind == LEVELS or kind == CURVES or kind == MIXER:
             if padded:
                 raise Error("Unexpected tone controls")
             if kind == LEVELS:
-                stack.append(PixelEffect(read_levels(data,at),enabled=enabled,opacity=opacity))
+                stack.append(PixelEffect(read_levels(data,at),enabled=enabled,opacity=opacity,mode=mode))
             elif kind == MIXER:
-                stack.append(PixelEffect(read_mixer(data,at),enabled=enabled,opacity=opacity))
+                stack.append(PixelEffect(read_mixer(data,at),enabled=enabled,opacity=opacity,mode=mode))
             else:
-                stack.append(PixelEffect(read_curves(data,at),enabled=enabled,opacity=opacity))
+                stack.append(PixelEffect(read_curves(data,at),enabled=enabled,opacity=opacity,mode=mode))
             continue
         if len(data)-at < ENTRY_BYTES-1:
             raise Error("Incomplete layer effect")
@@ -90,9 +105,9 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
         var b = Int(_read(data,at+2,2))
         at += ENTRY_BYTES-1
         if kind == TEMPERATURE:
-            stack.append(PixelEffect(kind,0,temperature=PixelTemperature(a,b),enabled=enabled,opacity=opacity))
+            stack.append(PixelEffect(kind,0,temperature=PixelTemperature(a,b),enabled=enabled,opacity=opacity,mode=mode))
         else:
-            stack.append(PixelEffect(kind,a-MAX_EXPOSURE,b-BLACK_LIMIT,enabled=enabled,opacity=opacity))
+            stack.append(PixelEffect(kind,a-MAX_EXPOSURE,b-BLACK_LIMIT,enabled=enabled,opacity=opacity,mode=mode))
     if padded:
         for i in range(at,end):
             if data[i]:

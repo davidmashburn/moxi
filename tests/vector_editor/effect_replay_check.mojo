@@ -1,4 +1,5 @@
 """Layer effect journal replay, compact lengths and copy-budget boundaries."""
+from moxi.compositing import BlendMode
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import (PixelEffects, PixelEffect, LayerEffects, MAX_EFFECTS,
@@ -115,6 +116,7 @@ def main() raises:
     for i in range(len(stack)):
         var entry = stack.get(i)
         entry.opacity = i*13
+        entry.mode = BlendMode(BlendMode.COUNT-1-i)
         stack.replace(i,entry)
     var tones = LayerEffects(stack)
     var change = pixel_wire.effect_change(2,tones)
@@ -122,6 +124,11 @@ def main() raises:
     for invalid in [100,101,255]:
         var bad = change.copy()
         bad[5] = UInt8(invalid)
+        refused(book,cold,bad^)
+    # The mode follows the optional strength. Normal has no mode byte.
+    for invalid in [0,BlendMode.COUNT,255]:
+        var bad = change.copy()
+        bad[6] = UInt8(invalid)
         refused(book,cold,bad^)
     var torn = change.copy()
     while len(torn):

@@ -1,4 +1,5 @@
 """Effects in a history-free drawing with masks, saved selections and empty planes."""
+from moxi.compositing import BlendMode
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_mixer import MixRow, PixelMixer
@@ -74,7 +75,7 @@ def main() raises:
             assert curve.add(j,255-j) == j
         curves[i] = curve
     for i in range(MAX_EFFECTS):
-        stack.replace(i,PixelEffect(curves,enabled=i%2 == 0,opacity=99-i))
+        stack.replace(i,PixelEffect(curves,enabled=i%2 == 0,opacity=99-i,mode=BlendMode(i+1)))
     source.set_effects(1,LayerEffects(stack),source.revision)
     var rich = base.manifest(source)
     assert rich[1] == WITH_TONES
@@ -181,6 +182,25 @@ def main() raises:
         except:
             invalid = True
         assert invalid and index == 0
+    # A mode on its own requires the variable format. Fixed slots may
+    # never consume the next entry as a mode.
+    fading.replace(0,PixelEffect(NEGATIVE,100,mode=BlendMode.MULTIPLY))
+    var blended = LayerEffects(fading)
+    assert blended.needs_variable_recipe()
+    bytes.clear()
+    write_recipe(bytes,blended)
+    assert len(bytes) == 7
+    at = 0
+    assert take_recipe(bytes,at) == blended and at == len(bytes)
+    while len(bytes) < RECIPE_BYTES:
+        bytes.append(0)
+    at = 0
+    failed = False
+    try:
+        _ = take_recipe(bytes,at,padded=True)
+    except:
+        failed = True
+    assert failed and at == 0
     # Exercise the size limit without spare capacity from another plane.
     partial.set_effects(1,LayerEffects(stack),partial.revision)
     var largest = base.manifest(partial)

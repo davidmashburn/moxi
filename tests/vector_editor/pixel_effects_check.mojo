@@ -1,11 +1,13 @@
 """Check every channel value against sequential edits, including hidden RGB."""
+from moxi.compositing import BlendMode
+from moxi.pixel_composite import PixelComposite
 from moxi.pixel_adjustment import (BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE,
                                     MAX_EXPOSURE, BLACK_LIMIT, CLEAR, PixelAdjustment)
 from std.sys import size_of
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import (LayerEffects, LEVELS, CURVES, EFFECT_BYTES, CONTROL_BYTES,
-                                _ToneControls, _Stored, _Compiled, _Stage, STAGE_BYTES, MAP_BYTES,
+                                _ToneControls, _Stored, _Compiled, _Stage, STAGE_BYTES, MAP_BYTES, SOURCE_MAP_BYTES, _ChannelMap,
                                 HUE, SATURATION, GRAYSCALE, THRESHOLD, MIXER,
                                 MIXER_CONTROL_BYTES, TRANSFER_BYTES, _MixerControls)
 from moxi.pixel_mixer import MixRow, PixelMixer
@@ -91,7 +93,66 @@ def check_opacity(stack: PixelEffects) raises:
             assert data[4*j+c] == UInt8((colors[j] >> UInt32(24-8*c)) & 255)
 
 
+def check_modes() raises:
+    assert not PixelEffect(NEGATIVE,100,mode=BlendMode(-1)).valid()
+    assert not PixelEffect(NEGATIVE,100,mode=BlendMode(BlendMode.COUNT)).valid()
+    assert size_of[_ChannelMap]()+32+MAP_BYTES <= SOURCE_MAP_BYTES
+    for code in range(BlendMode.COUNT):
+        var mode = BlendMode(code)
+        # Compile a channel curve both on its own and between RGB stages.
+        var stack = PixelEffects()
+        stack.append(PixelEffect(NEGATIVE,87,mode=mode,opacity=31))
+        var compiled = LayerEffects(stack)
+        if code <= BlendMode.EXCLUSION.value:
+            assert compiled.payload_bytes() == EFFECT_BYTES
+        else:
+            assert compiled.payload_bytes() == EFFECT_BYTES+STAGE_BYTES+SOURCE_MAP_BYTES
+        var levels = PixelLevels()
+        levels.green = LevelRange(2,222,173,242,90)
+        stack.append(PixelEffect(levels,mode=mode))
+        stack.append(PixelEffect(HUE,19,mode=mode,opacity=65))
+        stack.append(PixelEffect(PixelMixer(),mode=mode))
+        stack.append(PixelEffect(SATURATION,0,mode=mode))
+        stack.append(PixelEffect(BRIGHTNESS,12,mode=mode,enabled=False))
+        stack.append(PixelEffect(THRESHOLD,87,mode=mode,opacity=0))
+        stack.append(PixelEffect(CONTRAST,32,mode=mode))
+        var fused = LayerEffects(stack)
+        assert fused.recipe() == stack
+        var data = List[UInt8]()
+        var colors = List[UInt32]()
+        for i in range(257):
+            var input = swatch(i) if i < 256 else UInt32(0xACFEBB00)
+            colors.append(input)
+            for c in range(4):
+                data.append(UInt8((input >> UInt32(24-8*c)) & 255))
+        # Run each ordinary full-strength operation alone. Use the
+        # independent layer compositor on opaque colors between steps.
+        for i in range(len(stack)):
+            var item = stack.get(i)
+            if not item.enabled:
+                continue
+            var blend = PixelComposite(item.mode,item.opacity)
+            item.mode = BlendMode.NORMAL
+            item.opacity = 100
+            var one = PixelEffects()
+            one.append(item)
+            var step = LayerEffects(one)
+            for j in range(256):
+                var before = colors[j]
+                var after = step.apply(before)
+                colors[j] = (blend.over(before | 255,after | 255) & 0xFFFFFF00) | (before & 255)
+                if not i:
+                    assert compiled.apply(before) == colors[j]
+        fused.project_rgba(data)
+        for j in range(len(colors)):
+            var original = swatch(j) if j < 256 else UInt32(0xACFEBB00)
+            assert fused.apply(original) == colors[j]
+            for c in range(4):
+                assert data[4*j+c] == UInt8((colors[j] >> UInt32(24-8*c)) & 255)
+
+
 def main() raises:
+    check_modes()
     var stack = PixelEffects()
     assert not EffectTable(stack).active()
     stack.append(PixelEffect(NEGATIVE,100))
