@@ -270,7 +270,7 @@ struct Recovery(Movable):
                                  or (data[0] == paint_wire.RADIAL and len(data) == paint_wire.SIZE+4+paint_wire.RADIAL_BYTES)
                                  or data[0] == paint_wire.LINEAR_STOPS or data[0] == paint_wire.RADIAL_STOPS):
             paint_wire.decode(studio,data)
-        elif len(data) >= 2 and (data[0] == transform_wire.RECORD or data[0] == transform_wire.STRETCH_RECORD):
+        elif len(data) >= 2 and transform_wire.accepts(data[0]):
             transform_wire.decode(studio,data)
         elif len(data) >= 2 and (data[0] == builder_wire.RECORD or data[0] == builder_wire.CURVES):
             builder_wire.decode(studio,data)

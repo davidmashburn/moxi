@@ -11,7 +11,7 @@ from moxi_vector.bezier import BezierPath, BezierKnot, BezierKind, encode_bezier
 from moxi_vector.studio import Studio, Mark, LayerStyle, Translation, Placement
 from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
 from moxi_vector.bezier import BezierSvgCursor
-from moxi_vector.affine import Affine, WidthPolicy, Axes
+from moxi_vector.affine import Affine, WidthPolicy, Axes, Pivot
 from transform import TransformLimits, selection_bounds, selection_transform, stage_transform, encode_transform, apply_transform
 import transform_wire
 from recovery import Recovery
@@ -85,10 +85,12 @@ def fixture() raises -> Studio:
     return book^
 
 
-def verify_copy(source: Studio, stage: Studio, slots: List[Int], t: Affine) raises:
+def verify_copy(source: Studio, stage: Studio, slots: List[Int], base: Affine,
+                pivots: List[Pivot] = List[Pivot]()) raises:
     assert len(stage.marks) == len(slots)
     for i in range(len(slots)):
         var slot = slots[i]
+        var t = base.around(pivots[i]) if len(pivots) else base
         ref a = source.marks[slot]
         ref b = stage.marks[i]
         assert a.color == b.color and a.filled == b.filled
@@ -601,6 +603,76 @@ def stretch() raises:
     print("Passed independent axes, reflection, both shears, inverse, weights, controls and replay")
 
 
+def individual() raises:
+    var book = fixture()
+    var slots: List[Int] = [0,1,2,3,4]
+    var pivots = List[Pivot]()
+    for slot in slots:
+        pivots.append(Pivot.center(book.bounds(slot)))
+    assert pivots[4] == Pivot(173,106)
+    # A custom fractional offset must survive even if future bounds change.
+    pivots[2] = Pivot(50.125,108.375)
+    var old = digest(book,5)
+    for i in range(2):
+        var axes = Axes(1,1,0,False) if i == 0 else Axes(-2,0.5,15,True)
+        var matrix = Affine(90,1.5,-10,-20,WidthPolicy.SCALE,axes=axes)
+        var copy = stage_transform(book,slots,matrix,pivots=pivots)
+        verify_copy(book,copy,slots,matrix,pivots)
+        var change = stage_transform(book,slots,matrix,replacing=True,pivots=pivots)
+        var expected = digest(copy,5)
+        assert digest(change,5) == expected and digest(book,5) == old
+        var dot = copy.marks[4].points[0]
+        assert dot.x == 173 and dot.y == 106 and dot.width == 16.5
+        if axes.identity():
+            var a = copy.curves[0]._knots[0]
+            close(a.x,50.125-1.5*(96-108.375))
+            close(a.y,108.375+1.5*(43-50.125))
+        var data = transform_wire.encode(slots,1,matrix,pivots)
+        assert data[0] == transform_wire.EACH_RECORD and len(data) == 48+20*len(slots)
+        var journal = Recovery()
+        journal.has_header = True
+        book.current_layer = 0
+        journal.apply(book,data.copy())
+        assert digest(book,5) == expected
+        book.undo()
+        assert digest(book,5) == old
+        var bad = data.copy()
+        bad[47] = 2
+        refuse_edit(book,bad)
+        bad = data.copy()
+        for j in range(len(data)-8,len(data)):
+            bad[j] = 255
+        refuse_edit(book,bad)
+        bad = data.copy()
+        bad[52] = 0
+        refuse_edit(book,bad)
+        _ = data.pop()
+        refuse_edit(book,data)
+        book.redo()
+        assert digest(book,5) == expected
+        book.undo()
+        book.current_layer = 1
+    var matrix = Affine(30)
+    for i in range(2):
+        if i == 0:
+            pivots[4] = Pivot(1e13,0)
+        else:
+            _ = pivots.pop()
+        var rejected = False
+        try:
+            _ = stage_transform(book,slots,matrix,pivots=pivots)
+        except:
+            rejected = True
+        assert rejected and digest(book,5) == old
+        rejected = False
+        try:
+            _ = transform_wire.encode(slots,1,matrix,pivots)
+        except:
+            rejected = True
+        assert rejected
+    print("Passed individual pivots, mixed objects, independent scale, replay, undo and corruption")
+
+
 def reflections() raises:
     var x = Float64(320)
     var y = Float64(240)
@@ -632,6 +704,7 @@ def reflections() raises:
 
 def main() raises:
     reflections()
+    individual()
     stretch()
     originals()
     contracts()

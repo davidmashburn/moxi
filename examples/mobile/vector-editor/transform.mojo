@@ -1,7 +1,7 @@
 """Stage an affine map for exchange or copy, including placement and stroke policy."""
 from std.collections import List
 from std.math import isfinite
-from moxi_vector.affine import Affine, WidthPolicy
+from moxi_vector.affine import Affine, WidthPolicy, Pivot
 from moxi_vector.ink import InkVertex
 from moxi_vector.bezier import BezierPath, BezierKnot
 from moxi_vector.studio import Studio, Mark, MAX_PATH_KNOTS, MAX_DRAWING_MARKS, MAX_DOCUMENT_KNOTS
@@ -79,7 +79,8 @@ def selection_transform(source: Studio, slots: List[Int], angle_degrees: Float64
 def stage_transform(source: Studio, slots: List[Int], transform: Affine,
                     limits: TransformLimits = TransformLimits(),
                     replacing: Bool = False, layer: Int = -1,
-                    allow_identity: Bool = False) raises -> Studio:
+                    allow_identity: Bool = False,
+                    pivots: List[Pivot] = List[Pivot]()) raises -> Studio:
     """All-or-nothing private staging; publish only after encoding succeeds.
 
     The caller owns document serialization with mutation. Construct transforms
@@ -93,9 +94,14 @@ def stage_transform(source: Studio, slots: List[Int], transform: Affine,
                        transform.axes)
     if t.identity() and not allow_identity:
         raise Error("Identity transform creates no copy")
+    if len(pivots) and len(pivots) != len(slots):
+        raise Error("Expected one pivot per mark")
     var stage = Studio()
     var total = 0
-    for slot in slots:
+    for index in range(len(slots)):
+        var slot = slots[index]
+        if len(pivots):
+            t = t.around(pivots[index])
         ref original = source.marks[slot]
         var offset = source.offset(slot)
         if original.curve >= 0:
