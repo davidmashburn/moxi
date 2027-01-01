@@ -43,12 +43,15 @@ struct GuideBrush(Movable):
         self._tips = None
         self._remaining = budget
         var span = 64
-        if mode != Mirror.OFF or tilt or spacing or air.active() or shape.active() or jitter.active() or fade.active():
+        var spaced = (spacing != CONTINUOUS or air.active() or shape.active() or jitter.active()
+                      or fade.active() or brush.texture.tip.active())
+        if mode != Mirror.OFF or tilt or spaced:
             self._tips = PixelSymmetry(brush,mode,cx-self._x,cy-self._y,tilt,spacing,air=air,shape=shape,
                                        jitter=jitter,fade=fade)
             # Even at the minimum spacing of one pixel, yield frequently for wide or repeated tips.
-            if spacing or air.active() or shape.active() or jitter.active() or fade.active():
-                var side = Int(ceil(brush.diameter))+4
+            if spaced:
+                # The corners of a rotated square can exceed its nominal diameter.
+                var side = Int(ceil(brush.diameter*(1.415 if brush.texture.tip.active() else 1.0)))+4
                 span = max(1,min(span,_TARGET_WORK//(side*side*mode.count())))
         self._span = span
 

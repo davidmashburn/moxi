@@ -27,11 +27,11 @@ struct NibSettings(ImplicitlyCopyable):
         return (ROUND <= self.mode <= FOLLOW and MIN_ROUNDNESS <= self.roundness <= MAX_ROUNDNESS
                 and 0 <= self.angle <= MAX_ANGLE)
 
-    def active(self) -> Bool:
-        return self.mode != ROUND and self.roundness < MAX_ROUNDNESS
+    def active(self, directed: Bool = False) -> Bool:
+        return self.mode != ROUND and (directed or self.roundness < MAX_ROUNDNESS)
 
-    def resolve(self, pen: TiltNib) -> PixelNib:
-        if not self.active():
+    def resolve(self, pen: TiltNib, directed: Bool = False) -> PixelNib:
+        if not self.active(directed):
             return PixelNib()
         var aspect = Float64(self.roundness)/100
         if self.mode == FIXED or self.mode == FOLLOW:
@@ -43,20 +43,20 @@ struct NibSettings(ImplicitlyCopyable):
         return nib if nib.valid() else PixelNib()
 
 
-def interpolate(a: PixelNib, b: PixelNib, t: Float64) -> PixelNib:
-    """Turn along the shorter arc. Opposite axes describe the same ellipse."""
+def interpolate(a: PixelNib, b: PixelNib, t: Float64, directed: Bool = False) -> PixelNib:
+    """Turn along the shorter arc. Only ellipses identify opposite axes."""
     if t <= 0:
         return a
     if t >= 1:
         return b
     var aspect = a.aspect+(b.aspect-a.aspect)*t
-    if a.aspect == 1:
+    if not directed and a.aspect == 1:
         return PixelNib(b.x,b.y,aspect)
-    if b.aspect == 1 or (a.x == b.x and a.y == b.y):
+    if (not directed and b.aspect == 1) or (a.x == b.x and a.y == b.y):
         return PixelNib(a.x,a.y,aspect)
     var dot = a.x*b.x+a.y*b.y
     var cross = a.x*b.y-a.y*b.x
-    if dot < 0:
+    if not directed and dot < 0:
         dot = -dot
         cross = -cross
     var theta = t*atan2(cross,dot)

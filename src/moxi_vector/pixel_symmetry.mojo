@@ -82,6 +82,7 @@ struct PixelSymmetry(Movable):
     var _distance: Float64
     var _jitter: BrushJitter
     var _opacity: OpacityPressure
+    var _directed: Bool
     var _stamping: Bool
     var _lag: Float64
     var _started: Bool
@@ -97,7 +98,8 @@ struct PixelSymmetry(Movable):
                  air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
                  opacity: OpacityPressure = OpacityPressure(), jitter: BrushJitter = BrushJitter(),
                  fade: BrushFade = BrushFade()) raises:
-        var stamping = air.active() or shape.active() or opacity.active() or jitter.active() or fade.active()
+        var directed = brush.texture.tip.active()
+        var stamping = directed or air.active() or shape.active() or opacity.active() or jitter.active() or fade.active()
         var plain = spacing == CONTINUOUS and not steady and not size.active() and not stamping and not brush.fixed()
         # A fixed clone borrows distance sampling alone. Its source stays
         # anchored, even when a single pointer packet spans many marks.
@@ -112,7 +114,8 @@ struct PixelSymmetry(Movable):
                 or (brush.cloning and not fixed) or brush.tone.kind != OFF):
             raise Error("Invalid pixel symmetry")
         self._shape = shape
-        self._last = shape.resolve(TiltNib.fallback())
+        self._directed = directed
+        self._last = shape.resolve(TiltNib.fallback(),directed)
         self._air = air
         self._clock = SprayClock()
         self._fade = fade
@@ -156,7 +159,7 @@ struct PixelSymmetry(Movable):
         # stabilized segment with the last measured orientation.
         var nib = self._last
         if self._shape.mode == PEN and not (self._started and end and pen.weight == 0):
-            nib = self._shape.resolve(pen)
+            nib = self._shape.resolve(pen,self._directed)
         var u = x
         var v = y
         if self._lag > 0 and self._started and not end:
@@ -171,7 +174,7 @@ struct PixelSymmetry(Movable):
                 u = self._x+dx*t
                 v = self._y+dy*t
                 p = self._pressure+(p-self._pressure)*t
-                nib = interpolate(self._last,nib,t)
+                nib = interpolate(self._last,nib,t,self._directed)
         _ = self._place(plane,u,v,p,now,nib)
         if end:
             self._air.rate = MOTION_ONLY
@@ -185,7 +188,7 @@ struct PixelSymmetry(Movable):
             self._started = False
             for i in range(len(self._tips)):
                 self._tips[i].lift()
-            self._last = self._shape.resolve(TiltNib.fallback())
+            self._last = self._shape.resolve(TiltNib.fallback(),self._directed)
             self._air.rate = MOTION_ONLY
         var nib = self._last
         return self._place(plane,x,y,1,0,nib)
@@ -196,12 +199,12 @@ struct PixelSymmetry(Movable):
         # symmetry. A stationary dab keeps the last heading. The first
         # dab of each contour uses the chosen angle from horizontal.
         var tip = nib
-        if self._shape.mode == FOLLOW and self._shape.active() and self._started:
+        if self._shape.mode == FOLLOW and self._shape.active(self._directed) and self._started:
             var dx = x-self._x
             var dy = y-self._y
             var length = sqrt(dx*dx+dy*dy)
             if length > 1e-12:
-                var offset = self._shape.resolve(TiltNib.fallback())
+                var offset = self._shape.resolve(TiltNib.fallback(),self._directed)
                 tip = PixelNib((dx*offset.x-dy*offset.y)/length,
                                (dy*offset.x+dx*offset.y)/length,offset.aspect)
                 # Turn at the corner. Interpolating from the last angle
@@ -270,7 +273,7 @@ struct PixelSymmetry(Movable):
                     count += 1
                     at = self._next+Float64(count)*self._step
                 self._emit(plane,self._x+dx*t,self._y+dy*t,self._pressure+(p-self._pressure)*t,
-                           interpolate(self._last,nib,t),work,t*length)
+                           interpolate(self._last,nib,t,self._directed),work,t*length)
             if self._fade.active():
                 self._distance += length
             self._next = at-length
@@ -298,7 +301,8 @@ struct PixelSymmetry(Movable):
             for i in range(len(self._images)):
                 var image = self._images[i]
                 var copy = PixelNib(image.vector_x(nib.x,nib.y),image.vector_y(nib.x,nib.y),nib.aspect)
-                _ = self._tips[i+1].dab(plane,image.x(a,b),image.y(a,b),size,copy,work,self._air.flow,strength)
+                _ = self._tips[i+1].dab(plane,image.x(a,b),image.y(a,b),size,copy,work,
+                                          self._air.flow,strength,image.reversed())
             return
         var u,v = self._tips[0].draw_budgeted(plane,x,y,size,work)
         for i in range(len(self._images)):

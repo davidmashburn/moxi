@@ -1914,7 +1914,7 @@ struct PixelTools(Movable):
         # Called only for paint, masks and erasing. An inverted pen
         # can erase without switching away from another selected tool.
         elif (self.spacing or self.mirror.steady or self.mirror.size.active() or air.active()
-              or shape.active() or opacity.active() or jitter.active() or fade.active()):
+              or shape.active() or opacity.active() or jitter.active() or fade.active() or self.stroke.texture.tip.active()):
             self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing,
                                       steady=self.mirror.steady,scale=Float64(scale),size=self.mirror.size,air=air,
                                       shape=shape,opacity=opacity,jitter=jitter,fade=fade)

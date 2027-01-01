@@ -2,6 +2,7 @@
 from std.math import abs, ceil, floor, isfinite, sqrt
 from .pixel_perspective import CloneShift, clone_sample
 from .pixel_kernel import ColorSum, FOCUS_RADIUS
+from .pixel_stamp import StampFrame, MAX_STAMP_RADIUS
 from .pixel_texture import PixelTexture
 from .pixel_tone import OFF, PixelTone
 from .pixel_nib import PixelNib
@@ -9,7 +10,7 @@ from .pixel_flow import NO_BUILDUP, MAX_FLOW
 from .pixel_tiles import PixelPlane, MAX_SIDE, TILE_SIDE
 
 
-comptime MAX_DIAMETER = 256
+comptime MAX_DIAMETER = 2*MAX_STAMP_RADIUS
 # Keep scalar paint for small tips where row setup costs more than it saves.
 comptime _ROW_RADIUS = 6.0
 comptime _MAX_WORK = 1 << 20
@@ -110,19 +111,19 @@ struct PixelBrush(ImplicitlyCopyable):
 
     def dab(mut self, mut plane: PixelPlane, x: Float64, y: Float64, pressure: Float64,
             nib: PixelNib, mut work: Int, flow: Int = NO_BUILDUP,
-            strength: UInt8 = 255) raises -> Tuple[Float64,Float64]:
+            strength: UInt8 = 255, flipped: Bool = False) raises -> Tuple[Float64,Float64]:
         """One oriented mark. Strength scales tip coverage before selection and flow."""
         if not nib.valid() or not NO_BUILDUP <= flow <= MAX_FLOW or self.cloning or self.tone.kind != OFF:
             plane.cancel()
             raise Error("Invalid brush impression")
         self.lift()
-        var center = self._draw(plane,x,y,pressure,work,flow,nib,strength)
+        var center = self._draw(plane,x,y,pressure,work,flow,nib,strength,flipped=flipped)
         self.lift()
         return center
 
     def draw_budgeted(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
                       pressure: Float64, mut work: Int) raises -> Tuple[Float64,Float64]:
-        """Sweep a disk with linearly changing radius. Clip each scanline.
+        """Place one sampled stamp or sweep a disk with linearly changing radius.
 
         Brush softness uses the maximum signed distance to the edge, so
         subdividing a straight pressure ramp leaves the coverage unchanged.
@@ -134,9 +135,10 @@ struct PixelBrush(ImplicitlyCopyable):
 
     def _draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64, pressure: Float64,
               mut work: Int, flow: Int, nib: PixelNib, strength: UInt8,
-              external: Optional[PixelPlane] = None) raises -> Tuple[Float64,Float64]:
+              external: Optional[PixelPlane] = None, flipped: Bool = False) raises -> Tuple[Float64,Float64]:
         if not (0 <= work <= _MAX_WORK and self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
                 and 0 <= self.hardness <= 100 and self.tone.valid() and self.texture.valid()
+                and not (self.texture.tip.active() and (self.cloning or self.tone.kind != OFF))
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
                 and -MAX_SIDE*32 <= self.offset_y <= MAX_SIDE*32
                 and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
@@ -169,6 +171,11 @@ struct PixelBrush(ImplicitlyCopyable):
         if not strength:
             # Even an empty impression supplies the snapped center for mirrors.
             return x,y
+        if self.texture.tip.active():
+            var frame = StampFrame(self.texture.tip,nib,max(0.5,r),flipped)
+            self._stamp(plane,x,y,frame,work,flow,strength)
+            self.lift()
+            return x,y
         if self._radius < 0:
             self._x = x
             self._y = y
@@ -182,6 +189,35 @@ struct PixelBrush(ImplicitlyCopyable):
             self._sweep(plane,sx,sy,0.5,work,flow,nib,strength,external)
         self._sweep(plane,x,y,r,work,flow,nib,strength,external)
         return x,y
+
+    def _stamp(self, mut plane: PixelPlane, x: Float64, y: Float64, frame: StampFrame,
+               mut work: Int, flow: Int, strength: UInt8) raises:
+        """Clip before charging work. Share the normal paint, mask and undo paths."""
+        var left = max(0,Int(floor(x-frame.reach_x+0.5)))
+        var right = min(plane.width,Int(ceil(x+frame.reach_x-0.5)))
+        var top = max(0,Int(floor(y-frame.reach_y+0.5)))
+        var bottom = min(plane.height,Int(ceil(y+frame.reach_y-0.5)))
+        if left >= right or top >= bottom:
+            return
+        work += (bottom-top)*(1+right-left)
+        if work > _MAX_WORK:
+            plane.cancel()
+            raise Error("Brush span exceeds work limit")
+        var weights = List[UInt8](length=TILE_SIDE,fill=0)
+        var colors = List[UInt32](length=TILE_SIDE,fill=0)
+        var columns = List[ColorSum]()
+        for row in range(top,bottom):
+            var dy = Float64(row)+0.5-y
+            for base in range(left//TILE_SIDE*TILE_SIDE,right,TILE_SIDE):
+                var bits = UInt64(0)
+                for col in range(max(left,base),min(right,base+TILE_SIDE)):
+                    var alpha = frame.coverage(Float64(col)+0.5-x,dy)
+                    var weight = UInt8((Int(alpha)*Int(strength)+127)//255)
+                    if weight:
+                        weights[col-base] = weight
+                        bits |= UInt64(1) << UInt64(col-base)
+                if bits:
+                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone,columns,flow)
 
     def _sweep(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
                raw: Float64, mut work: Int, flow: Int, nib: PixelNib, strength: UInt8,

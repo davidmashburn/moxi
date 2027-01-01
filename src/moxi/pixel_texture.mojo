@@ -1,6 +1,6 @@
 """Layer-anchored procedural or sampled brush coverage."""
 from .pixel_pattern import PixelPattern
-from .pixel_stamp import sampled_weight
+from .pixel_stamp import SampledTip, sampled_weight
 
 
 comptime SOLID = 0
@@ -39,6 +39,7 @@ struct PixelTexture(ImplicitlyCopyable):
     var depth: Int
     var shift: Int
     var pattern: PixelPattern
+    var tip: SampledTip
 
     def __init__(out self, kind: Int = SOLID, depth: Int = 100, shift: Int = 0,
                  pattern: PixelPattern = PixelPattern()):
@@ -46,17 +47,27 @@ struct PixelTexture(ImplicitlyCopyable):
         self.depth = depth
         self.shift = shift
         self.pattern = pattern
+        self.tip = SampledTip()
+
+    def set_stamp(mut self, enabled: Bool):
+        """Freeze current coverage for the tip, independent of texture scale and depth."""
+        if enabled and (self.kind == ALPHA or self.kind == DARKNESS):
+            self.tip = SampledTip(self.pattern,self.kind == DARKNESS)
+        else:
+            self.tip = SampledTip()
 
     def valid(self) -> Bool:
+        if self.tip.active() and (self.kind < ALPHA or self.tip.darkness() != (self.kind == DARKNESS)):
+            return False
         return (SOLID <= self.kind <= DARKNESS and 0 <= self.depth <= 100
                 and 0 <= self.shift <= MAX_SHIFT and (self.kind <= DOTS or self.pattern.active()))
 
     def active(self) -> Bool:
-        return self.kind != SOLID and self.depth > 0
+        return self.tip.active() or (self.kind != SOLID and self.depth > 0)
 
     def apply(self, x: Int, y: Int, coverage: UInt8) -> UInt8:
         """Scale an edge weight before selection and stroke accumulation."""
-        if not self.active():
+        if self.tip.active() or not self.active():
             return coverage
         var u = x >> self.shift
         var v = y >> self.shift
