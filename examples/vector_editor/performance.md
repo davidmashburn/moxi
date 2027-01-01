@@ -648,9 +648,9 @@ These measurements exercise the core in isolation. They do not measure resident 
 
 ### Resizing a sparse layer
 
-Exact dimensions can shrink a whole layer to a single pixel. When either
-side shrinks by more than 5:1, Ink accumulates one 64 × 64 output tile at
-a time. Four 64-bit sums and one hidden color per pixel use 144 KiB,
+Exact dimensions can shrink a whole layer to a single pixel. For Smooth
+reductions beyond 5:1 on either axis, Ink accumulates one output tile at
+a time. Four 64-bit sums and one hidden color per pixel use 144 KiB per 64 × 64 tile,
 plus the axis tables and row buffers. The sums preserve weighting across
 tile boundaries. A white mask stores differences from white, so its
 empty regions need no tiles.
@@ -669,6 +669,39 @@ addresses. This is a limit on projected coverage, even if some samples
 turn out transparent. The separate 64 MiB document budget still applies
 to stored pixel data, masks and undo. A failed preview releases its private
 result without appending a history record.
+
+### Making a thumbnail
+
+`pixel_thumbnail_bench.mojo` puts 1,024 color tiles in the upper left
+2,048 × 2,048 pixels of two square layers. One is full. The other has
+four times the area, with no extra stored pixels. Each call to
+`PixelTransform.advance` gets two work units, as in an interactive preview.
+The benchmark checks every output pixel against the known color bands.
+
+| Source side | Output side | Filter | Calls before | Calls after |
+| ---: | ---: | --- | ---: | ---: |
+| 2,048 | 1 | Nearest | 512 | 1 |
+| 2,048 | 128 | Nearest | 638 | 6 |
+| 4,096 | 128 | Nearest | 650 | 10 |
+| 2,048 | 1 | Smooth | 640 | 128 |
+| 2,048 | 128 | Smooth | 638 | 132 |
+| 4,096 | 128 | Smooth | 650 | 148 |
+
+The counts held across 12 alternating pairs of runs on an M4 comparing
+`6a64c03e` and `5d0b8a78`. Several calls can fit in a frame. Times varied
+under competing load, so these counts measure scheduling work only.
+They do not predict iPad latency.
+
+The scheduler stops scanning a plane once every possible output tile
+has been queued. Each sampler reads the complete source footprint, even
+if the scan hasn't reached those source tiles. On partially filled layers
+the scheduler checks up to 64 projected addresses per work unit, including
+duplicates. Mask and color passes count destinations independently.
+
+Nearest uses a bounded row buffer for nearby samples. When the gap from
+first to last exceeds that buffer, Ink looks up each pixel center directly
+in committed color or mask data. Direct lookup needs at most 4,096 samples
+per output tile. Neither path allocates the Smooth tile accumulator.
 
 ### Dense color edits
 
