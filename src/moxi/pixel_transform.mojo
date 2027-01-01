@@ -8,7 +8,8 @@ from .pixel_mask_transform import MaskSampler
 from .pixel_rotation import PixelRotation
 from .pixel_warp import PixelWarp, WarpCorners
 from .pixel_warp_sampler import WarpSampler, MAX_FANOUT
-from .pixel_scale import PixelScaler
+from .pixel_scale import PixelScaler, MAX_PERCENT, scaled
+from .pixel_scale_gather import ScaleGather
 from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TileBounds
 
 
@@ -100,6 +101,9 @@ struct PixelTransform(Movable):
     var _dest: List[Int]
     var _source_mask: LayerMask
     var _mask: Optional[MaskSampler]
+    var _gather: Optional[ScaleGather]
+    var _projection: Int
+    var _scale_limit: Int
     var _scale: Optional[PixelScaler]
     var degrees: Int
     var shear: Int
@@ -122,6 +126,9 @@ struct PixelTransform(Movable):
         # tie exactly when one dimension is odd and the other is even.
         self.dx = source.width//2-source.height//2 if turn else 0
         self.dy = -self.dx
+        self._gather = None
+        self._projection = 0
+        self._scale_limit = 0
         self._scale = None
         self._failed = False
         self.degrees = degrees
@@ -146,6 +153,12 @@ struct PixelTransform(Movable):
             self._rotation = angle^
         elif kind == SMOOTH or kind == NEAREST:
             self._scale = PixelScaler(source,width,height,kind == NEAREST)
+            if source.width > 5*width or source.height > 5*height:
+                self._gather = ScaleGather()
+            # Keep the old directory policy for existing journals. Only
+            # newly admitted enlargements can spread a tile arbitrarily far.
+            if width > scaled(source.width,MAX_PERCENT) or height > scaled(source.height,MAX_PERCENT):
+                self._scale_limit = min(32768,max(8192,budget//2048))
             self.dx = source.width//2-width//2
             self.dy = source.height//2-height//2
             self.result = PixelPlane(width,height,budget)
@@ -211,7 +224,7 @@ struct PixelTransform(Movable):
             self._seen[key] = masking
             self._dest.append(key)
 
-    def _scaled_tiles(mut self, box: TileBounds):
+    def _scaled_tiles(mut self, box: TileBounds) raises -> Bool:
         # Map only stored source tiles. One cell of support covers the
         # linear kernel in either axis. Area reduction needs no extra cells.
         var w = self.result.width
@@ -220,9 +233,19 @@ struct PixelTransform(Movable):
         var t = max(0,box.y-1)*h//self._height
         var r = (min(self._width,box.right+1)*w-1)//self._width
         var b = (min(self._height,box.bottom+1)*h-1)//self._height
-        for row in range(t//TILE_SIDE,b//TILE_SIDE+1):
-            for col in range(l//TILE_SIDE,r//TILE_SIDE+1):
-                self._queue(col,row)
+        var cols = r//TILE_SIDE-l//TILE_SIDE+1
+        var rows = b//TILE_SIDE-t//TILE_SIDE+1
+        if self._scale_limit and cols*rows > self._scale_limit:
+            raise Error("Scale covers too many tiles")
+        # Generate a bounded page of addresses. Defer advancing the
+        # source cursor until the last page, even for duplicate addresses.
+        var stop = min(cols*rows,self._projection+64)
+        for i in range(self._projection,stop):
+            self._queue(l//TILE_SIDE+i%cols,t//TILE_SIDE+i//cols)
+            if self._scale_limit and len(self._seen) > self._scale_limit:
+                raise Error("Scale covers too many tiles")
+        self._projection = stop if stop < cols*rows else 0
+        return not self._projection
 
     def advance(mut self, source: PixelPlane, tiles: Int) raises -> Bool:
         if self._failed:
@@ -266,7 +289,8 @@ struct PixelTransform(Movable):
                     if self.warp and len(self._seen) > self.warp.value().scheduling_limit:
                         raise Error("Perspective transform requires too many tiles")
                 elif self._scale:
-                    self._scaled_tiles(box)
+                    if not self._scaled_tiles(box):
+                        self._cursor -= 1
                 else:
                     # A rotated or cropped source spans at most four tiles.
                     self._schedule(box.x,box.y)
@@ -312,6 +336,27 @@ struct PixelTransform(Movable):
                     for j in range(y,bottom):
                         rotation.sample_row[False](width)
                         self.result.put_run(x,j,rotation.row,width)
+            elif self._gather:
+                ref gather = self._gather.value()
+                var w = self.result.width
+                var h = self.result.height
+                var nearest = self.kind == NEAREST
+                # Leave the key queued across slices. A partial sum is
+                # private scratch and must never appear as a preview tile.
+                if self._mask:
+                    if not gather.advance[True](source,self._keys,x,y,w,h,nearest):
+                        continue
+                    ref coverage = self._mask.value()
+                    for j in range(min(TILE_SIDE,h-y)):
+                        gather.row[True](j,coverage._row)
+                        coverage._write(x,y+j)
+                else:
+                    if not gather.advance[False](source,self._keys,x,y,w,h,nearest):
+                        continue
+                    ref row = self._scale.value()._row
+                    for j in range(min(TILE_SIDE,h-y)):
+                        gather.row[False](j,row)
+                        self.result.put_run(x,y+j,row,min(TILE_SIDE,w-x))
             elif self._mask:
                 ref coverage = self._mask.value()
                 if self._scale:

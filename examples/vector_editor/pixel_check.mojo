@@ -160,7 +160,40 @@ def check_scale() raises:
     var large = op^.finish()
     assert large.tile_count() == 5 and large.sample(MAX_SIDE-1,MAX_SIDE-1) == 0x00FF00FF
     assert large.sample(256,256) == 0xFF000024
-    for w in [0,side//4-1,MAX_SIDE+1]:
+    var tiny = turns.PixelTransform(sparse,turns.SMOOTH,TILE_BYTES,width=1,height=1)
+    while not tiny.advance(sparse,1):
+        assert not tiny.result.pending_count()
+    var mixed = tiny^.finish()
+    assert mixed.sample(0,0) == 0x80800000
+    var invalid_size = turns.PixelTransform(mixed,turns.NEAREST,128*TILE_BYTES,
+                                             width=MAX_SIDE,height=MAX_SIDE)
+    for _ in range(2):
+        var failed = False
+        try:
+            _ = invalid_size.advance(mixed,1)
+        except:
+            failed = True
+        assert failed and not len(invalid_size._seen) and not len(invalid_size._dest)
+    var invalid_finish = False
+    try:
+        _ = invalid_size^.finish()
+    except:
+        invalid_finish = True
+    assert invalid_finish and mixed.sample(0,0) == 0x80800000
+    # A single source tile spans multiple pages of destination addresses.
+    for mode in [turns.SMOOTH,turns.NEAREST]:
+        var expand = turns.PixelTransform(mixed,mode,85*TILE_BYTES,width=1025,height=289)
+        var calls = 1
+        while not expand.advance(mixed,1):
+            assert len(expand._dest) < 64 and not expand.result.pending_count()
+            calls += 1
+            assert calls < 90
+        var enlarged = expand^.finish()
+        assert calls == 85 and enlarged.tile_count() == 85
+        for y in range(enlarged.height):
+            for x in range(enlarged.width):
+                assert enlarged.sample(x,y) == 0x80800000
+    for w in [-1,0,MAX_SIDE+1]:
         var invalid = False
         try:
             _ = turns.PixelTransform(sparse,turns.SMOOTH,TILE_BYTES,width=w,height=side)

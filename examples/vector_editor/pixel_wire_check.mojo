@@ -570,9 +570,9 @@ def check_scale() raises:
                 bad[5] = 0
                 bad[4] = 128
             elif failure == 5:
-                bad[8] = 15
+                bad[8] = 0
             else:
-                bad[5] = 3
+                bad[6] = 16  # MAX_SIDE + 256
             refused(book,cold,bad^)
         cold.apply(book,record^)
         assert book.layers[1].origin == PixelOrigin(-72,7)
@@ -590,6 +590,30 @@ def check_scale() raises:
         cold.apply(book,[REDO_RECORD])
         assert book.planes[0].width == 256
         cold.apply(book,[UNDO_RECORD])
+
+        for size in [(1,1),(13,1025),(1025,3)]:
+            var wide = turns.PixelTransform(book.planes[0],kind,64*TILE_BYTES,
+                                            width=size[0],height=size[1])
+            var command = pixel_wire.transform(1,wide)
+            assert len(command) == pixel_wire.SCALE_BYTES
+            var position = PixelOrigin(origin.x+wide.dx,origin.y+wide.dy)
+            while not wide.advance(book.planes[0],1):
+                pass
+            var expected = wide^.finish()
+            cold.apply(book,command^)
+            for redo in range(2):
+                if redo:
+                    cold.apply(book,[REDO_RECORD])
+                assert book.layers[1].origin == position
+                assert book.planes[0].width == size[0] and book.planes[0].height == size[1]
+                for y in range(size[1]):
+                    for x in range(size[0]):
+                        assert book.planes[0].sample(x,y) == expected.sample(x,y)
+                cold.apply(book,[UNDO_RECORD])
+                assert book.layers[1].origin == origin and book.planes[0].width == 128
+                assert book.planes[0].sample(64,0) == 0x00FF0000
+        var huge = turns.PixelTransform(book.planes[0],kind,book.pixel_budget,width=MAX_SIDE,height=MAX_SIDE)
+        refused(book,cold,pixel_wire.transform(1,huge))
 
 
 def check_crop() raises:

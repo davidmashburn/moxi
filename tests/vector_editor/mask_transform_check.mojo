@@ -55,6 +55,9 @@ def check(inverse: Bool) raises:
     for kind in range(turns.FLIP_X,turns.CROP+1):
         compare(original,reference,kind)
     for mode in [turns.SMOOTH,turns.NEAREST]:
+        compare(original,reference,mode,1,1)
+        compare(original,reference,mode,19,311)
+        compare(original,reference,mode,901,3)
         compare(original,reference,mode,49,18)
         compare(original,reference,mode,221,39)
         compare(original,reference,mode,482,292)

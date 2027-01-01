@@ -90,8 +90,8 @@ struct PixelScaler(Movable):
     var _totals: List[_Sum]
 
     def __init__(out self, source: PixelPlane, width: Int, height: Int, nearest: Bool) raises:
-        if not valid_dimension(source.width,width) or not valid_dimension(source.height,height):
-            raise Error("Scale each side between 25% and 400% within the layer limit")
+        if not 1 <= width <= MAX_SIDE or not 1 <= height <= MAX_SIDE:
+            raise Error("Invalid scaled layer size")
         self._nearest = nearest
         self._columns = List[_Axis](length=TILE_SIDE,fill=_Axis(0,1,1,True))
         self._pixels = List[UInt32](length=_SPAN,fill=0)
@@ -104,6 +104,8 @@ struct PixelScaler(Movable):
             self._columns[i] = _Axis(x+i,source.width,dest.width,self._nearest)
         var left = self._columns[0].first
         var count = self._columns[width-1].last-left+1
+        if count > len(self._pixels):
+            raise Error("Use the sparse sampler for a large reduction")
         for row in range(y,min(dest.height,y+TILE_SIDE)):
             var v = _Axis(row,source.height,dest.height,self._nearest)
             if self._nearest:

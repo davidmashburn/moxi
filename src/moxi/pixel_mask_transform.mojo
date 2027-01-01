@@ -77,6 +77,8 @@ struct MaskSampler(Movable):
             columns[i] = _Axis(x+i,width,self._dest.width,nearest)
         var left = columns[0].first
         var count = columns[w-1].last-left+1
+        if count > _SPAN:
+            raise Error("Use the sparse sampler for a large reduction")
         ref totals = self._totals
         var samples = MaskRow(0)
         for row in range(y,min(self._dest.height,y+SIDE)):
