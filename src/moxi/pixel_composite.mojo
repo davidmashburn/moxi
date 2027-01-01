@@ -101,18 +101,31 @@ def _blend(b: _RGB, s: _RGB, mode: BlendMode) -> _RGB:
 
 struct PixelComposite(ImplicitlyCopyable):
     """Validate once before applying a whole-percent opacity to a layer."""
-    var _mode: BlendMode
-    var _opacity: Int
+    # Validated byte codes also fit the fixed-size filter stages.
+    var _mode: UInt8
+    var _opacity: UInt8
 
     def __init__(out self, mode: BlendMode, opacity: Int) raises:
         if not mode.valid() or not 0 <= opacity <= 100:
             raise Error("Invalid pixel blend mode or opacity")
-        self._mode = mode
-        self._opacity = opacity
+        self._mode = UInt8(mode.value)
+        self._opacity = UInt8(opacity)
+
+    def filter_rgb(self, before: UInt32, filtered: UInt32) -> UInt32:
+        """Blend two colors of the same pixel without adding coverage.
+
+        Both arguments carry straight RGB. Only the original alpha matters.
+        Leave hidden RGB untouched, even if the filter supplies opaque color.
+        """
+        var alpha = before & 255
+        if not alpha or not self._opacity:
+            return before
+        var rgb = self.over(before | 255,filtered | 255)
+        return (rgb & 0xFFFFFF00) | alpha
 
     def over(self, back: UInt32, source: UInt32) -> UInt32:
-        var mode = self._mode
-        var opacity = self._opacity
+        var mode = BlendMode(Int(self._mode))
+        var opacity = Int(self._opacity)
         var sa = Int(source & 255)*opacity
         if not sa:
             return back

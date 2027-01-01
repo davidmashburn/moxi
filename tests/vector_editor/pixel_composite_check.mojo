@@ -32,6 +32,18 @@ def main() raises:
         assert PixelComposite(mode,100).over(0x12345678,0xabcdef00) == 0x12345678
         assert PixelComposite(mode,0).over(0x12345678,0xabcdefff) == 0x12345678
         assert PixelComposite(mode,50).over(0x12345600,0xabcdefff) == 0xabcdef80
+        for alpha in [0,1,64,128,254,255]:
+            var base = UInt32(0x5478ba00) | UInt32(alpha)
+            var expected = ((opaque[i] & 0xFFFFFF00) | UInt32(alpha)) if alpha else base
+            assert PixelComposite(mode,100).filter_rgb(base,0xac1c6100) == expected
+            assert PixelComposite(mode,0).filter_rgb(base,0xac1c61ff) == base
+            var mix = PixelComposite(mode,37)
+            var color = mix.over(0x5478baff,0xac1c61ff) & 0xFFFFFF00
+            assert mix.filter_rgb(base,0xac1c6177) == ((color | UInt32(alpha)) if alpha else base)
+    # A half-step rounds up. Blending identical input and output colors
+    # with Multiply still darkens the pixel, without changing coverage.
+    assert PixelComposite(BlendMode.NORMAL,50).filter_rgb(0x00010201,0x010203ff) == 0x01020301
+    assert PixelComposite(BlendMode.MULTIPLY,50).filter_rgb(0x80808080,0x80808080) == 0x60606080
     # Branch boundaries and clipped non-separable modes.
     assert PixelComposite(BlendMode.COLOR_DODGE,100).over(0x00ffffff,0xff0000ff) == 0x00ffffff
     assert PixelComposite(BlendMode.COLOR_BURN,100).over(0x00ffffff,0xff0000ff) == 0x00ffffff
