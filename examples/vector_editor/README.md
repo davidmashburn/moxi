@@ -303,6 +303,18 @@ Use **Move layer → Scale** to resize the whole layer around its center,
 including off-page pixels. To change only how large the image looks on
 screen, use **Zoom** instead.
 
+Choose **Drag** to show the resize frame. Drag a corner toward or away
+from the center. Side handles appear when there’s room between the
+corners. With **Link** on, every handle keeps the original proportions.
+Turn it off to stretch both dimensions independently with a corner
+or change just one dimension with a side handle.
+
+If a corner is hidden, start on the canvas in the same quarter of the
+frame, away from the other handles. Ink follows the distance you drag.
+The frame and size readout move while the last preview stays in place.
+Release to preview the new pixels. Choose **Drag** again to hide the
+frame and inspect the edges before applying.
+
 The sliders cover 25% to 400% of the original dimensions. For a smaller
 or larger result, type an exact **Width** or **Height** from 1 to 1,048,576
 pixels. For example, enter 128 for the width of a 1,024 × 640 layer with
