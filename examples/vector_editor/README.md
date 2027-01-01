@@ -300,20 +300,28 @@ even when disabled. **Reset corners** restores the original shape, and
 the tile or memory limit. For a smaller area, use **Copy to layer** first.
 
 Use **Move layer → Scale** to resize the whole layer around its center,
-including off-page pixels. Type a whole number of pixels beside **Width**
-or **Height**, or use the percentage sliders. Each edit allows 25% to 400%
-of the original dimensions, rounded to whole pixels within the layer size
-limit. If a field is incomplete or outside its range, the last preview
-stays visible and **Apply transform** is disabled.
+including off-page pixels. To change only how large the image looks on
+screen, use **Zoom** instead.
+
+The sliders cover 25% to 400% of the original dimensions. For a smaller
+or larger result, type an exact **Width** or **Height** from 1 to 1,048,576
+pixels. For example, enter 128 for the width of a 1,024 × 640 layer with
+**Link** on to make a 128 × 80 thumbnail. Outside the slider range the
+thumb stays at the nearest end. The pixel fields show the exact size.
 
 **Link** keeps the original proportions as closely as whole pixels allow.
 Turn it off to stretch one axis. Turning it back on uses the scale set by
 the width, capped to fit both sides. **100%** restores the original size.
-**Smooth** averages pixels when shrinking and interpolates
-when enlarging, accounting for transparency. Choose **Nearest** to preserve
-sharp pixel art. Every preview starts with the original pixels. Check the
-dimensions, then choose **Apply transform**. Undo restores the original
-samples and position. The page and other layers keep their size.
+An incomplete or out-of-range dimension keeps the last preview visible
+and disables **Apply transform**. If Ink says **Try a smaller size**, the
+original reappears. Enter a smaller size or cancel and crop the layer first.
+
+**Smooth** averages pixels when shrinking and interpolates when enlarging,
+accounting for transparency. Choose **Nearest** to preserve sharp pixel
+art. Every preview starts with the original pixels. The layer mask follows
+even when disabled. Check the dimensions, then choose **Apply transform**.
+Undo restores the original samples and position. The page and other layers
+keep their size.
 
 With no selection, **Move layer → Trim** removes transparent margins from
 the active layer. Even a faint pixel counts toward the bounds. Hidden color

@@ -646,6 +646,30 @@ Run `mojo build -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/pixel_check
 
 These measurements exercise the core in isolation. They do not measure resident memory, document I/O, rendering or pen latency on iPad.
 
+### Resizing a sparse layer
+
+Exact dimensions can shrink a whole layer to a single pixel. When either
+side shrinks by more than 5:1, Ink accumulates one 64 × 64 output tile at
+a time. Four 64-bit sums and one hidden color per pixel use 144 KiB,
+plus the axis tables and row buffers. The sums preserve weighting across
+tile boundaries. A white mask stores differences from white, so its
+empty regions need no tiles.
+
+For each output tile, the sampler checks the smaller of the stored key
+list and the rectangle of source tiles it covers. A slice checks at most
+128 addresses and reads at most four stored tiles. Only a finished tile
+can enter the private preview. The mask and the color plane use the same
+scratch in separate passes.
+
+In the other direction, a single stored tile can expand to millions of
+potential destinations. Ink generates up to 64 addresses at a time.
+If either side exceeds 400%, the directory admits one distinct tile
+address per 2,048 bytes of remaining pixel budget, clamped to 8,192–32,768
+addresses. This is a limit on projected coverage, even if some samples
+turn out transparent. The separate 64 MiB document budget still applies
+to stored pixel data, masks and undo. A failed preview releases its private
+result without appending a history record.
+
 ### Dense color edits
 
 For a dense edit on up to 64 occupied tiles, storing just the changed
