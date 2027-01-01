@@ -10,7 +10,7 @@ import pixel_wire
 from moxi.pixel_tiles import PixelPlane
 from moxi.zip_reader import has_zip_signature
 from moxi.image_reader import is_image, read_image, MAX_IMAGE_BYTES
-from moxi.host_pixels import PixelPresenter
+from moxi.host_pixels import BitmapPlacement, PixelPresenter
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from std.math import cos, sin
@@ -1785,6 +1785,23 @@ struct App(h.HostedApp, docs.HostedDocuments):
             # A lookup on a key just enumerated in a read-only directory.
             assert False, "Pixel tile disappeared during drawing"
 
+    def paint_active_view(mut self, layer: Int):
+        # Only retain committed projections on full screen redraws. Live
+        # strokes, changed tiles, previews and export use the regular sink.
+        var index = self.studio.layers[layer].plane
+        var origin = self.studio.layers[layer].origin
+        var x = Float64(origin.x)
+        var y = Float64(origin.y)
+        self.pixel.overviews[].set_target(BitmapPlacement(
+            self.page.x,self.page.y,self.page.scale,origin.x,origin.y,False))
+        try:
+            if self.pixel.overviews[].draw(self.studio.planes[index],self.page.scale,
+                    self.viewport.x0-x,self.viewport.y0-y,self.viewport.x1-x,self.viewport.y1-y):
+                return
+        except:
+            assert False, "Pixel tile disappeared during drawing"
+        self.paint_plane(layer,True)
+
     def paint_active_pixels(mut self, layer: Int):
         if self.pixel.dragging or (self.pixel.job and self.pixel.job.value()[].ready
                 and (self.pixel.job.value()[].turn or self.pixel.job.value()[].filters)):
@@ -1800,12 +1817,12 @@ struct App(h.HostedApp, docs.HostedDocuments):
         var skip = h.begin_active_ink_layer(self.layer_epoch,count)
         if skip < 0:
             self.page.pop()
-            self.paint_plane(layer,True)
+            self.paint_active_view(layer)
             return
         if skip < count:
             self.page.push()
             if skip == 0:
-                self.paint_plane(layer,True)
+                self.paint_active_view(layer)
             else:
                 var origin = self.studio.layers[layer].origin
                 var x = Float64(origin.x)
@@ -1826,7 +1843,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.pixel.cache_count = count
         else:
             # No image was published. Redraw directly and keep damage.
-            self.paint_plane(layer,True)
+            self.paint_active_view(layer)
 
     def paint_range(self, first: Int, stop: Int, var skip: Int,
                     limited: Bool = False, inside_group: Bool = False,

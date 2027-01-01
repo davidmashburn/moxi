@@ -3985,6 +3985,43 @@ def exercise(page, args):
 
     print("Passed reduced bitmap uploads, transparent stripes, painting and exact undo")
 
+    # Rebuild at a different zoom with the same sample size. The new
+    # view must reflect both incremental drawing and effects history.
+    def refresh_overview(text, lo, hi):
+        click("Layers, layer 2","Zoom")
+        button("Zoom percent").fill(text)
+        click("Apply")
+        expect(button("Fit")).to_be_visible()
+        expect_red((512,382,lo,hi))
+
+    click("Redo")
+    refresh_overview("5",210,210)
+    click("Undo")
+    refresh_overview("6.25",82,84)
+    click("Layers, layer 2","Effects","Invert RGB")
+    expect_red((512,382,28,30))
+    click("Cancel")
+    expect_red((512,382,82,84))
+    click("Layers, layer 2","Effects","Invert RGB","Apply")
+    refresh_overview("5",28,30)
+    click("Undo")
+    refresh_overview("6.25",82,84)
+    assert export(title=MIXED_EDITABLE) == before_overview
+    print("Passed redraws after brush, effects preview, apply and undo at low zoom")
+
+    click("Move layer")
+    drag(512,382,536,382)
+    expect_red((490,382,32,32),(512,382,82,84))
+    click("Move layer")
+    refresh_overview("5",82,84)
+    expect_red((496,382,32,32),(519,382,82,84))
+    capture("overview-moved")
+    click("Undo")
+    expect_red((496,382,82,84))
+    refresh_overview("6.25",82,84)
+    assert export(title=MIXED_EDITABLE) == before_overview
+    print("Passed reduced image placement across zoom and undo")
+
     # Moving a pixel layer should never resample its tiles or its vector backdrop.
     load(PAIR)
     click("Layers, layer 1")

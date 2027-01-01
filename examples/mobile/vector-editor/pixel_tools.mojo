@@ -1,6 +1,8 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
 from bounds_tools import BoundsPanel, BOUNDS
 from effect_tools import EffectPanel
+from moxi.host_pixels import BitmapPlacement
+from moxi.pixel_overview_cache import OverviewCache
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
@@ -1242,6 +1244,7 @@ struct CloneTool(ImplicitlyCopyable):
 
 
 struct PixelTools(Movable):
+    var overviews: OwnedPointer[OverviewCache[BitmapPlacement]]
     var quick: Optional[OwnedPointer[QuickMask]]
     var quick_drawing: Bool
     var slots: SelectionSlots
@@ -1284,6 +1287,7 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.overviews = OwnedPointer(OverviewCache[BitmapPlacement](BitmapPlacement(0,0,1,0,0,False)))
         self.quick = None
         self.quick_drawing = False
         self.slots = SelectionSlots()
