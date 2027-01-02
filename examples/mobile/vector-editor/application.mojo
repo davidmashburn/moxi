@@ -1,4 +1,5 @@
 """Portable native ink workspace. App state belongs to one document window."""
+from compare_tools import SplitView
 import navigation as nav
 import gradient_tools as gradients
 import texture_panel as textures
@@ -992,9 +993,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if isolated:
                     h.end_ink_opacity()
                 if painting and self.pixel.job and self.pixel.job.value()[].comparison.split():
-                    var split_x = min_x+w*self.pixel.job.value()[].comparison.fraction()
-                    h.line(split_x,min_y,split_x,min_y+ht,3,CHROME)
-                    h.line(split_x,min_y,split_x,min_y+ht,1,PAPER)
+                    var view = self.pixel.job.value()[].comparison.view()
+                    var sx = min_x if view.horizontal else min_x+w*view.fraction
+                    var sy = min_y+ht*view.fraction if view.horizontal else min_y
+                    var ex = min_x+w if view.horizontal else sx
+                    var ey = sy if view.horizontal else min_y+ht
+                    h.line(sx,sy,ex,ey,3,CHROME)
+                    h.line(sx,sy,ex,ey,1,PAPER)
                 if painting:
                     self.hand.draw_grid(self.viewport,page.x,page.y,page.scale)
                 if self.preset == PENCIL_PRESET and self.studio.active and self.pencil.target(self.studio.live.points):
@@ -1455,16 +1460,21 @@ struct App(h.HostedApp, docs.HostedDocuments):
                      icons.CANCEL if self.eraser.finishing else icons.ERASE, h.STYLE_TOOL, tool_bg, tool_fg, 14)
             var can_erase = not self.studio.layers[self.studio.current_layer].style.alpha_locked
             h.control_state(ERASE, (idle and can_erase) or self.eraser.finishing, self.eraser.selected)
-        h.button(UNDO, right-step_top*3, top, step_top-4, 44, "Undo", icons.UNDO, h.STYLE_TOOL, PANEL, PAPER, 14)
-        h.control_state(UNDO, idle and (self.pixel.marquee.corners() > 0 if polygon else
-                        self.journal.writable() and self.studio.cursor > 0), False)
-        h.button(REDO, right-step_top*2, top, step_top-4, 44, "Redo", icons.REDO, h.STYLE_TOOL, PANEL, PAPER, 14)
-        h.control_state(REDO, idle and not polygon and self.journal.writable() and self.studio.can_redo(), False)
-        var running = self.export_job.active() or self.raster.active()
-        h.button(FILES, right-step_top, top, step_top, 44, "Stop" if running else "Files and export",
-                 "" if running else icons.DOCUMENTS, h.STYLE_TOOL,
-                 PANEL if self.file_menu else ACCENT, PAPER if self.file_menu else CHROME, 14)
-        h.control_state(FILES, idle and (running or result != files.FILE_EXPORT_PENDING), self.file_menu)
+        if self.pixel.job and self.pixel.job.value()[].comparison.split():
+            ref job = self.pixel.job.value()[]
+            job.comparison.direction_controls(right-step_top*3,top,step_top*3,
+                not (job.curves and job.curves.value().dragging),CHROME,PANEL,PAPER,ACCENT)
+        else:
+            h.button(UNDO, right-step_top*3, top, step_top-4, 44, "Undo", icons.UNDO, h.STYLE_TOOL, PANEL, PAPER, 14)
+            h.control_state(UNDO, idle and (self.pixel.marquee.corners() > 0 if polygon else
+                            self.journal.writable() and self.studio.cursor > 0), False)
+            h.button(REDO, right-step_top*2, top, step_top-4, 44, "Redo", icons.REDO, h.STYLE_TOOL, PANEL, PAPER, 14)
+            h.control_state(REDO, idle and not polygon and self.journal.writable() and self.studio.can_redo(), False)
+            var running = self.export_job.active() or self.raster.active()
+            h.button(FILES, right-step_top, top, step_top, 44, "Stop" if running else "Files and export",
+                     "" if running else icons.DOCUMENTS, h.STYLE_TOOL,
+                     PANEL if self.file_menu else ACCENT, PAPER if self.file_menu else CHROME, 14)
+            h.control_state(FILES, idle and (running or result != files.FILE_EXPORT_PENDING), self.file_menu)
         var rail = min(width-16, Float32(650))
         var left = (width - rail)/2
         if self.path_type:
@@ -1848,8 +1858,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             # A lookup on a key just enumerated in a read-only directory.
             assert False, "Pixel tile disappeared during drawing"
 
-    def paint_active_view(mut self, layer: Int, split: Float32):
-        if split > 0:
+    def paint_active_view(mut self, layer: Int, split: SplitView):
+        if split.active():
             self.paint_comparison(layer,split)
             return
         # A host can immediately request the same view after dropping
@@ -1873,54 +1883,38 @@ struct App(h.HostedApp, docs.HostedDocuments):
             assert False, "Pixel tile disappeared during drawing"
         self.paint_plane(layer,True)
 
-    def paint_comparison(self, layer: Int, position: Float32, previous: Optional[Float32] = None):
+    def paint_comparison(self, layer: Int, split: SplitView, previous: Optional[Float32] = None):
         # Clip the two sources independently. A transparent preview pixel
         # must reveal the layer below, never the unadjusted pixel.
         var origin = self.studio.layers[layer].origin
         var x = Float64(origin.x)
         var y = Float64(origin.y)
         var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,origin.x,origin.y,Bool(previous))
-        var width = self.viewport.x1-self.viewport.x0
-        var cut = self.viewport.x0+Float64(position)*width
-        # On an intact surface only the newly revealed side changes. Cull
-        # to the swept strip, but clip at the new edge so the entire old
-        # seam is replaced, including any partially covered device samples.
-        var start = self.viewport.x0
-        var stop = self.viewport.x1
-        if previous:
-            var old = self.viewport.x0+Float64(previous.value())*width
-            # Tile edges snap to device samples while the clip can cut
-            # through one. Include the neighbor across the old edge as
-            # well, allowing for the diagonal of a rotated sample.
-            var pad = 2.0/Float64(self.page.scale)
-            start = max(start,old-pad) if old < cut else cut
-            stop = min(stop,old+pad) if old > cut else cut
-        var top = self.page.y+Float32(self.viewport.y0)*self.page.scale
-        var height = Float32(self.viewport.y1-self.viewport.y0)*self.page.scale
+        # Redraw either neighbor at a fractional, possibly rotated seam.
+        var pad = 2.0/Float64(self.page.scale)
         for side in range(2):
-            var left = self.viewport.x0 if side == 0 else cut
-            var right = cut if side == 0 else self.viewport.x1
-            var first = max(left,start)
-            var last = min(right,stop)
-            if first >= last:
+            var area = split.region(self.viewport,side == 1,previous,pad)
+            if area.is_empty():
                 continue
-            h.clip(self.page.x+Float32(left)*self.page.scale,top,Float32(right-left)*self.page.scale,height,0)
+            var box = split.region(self.viewport,side == 1)
+            h.clip(self.page.x+Float32(box.x0)*self.page.scale,self.page.y+Float32(box.y0)*self.page.scale,
+                   Float32(box.x1-box.x0)*self.page.scale,Float32(box.y1-box.y0)*self.page.scale,0)
             try:
                 self.studio.planes[self.studio.layers[layer].plane].visit_tiles(
-                    target,first-x,self.viewport.y0-y,last-x,self.viewport.y1-y,side == 1)
+                    target,area.x0-x,area.y0-y,area.x1-x,area.y1-y,(side == 1) != split.swapped)
             except:
                 assert False, "Pixel tile disappeared during comparison"
             h.pop_clip()
 
     def paint_active_pixels(mut self, layer: Int):
-        var split = Float32(0)
+        var split = SplitView.full()
         if self.pixel.job:
             ref comparison = self.pixel.job.value()[].comparison
             if comparison.original():
                 self.paint_plane(layer,False)
                 return
             if comparison.split():
-                split = comparison.fraction()
+                split = comparison.view()
                 if not self.pixel.job.value()[].ready:
                     # Let the adjustment finish before retaining either side.
                     self.paint_comparison(layer,split)
@@ -1935,9 +1929,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
         # update, independent of the lower and upper vector ordinals.
         var previous = self.pixel.cache_count if self.pixel.cache_epoch == self.layer_epoch else 0
         var dirty = self.studio.planes[index].needs_repaint()
-        var prior = self.pixel.cache_split if previous else Float32(0)
+        var prior = self.pixel.cache_split if previous else SplitView.full()
         self.page.push(inverse=True)
-        if previous and ((prior > 0 and split == 0) or (dirty and (prior > 0 or split > 0))):
+        if previous and split.must_rebuild(prior,dirty):
             # The damage directory describes a full preview. A commit can
             # discard pending tiles without dirtying them, so rebuild after
             # a split even when Apply removed all traces of the adjustment.
@@ -1958,9 +1952,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.page.push()
             if skip == 0:
                 self.paint_active_view(layer,split)
-            elif split > 0:
+            elif split.active():
                 assert skip == previous, "Unexpected split cache prefix"
-                self.paint_comparison(layer,split,prior)
+                self.paint_comparison(layer,split,prior.fraction)
             else:
                 var origin = self.studio.layers[layer].origin
                 var x = Float64(origin.x)
@@ -3255,10 +3249,12 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return
         if begin and not (self.paper_top <= y < self.paper_bottom and self.page.contains(x,y)):
             return
-        var left = self.page.x+Float32(self.viewport.x0)*self.page.scale
-        var width = Float32(self.viewport.x1-self.viewport.x0)*self.page.scale
-        self.pixel.job.value()[].comparison.point(id,source,self.page.view.inverse_x(x,y),left,width,
-                                                 begin,end,cancel)
+        var split = self.pixel.job.value()[].comparison.view()
+        var offset = self.page.y if split.horizontal else self.page.x
+        var origin = offset+Float32(split.origin(self.viewport))*self.page.scale
+        var length = Float32(split.extent(self.viewport))*self.page.scale
+        var coordinate = self.page.view.inverse_y(x,y) if split.horizontal else self.page.view.inverse_x(x,y)
+        self.pixel.job.value()[].comparison.point(id,source,coordinate,origin,length,begin,end,cancel)
 
     def curve_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
                     begin: Bool, end: Bool, cancel: Bool):

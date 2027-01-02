@@ -1392,12 +1392,13 @@ hidden RGB retained in editable layers and cleared in projections.
 ## Moving the adjustment divider
 
 Once an adjustment is ready, dragging **Split** reuses the active layer
-image. Ink resends the columns of tiles crossed by the divider plus a margin
+image. Ink resends the rows or columns crossed by the divider plus a margin
 of two screen points at the old edge. The margin clears partially clipped
 pixels when a tile boundary falls between device samples. Ink replaces
 those tiles up to the new edge, including transparent
-pixels. It keeps one extra number for the previous position. Switching back
-to the full preview or changing the adjustment rebuilds the image. While
+pixels. Ink keeps the previous divider position, orientation and side order.
+Turning or swapping the split, switching back to the full preview or
+changing the adjustment rebuilds the image. While
 tiles are still being computed or the host cannot supply a surface, Ink
 draws both visible regions directly.
 

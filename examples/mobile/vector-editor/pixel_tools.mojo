@@ -1,5 +1,5 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
-from compare_tools import Comparison
+from compare_tools import Comparison, SplitView
 from bounds_tools import BoundsPanel, BOUNDS
 from effect_tools import EffectPanel
 from moxi.pixel_effects import PixelEffects
@@ -1448,7 +1448,7 @@ struct PixelTools(Movable):
     var released_epoch: UInt64
     var cache_epoch: UInt64
     var cache_count: Int
-    var cache_split: Float32
+    var cache_split: SplitView
     var retouch_id: Int
     var band: Int
     var exposure: Int
@@ -1495,7 +1495,7 @@ struct PixelTools(Movable):
         self.released_epoch = 0
         self.cache_epoch = 0
         self.cache_count = 0
-        self.cache_split = 0
+        self.cache_split = SplitView.full()
         self.positioning = False
         self.dragging = False
         self.gradient = gradients.GradientTool()

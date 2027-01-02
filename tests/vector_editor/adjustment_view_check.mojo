@@ -43,8 +43,40 @@ def divider():
     assert not view.dragging() and view.position == 0.75
 
 
+def directions():
+    var view = compare.Comparison()
+    assert not view.view().active()
+    assert view.change(compare.SPLIT,0)
+    var box = InkBounds(-100,200,300,280)
+    var normal = view.view()
+    assert normal.region(box,False) == InkBounds(-100,200,100,280)
+    assert normal.region(box,True,Float32(0.75)) == InkBounds(100,200,200,280)
+    assert normal.region(box,False,Float32(0.75)).is_empty()
+    assert normal.region(box,False,Float32(0)) == InkBounds(-100,200,100,280)
+    assert not normal.must_rebuild(compare.SplitView.full(),False)
+    assert compare.SplitView.full().must_rebuild(normal,False)
+    view.point(1,nav.TOUCH,100,-100,400,True,False,False)
+    assert view.change(compare.TURN,0)
+    assert not view.dragging()
+    var turned = view.view()
+    assert turned.must_rebuild(normal,False)
+    assert turned.region(box,True) == InkBounds(-100,240,300,280)
+    assert turned.region(box,False,Float32(0.25)) == InkBounds(-100,220,300,240)
+    assert turned.region(box,True,Float32(0.25)).is_empty()
+    assert turned.region(box,False,Float32(0.25),3) == InkBounds(-100,217,300,240)
+    assert turned.region(box,False,Float32(0.5)).is_empty()
+    assert turned.region(box,True,Float32(0.5)).is_empty()
+    assert view.change(compare.SWAP,0)
+    assert view.view().must_rebuild(turned,False)
+    assert view.view().must_rebuild(view.view(),True)
+    assert not view.view().must_rebuild(view.view(),False)
+    assert view.change(compare.SPLIT,0)
+    assert view.view() == compare.SplitView.full()
+
+
 def main() raises:
     divider()
+    directions()
     var plane = PixelPlane(WIDTH,1,2*TILES*TILE_BYTES)
     plane.begin()
     for i in range(TILES):
