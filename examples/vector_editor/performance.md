@@ -1336,6 +1336,23 @@ and payload size.
 The plain layer improved in all three views. The filtered changes were
 small under shared load. Masking and inversion still run on every miss.
 
+### Applying layer masks during the tile copy
+
+A screen tile keeps its straight RGB even where a mask hides the pixel.
+Ink copies eight pixels at a time for binary and fractional tiles.
+A binary row supplies eight alpha flags per group. Soft masks use
+16-bit products and rounded division by 255. There is no second pass
+over the copy. The mask check compares all 65,536 combinations of
+source alpha and coverage against scalar division and tests both
+orientations of every binary byte pattern.
+
+With the striped mask and inversion above at 25% zoom, the median
+first view with reuse enabled went from 15.20 to 13.27 ms, the repeat
+from 11.71 to 9.88 ms and the pan from 12.23 to 10.43 ms. This was a
+separate comparison against `4fd0aaad` with the same run order and
+sample counts. At 6.25% the first view changed little (12.08 to
+12.02 ms). A complete cache hit skips mask projection entirely.
+
 ### Cost of a redraw after editing
 
 A small brush mark once forced the next full view to rebuild every preview.

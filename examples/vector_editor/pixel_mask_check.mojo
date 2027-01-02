@@ -158,7 +158,65 @@ def rejection() raises:
         assert refused
 
 
+def all_alpha_pairs() raises:
+    # Map each of the 65,536 (source alpha, mask weight) pairs to a
+    # position in one of sixteen tiles. Include hidden RGB and inversion.
+    var source = List[UInt8](length=SIDE*SIDE*4,fill=0)
+    var dest = List[UInt8](length=SIDE*SIDE*4+7,fill=19)
+    var row = List[UInt32](length=SIDE,fill=0)
+    for i in range(len(source)):
+        source[i] = UInt8((i*53+i//29)%256)
+    for group in range(16):
+        var channel = PixelChannel(SIDE,SIDE,False)
+        for y in range(SIDE):
+            for x in range(SIDE):
+                var pos = y*SIDE+x
+                row[x] = UInt32(pos%256)
+                source[4*pos+3] = UInt8(group*16+pos//256)
+            assert channel.try_row(0,y,row)
+        var mask = LayerMask(ChannelRef(channel^))
+        var before = source.copy()
+        for flip in range(2):
+            mask.project_tile(0,0,source,dest)
+            assert len(dest) == len(source) and source == before
+            for i in range(SIDE*SIDE):
+                var weight = i%256 if not flip else 255-i%256
+                assert Int(dest[i*4+3]) == (Int(source[i*4+3])*weight+127)//255
+                for c in range(3):
+                    assert dest[4*i+c] == source[4*i+c]
+            mask = mask.inverted()
+
+
+def binary_rows() raises:
+    # Exercise all byte patterns in every position across a 64-bit row.
+    var source = List[UInt8](length=SIDE*SIDE*4,fill=0)
+    var dest = List[UInt8]()
+    for i in range(len(source)):
+        source[i] = UInt8(1+(i*17+i//31)%255)
+    for group in range(4):
+        var channel = PixelChannel(SIDE,SIDE,False)
+        for y in range(SIDE):
+            var bits = UInt64(0)
+            for pos in range(8):
+                bits |= UInt64((group*SIDE+y+pos*37)%256) << UInt64(8*pos)
+            channel.add(0,y,bits)
+        var mask = LayerMask(ChannelRef(channel^))
+        for flip in range(2):
+            mask.project_tile(0,0,source,dest)
+            for y in range(SIDE):
+                for x in range(SIDE):
+                    var pattern = (group*SIDE+y+x//8*37)%256
+                    var keep = ((pattern >> (x%8)) & 1) ^ flip
+                    var pos = 4*(y*SIDE+x)
+                    assert Int(dest[pos+3]) == keep*Int(source[pos+3])
+                    for c in range(3):
+                        assert dest[pos+c] == source[pos+c]
+            mask = mask.inverted()
+
+
 def main() raises:
+    all_alpha_pairs()
+    binary_rows()
     mixed()
     inverse()
     rejection()
