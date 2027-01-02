@@ -23,15 +23,24 @@ comment or text node. Names use the ASCII subset. Require the SVG namespace
 and UTF-8. Ink accepts pages from 1 to 100,000 CSS pixels on each axis and
 rounds page dimensions to Float32 for the journal.
 
-## Embedded PNG images
+## Embedded PNG and JPEG images
 
 `read_artwork` imports each supported `image` into a separate pixel layer at
 its position in paint order. When an image comes first, Ink keeps a blank
 vector layer beneath it for drawing and recovery. `read_ordinary` remains vector-only. Both use
 the same 32 MiB input cap. The exception to the 4 KiB attribute cap applies
 only to the embedded image reference. Use one `href` or XLink `href` with
-the exact prefix `data:image/png;base64,`. The reader streams standard padded
-Base64 with optional XML whitespace directly into the [PNG decoder](../../src/moxi/png.mojo).
+the exact prefix `data:image/png;base64,` or `data:image/jpeg;base64,`.
+The reader streams standard padded Base64 with optional XML whitespace
+directly into the declared decoder. A mismatched signature, damaged data
+or bytes after the image end cause the entire import to fail.
+
+The same [format and color restrictions](README.md#open-or-place-a-png-or-jpeg)
+apply as when opening a standalone image. Ink applies [Exif orientation](https://www.w3.org/TR/css-images-3/#the-image-orientation)
+to baseline and progressive JPEGs before calculating the aspect ratio.
+Progressive coefficients must also fit in the remaining decode budget.
+Plain SVG export writes the visible image as PNG, avoiding another lossy
+JPEG encoding.
 
 Set both `width` and `height` on the [image](https://www.w3.org/TR/SVG2/embedded.html#ImageElement).
 Ink centers it at the largest size that fits while keeping its proportions.
@@ -45,7 +54,7 @@ A group scale of 2 produces a 200 × 100 layer with a 50-pixel top gap.
 
 Ink keeps the decoded pixels when the final dimensions match. Otherwise it
 resamples once with **Smooth**, using area averages to shrink and bilinear
-interpolation to enlarge. The original PNG is not retained in the layer.
+interpolation to enlarge. The layer keeps pixels only, without the source file.
 The shared 64 MiB decode budget counts the source, plus a destination if
 resized. Round each dimension up to a multiple of 64 at four bytes per pixel,
 including transparent areas. When one axis grows and the other shrinks, the

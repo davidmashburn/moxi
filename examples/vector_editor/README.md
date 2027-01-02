@@ -909,8 +909,9 @@ the page and removes color under fully transparent pixels. A layer with
 large gaps or oversized artwork can contain several embedded images.
 Other editors can change the paths and move the images independently.
 
-**Open artwork** turns each embedded PNG in a supported SVG into a pixel
-layer. Select it in **Layers** to paint. If the SVG scales the image, Ink
+**Open artwork** turns each embedded PNG or JPEG in a supported SVG into
+a pixel layer. Select it in **Layers** to paint. Ink applies the JPEG’s
+Exif orientation before fitting it to the page. If the SVG scales the image, Ink
 uses **Smooth** to make pixels at the displayed size. Keep the source file
 if you need the original resolution. Ink accepts images that land on whole
 pixels after fitting and scaling. Linked files, rotation, clipping and shared
