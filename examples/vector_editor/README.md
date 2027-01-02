@@ -805,6 +805,14 @@ as editable effects. Try moving **Hue** before **Threshold** to see how
 color changes affect the black and white result. A hue shift after
 Threshold leaves black and white unchanged.
 
+Choose **Posterize → Edit** for broad bands of color. Drag the slider
+or tap **−1** and **+1** to set the number of levels per RGB channel.
+Try four levels for a print-like effect. Each channel rounds to 0, 85,
+170 or 255, giving up to 64 colors before blending. Two levels give up
+to eight colors. At 256 levels, Normal leaves the image unchanged.
+To share with an older version of Ink that lacks Posterize, bake the
+effect in a copy of the drawing.
+
 For a channel swap, choose **Mixer → Edit**. In the **Red** output,
 set Red to 0% and Blue to 100%. In **Blue**, set Blue to 0% and Red to
 100%. Each output reads the same input colors. **Reset** restores one
@@ -840,11 +848,15 @@ stay neutral.
 
 For large changes to the whole layer, Ink can [save a table of color
 values](performance.md#saving-large-rgb-adjustments) for **Brightness**,
-**Contrast**, **Invert RGB**, **Exposure**, **Levels**, **Curves** and
+**Contrast**, **Invert RGB**, **Posterize**, **Exposure**, **Levels**, **Curves** and
 **Kelvin**. This lets a detailed 4K image survive edits that would
 exceed the recovery record limit. Clear the selection first to use
 this option. The change is still one undo step. Use **Effects** if you
 want to adjust the settings again later.
+
+To simplify colors in just part of an image, select it and choose
+**Adjust → Posterize**. Set 2–256 levels per channel. The preview starts
+at four. **Apply** changes the selected pixels and keeps alpha intact.
 
 **Grayscale** uses Rec. 709 luma weights. **Threshold** turns pixels white
 at or above the chosen luma (0–255) and black below it. All these effects
