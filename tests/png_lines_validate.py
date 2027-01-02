@@ -57,6 +57,8 @@ def check(folder):
         pixels, kinds = unfilter(data, width, 18)
         assert pixels == expected, width
         assert (UP in kinds) == (width >= 8192)
+    white, filters = unfilter((folder / "white.png").read_bytes(), 4096, 1)
+    assert white == b"\xff" * (4096*4) and filters == [NONE]
     check_crop(folder, False)
     check_crop(folder, True)
     print("Verified scanline copies with Python zlib at 24 widths and two cropped projections")

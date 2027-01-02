@@ -344,12 +344,28 @@ struct PngWriter(Movable):
             if self._x == self._area.right:
                 self._x = self._area.x
                 self._y += 1
-        # 64-bit accumulators need only one reduction per block.
-        for i in range(len(self._raw)):
-            self._a += Int(self._raw[i])
-            self._b += self._a
-        self._a %= _ADLER
-        self._b %= _ADLER
+        # Adler-32 counts the first byte of each group eight times in
+        # b, the second seven times, and so on. Every earlier group
+        # contributes its whole sum eight more times. Accumulate those
+        # contributions per lane, then widen before adding lanes.
+        # At most 1,024 groups. Even the first lane stays below 2^31.
+        comptime assert _BLOCK <= 8192
+        var n = len(self._raw)
+        var bulk = n & ~7
+        var weights = SIMD[DType.uint32,8](8,7,6,5,4,3,2,1)
+        var sums = SIMD[DType.uint32,8](0)
+        var weighted = SIMD[DType.uint32,8](0)
+        for i in range(0,bulk,8):
+            var bytes = self._raw.unsafe_ptr().unsafe_load[width=8](i).cast[DType.uint32]()
+            weighted += sums*8+bytes*weights
+            sums += bytes
+        var a = self._a+Int(sums.reduce_add())
+        var b = self._b+bulk*self._a+Int(weighted.cast[DType.uint64]().reduce_add())
+        for i in range(bulk,n):
+            a += Int(self._raw[i])
+            b += a
+        self._a = a % _ADLER
+        self._b = b % _ADLER
 
     def advance(mut self, plane: PixelPlane) raises -> Bool:
         var rows = _Projection()

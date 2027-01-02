@@ -51,6 +51,20 @@ def crop(path: String, editable: Bool) raises:
 
 def main() raises:
     var args = argv()
+    # A white row gives a weighted Adler sum above 2^32. Its second
+    # block is completely full and its final block has just four bytes.
+    var white = PixelPlane(4096,1,64*TILE_BYTES)
+    white.begin()
+    for x in range(4096):
+        white.put(x,0,0xFFFFFFFF)
+    var changed = white.commit()
+    assert changed
+    var opaque = PngWriter(white,TileBounds(0,0,4096,1))
+    with open(String(args[1],"/white.png"),"w") as output:
+        for block in range(3):
+            var last = opaque.advance(white)
+            assert last == (block == 2)
+            output.write_bytes(opaque.output[:])
     crop(String(args[1],"/projected.png"),False)
     crop(String(args[1],"/editable.png"),True)
     for width in [1,2,3,7,15,23,33,63,127,256,511,768,1024,2047,2048,3072,4096,6144,8191,8192,8193,10239,16384,32768]:
