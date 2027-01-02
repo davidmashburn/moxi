@@ -8,6 +8,7 @@ from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
 from .pixel_curves import PixelCurves
+from .pixel_color_to_alpha import ColorToAlpha
 from .pixel_temperature import PixelTemperature
 from .pixel_mixer import PixelMixer, MixerTable
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
@@ -17,7 +18,12 @@ from .pixel_tiles import PixelPlane, TILE_SIDE
 comptime CLEAR = 4
 comptime BLUR = 8
 comptime SHARPEN = 9
-comptime COUNT = TEMPERATURE+1
+comptime COLOR_TO_ALPHA = TEMPERATURE+1
+comptime COUNT = COLOR_TO_ALPHA+1
+
+
+def needs_unlocked_alpha(kind: Int) -> Bool:
+    return kind == CLEAR or kind == COLOR_TO_ALPHA
 
 
 def per_channel(kind: Int) -> Bool:
@@ -37,7 +43,7 @@ def minimum(kind: Int) -> Int:
 
 
 def maximum(kind: Int) -> Int:
-    if kind == MIXER or _separate_curves(kind):
+    if kind == MIXER or kind == COLOR_TO_ALPHA or _separate_curves(kind):
         return 0
     if kind == EXPOSURE:
         return MAX_EXPOSURE
@@ -49,7 +55,7 @@ def maximum(kind: Int) -> Int:
 
 
 def default_amount(kind: Int) -> Int:
-    if kind == EXPOSURE or kind == MIXER or _separate_curves(kind):
+    if kind == EXPOSURE or kind == MIXER or kind == COLOR_TO_ALPHA or _separate_curves(kind):
         return 0
     if kind == HUE:
         return 60
@@ -76,6 +82,7 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var removal: ColorToAlpha
     var temperature: PixelTemperature
     var mixer: PixelMixer
     var _mix_table: Optional[MixerTable]
@@ -92,7 +99,8 @@ struct PixelAdjustment(Movable):
     def __init__(out self, plane: PixelPlane, kind: Int, amount: Int,
                  levels: PixelLevels = PixelLevels(), curves: PixelCurves = PixelCurves(),
                  black: Int = 0, mixer: PixelMixer = PixelMixer(),
-                 temperature: PixelTemperature = PixelTemperature()) raises:
+                 temperature: PixelTemperature = PixelTemperature(),
+                 removal: ColorToAlpha = ColorToAlpha()) raises:
         if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
         if not -BLACK_LIMIT <= black <= BLACK_LIMIT or (black and kind != EXPOSURE):
@@ -101,6 +109,9 @@ struct PixelAdjustment(Movable):
             raise Error("Invalid channel mixer")
         if not temperature.valid() or (kind != TEMPERATURE and temperature != PixelTemperature()):
             raise Error("Invalid color temperature")
+        if not removal.valid() or (kind != COLOR_TO_ALPHA and removal != ColorToAlpha()):
+            raise Error("Invalid color to alpha settings")
+        self.removal = removal
         self.temperature = temperature
         self.mixer = mixer
         self._mix_table = None
@@ -118,7 +129,7 @@ struct PixelAdjustment(Movable):
         self._window = None
         self._identity = False
         self.histogram = PixelHistogram()
-        if cross_channel(kind):
+        if kind == COLOR_TO_ALPHA or cross_channel(kind):
             return
         if kind == MIXER:
             if not unchanged:
@@ -179,6 +190,8 @@ struct PixelAdjustment(Movable):
 
     def _color(self, old: UInt32, weight: Int) -> UInt32:
         var alpha = Int(old & 255)
+        if self.kind == COLOR_TO_ALPHA:
+            return self.removal.apply(old,weight)
         if self.kind == CLEAR:
             return (old & 0xFFFFFF00) | UInt32(_mix(alpha,self._curve[alpha],weight))
         if self.kind == MIXER or cross_channel(self.kind):
@@ -223,8 +236,8 @@ struct PixelAdjustment(Movable):
             var width = bounds.right-bounds.x
             for y in range(bounds.y,bounds.bottom):
                 var locked = plane.row_before_edit(bounds.x,y,self._row)
-                if locked and self.kind == CLEAR:
-                    raise Error("Unlock alpha to clear pixels")
+                if locked and needs_unlocked_alpha(self.kind):
+                    raise Error("Unlock alpha to change transparency")
                 var selected = MaskRow(0)
                 var level = plane.paint_span(bounds.x,y,width,selected)
                 if not level:

@@ -8,6 +8,8 @@ from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from selection_tools import SelectionJob, SelectionSlots
+import color_to_alpha_tools as matte
+from moxi.pixel_color_to_alpha import ColorToAlpha
 import temperature_tools as kelvin
 from moxi.pixel_temperature import PixelTemperature
 import mixer_tools
@@ -212,10 +214,13 @@ def adjustment_label(kind: Int) -> String:
             else "Saturation" if kind == adjust.SATURATION else "Threshold" if kind == adjust.THRESHOLD
             else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
             else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES
-            else "Exposure" if kind == adjust.EXPOSURE else "Mixer" if kind == adjust.MIXER else "Kelvin")
+            else "Exposure" if kind == adjust.EXPOSURE else "Mixer" if kind == adjust.MIXER
+            else "To alpha" if kind == adjust.COLOR_TO_ALPHA else "Kelvin")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
+    if effect.kind == adjust.COLOR_TO_ALPHA:
+        return String(effect.removal.transparent,"–",effect.removal.opaque)
     if effect.kind == adjust.TEMPERATURE:
         return String(effect.temperature.original," → ",effect.temperature.intended," K")
     if effect.kind == adjust.EXPOSURE:
@@ -609,7 +614,12 @@ struct PixelJob(Movable):
         var black = 0
         var mixer = PixelMixer()
         var temperature = PixelTemperature()
-        if kind == adjust.TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
+        var removal = ColorToAlpha()
+        if kind == adjust.COLOR_TO_ALPHA and matte.WHITE <= Int(id) <= matte.OPAQUE:
+            removal = self.effect.value().removal
+            matte.change(removal,book.color,id,value)
+            amount = 0
+        elif kind == adjust.TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
             if id == kelvin.ORIGINAL or id == kelvin.INTENDED:
                 self.original_temperature = id == kelvin.ORIGINAL
                 return
@@ -642,7 +652,7 @@ struct PixelJob(Movable):
             kind = Int(id)-EFFECT
             if kind == self.effect.value().kind:
                 return
-            if kind == adjust.CLEAR and book.layers[book.current_layer].style.alpha_locked:
+            if adjust.needs_unlocked_alpha(kind) and book.layers[book.current_layer].style.alpha_locked:
                 return
             if kind == adjust.CURVES:
                 self.curves = CurvePanel()
@@ -654,7 +664,7 @@ struct PixelJob(Movable):
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
-                and temperature == self.effect.value().temperature
+                and temperature == self.effect.value().temperature and removal == self.effect.value().removal
                 and mixer == self.effect.value().mixer and kind == self.effect.value().kind):
             return
         # Slider changes always start from the same original samples.
@@ -666,7 +676,7 @@ struct PixelJob(Movable):
             self.effect.value().remap(plane,spec)
         else:
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
-                                                 temperature=temperature)
+                                                 temperature=temperature,removal=removal)
 
     def reading_input(self) -> Bool:
         return self.filters and self.filters.value().reading()
@@ -773,6 +783,8 @@ struct PixelJob(Movable):
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.COLOR_TO_ALPHA:
+            matte.controls(self.effect.value().removal,not self.writer,left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.TEMPERATURE:
             kelvin.controls(self.effect.value().temperature,self.original_temperature,not self.writer,
                             left,bottom,rail,chrome,panel,paper,accent)
@@ -789,7 +801,7 @@ struct PixelJob(Movable):
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
-            comptime assert EFFECT+adjust.COUNT <= texture_panel.OPEN
+            comptime assert EFFECT+adjust.COUNT <= matte.WHITE < matte.OPAQUE < texture_panel.OPEN
             comptime assert texture_panel.COLOR < gradients.SOLID
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
@@ -805,7 +817,7 @@ struct PixelJob(Movable):
                 h.button(id,left+Float32(i%columns)*span,bottom-height+8+Float32(row)*50,span-4,44,
                          adjustment_label(i),"",h.STYLE_TOOL,accent if selected else panel,
                          chrome if selected else paper,14)
-                h.control_state(id,not self.writer and not (i == adjust.CLEAR and locked),selected)
+                h.control_state(id,not self.writer and not (adjust.needs_unlocked_alpha(i) and locked),selected)
             var low = adjust.minimum(effect.kind)
             var value = Float32(effect.amount-low)/Float32(adjust.maximum(effect.kind)-low)
             h.text(4,left+6,bottom-44,60,44,adjustment_amount(effect),14,color=paper)
