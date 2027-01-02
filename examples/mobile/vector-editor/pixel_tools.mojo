@@ -9,6 +9,7 @@ from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from selection_tools import SelectionJob, SelectionSlots
+from moxi.pixel_neighborhood import MAX_RADIUS, SHARPEN_RADIUS
 from moxi.pixel_threshold import ThresholdOptions
 from moxi.pixel_color import GrayMode
 import gray_tools as gray
@@ -90,6 +91,7 @@ comptime DESELECT = 915
 comptime ADJUST = 916
 comptime APPLY_ADJUST = 917
 comptime GAUSSIAN = 1572
+comptime SHARPEN_SIZE = 1573
 comptime STRENGTH = 918
 comptime FEATHER = 919
 comptime MAX_FEATHER = 64
@@ -623,6 +625,7 @@ struct PixelJob(Movable):
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
                       "Gaussian blur" if effect.gaussian else adjustment_label(effect.kind)," ",
                       String(gray.name(effect.gray_mode)," ",effect.amount,"%") if effect.kind == adjust.GRAYSCALE else
+                      String(effect.amount,"% · ",effect.sharpen_radius," px") if effect.kind == adjust.SHARPEN else
                       cutoff.summary(effect.amount,effect.threshold) if effect.kind == adjust.THRESHOLD else
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
 
@@ -743,6 +746,7 @@ struct PixelJob(Movable):
         var mixer = PixelMixer()
         var temperature = PixelTemperature()
         var removal = ColorToAlpha()
+        var radius = SHARPEN_RADIUS
         var gaussian = False
         var method = GrayMode.LUMA
         var threshold = ThresholdOptions()
@@ -794,6 +798,9 @@ struct PixelJob(Movable):
             if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
+        elif kind == adjust.SHARPEN and id == SHARPEN_SIZE:
+            radius = 1+Int(h.clamp(value,0,1)*Float32(MAX_RADIUS-1)+0.5)
+            amount = self.effect.value().amount
         elif kind == adjust.BLUR and id == GAUSSIAN:
             amount = self.effect.value().amount
             gaussian = not self.effect.value().gaussian
@@ -801,6 +808,7 @@ struct PixelJob(Movable):
             var count = self.effect.value().amount+(1 if id == MORE_LEVELS else -1)
             amount = min(adjust.maximum(kind),max(adjust.minimum(kind),count))
         elif id == STRENGTH and kind != adjust.EXPOSURE and adjust.maximum(kind) > adjust.minimum(kind):
+            radius = self.effect.value().sharpen_radius
             gaussian = self.effect.value().gaussian
             method = self.effect.value().gray_mode
             var low = adjust.minimum(kind)
@@ -822,6 +830,7 @@ struct PixelJob(Movable):
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
+                and radius == self.effect.value().sharpen_radius
                 and gaussian == self.effect.value().gaussian
                 and method == self.effect.value().gray_mode
                 and threshold == self.effect.value().threshold
@@ -839,7 +848,8 @@ struct PixelJob(Movable):
         else:
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
                                                  temperature=temperature,removal=removal,colorize=colorize,
-                                                 threshold=threshold,gray_mode=method,gaussian=gaussian)
+                                                 threshold=threshold,gray_mode=method,gaussian=gaussian,
+                                                 sharpen_radius=radius)
 
     def reading_input(self) -> Bool:
         return self.filters and self.filters.value().reading()
@@ -1052,8 +1062,22 @@ struct PixelJob(Movable):
                 h.control_state(FEWER_LEVELS,not self.writer and effect.amount > low,False)
                 h.button(MORE_LEVELS,left+rail-44,bottom-44,44,44,"+1","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(MORE_LEVELS,not self.writer and effect.amount < adjust.maximum(effect.kind),False)
-            h.text(4,left+Float32(54 if poster else 6),bottom-44,Float32(76 if poster else 60),44,
-                   adjustment_amount(effect),14,color=paper)
+            var label = adjustment_amount(effect)
+            if effect.kind == adjust.SHARPEN:
+                # Keep both sliders available while refining an edge.
+                var wide = rail >= 472
+                var size = String("Radius " if wide else "",effect.sharpen_radius," px")
+                if wide:
+                    label = String("Strength ",effect.amount,"%")
+                inset = Float32(114 if wide else 60)
+                end = rail/2+4
+                var right = left+end
+                h.text(5,right+6,bottom-44,inset-6,44,size,14,color=paper)
+                h.slider(SHARPEN_SIZE,right+inset,bottom-44,rail-end-inset,44,"Sharpen radius",
+                         Float32(effect.sharpen_radius-1)/Float32(MAX_RADIUS-1),accent,panel)
+                h.control_state(SHARPEN_SIZE,not self.writer,False)
+            h.text(4,left+Float32(54 if poster else 6),bottom-44,Float32(76 if poster else inset-6),44,
+                   label,14,color=paper)
             h.slider(STRENGTH,left+inset,bottom-44,rail-inset-end,44,"Adjustment amount",value,accent,panel)
             h.control_state(STRENGTH,not self.writer,False)
         var bake = self.filters and self.filters.value().confirming

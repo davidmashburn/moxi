@@ -1027,8 +1027,11 @@ of 255. A selection still needs a pixel patch, even if it reaches
 every tile.
 
 Whole-layer **Blur** and **Sharpen** use seven bytes per edit too. The
-record identifies the layer, format, filter, radius or strength and alpha
-lock. Gaussian weights are fixed integers for each radius from 1 to 16.
+record identifies the layer, format, filter, settings and alpha lock.
+Sharpen keeps the original command at its default 2 px radius. A separate
+mode stores any other radius alongside strength in the same seven bytes.
+Older readers reject the new mode. Gaussian weights are fixed integers
+for each radius from 1 to 16.
 On reopening, each batch samples the original pixels, even where a
 neighboring tile already has a new version. The editor swaps in the
 result only after every batch succeeds. The smaller journal trades

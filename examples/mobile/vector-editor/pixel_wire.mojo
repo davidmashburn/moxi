@@ -10,6 +10,7 @@ Tags cannot be a legacy mark length (a multiple of eight).
 from std.collections import List
 from moxi.pixel_adjustment import (PixelAdjustment, BLUR, SHARPEN, COLOR_TO_ALPHA, COLORIZE, RGB_LOOKUP,
                                    SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES, GRADIENT_MAP, MAP_SAMPLES)
+from moxi.pixel_neighborhood import SHARPEN_RADIUS, MAX_RADIUS
 from moxi.pixel_threshold import ThresholdOptions
 from moxi.pixel_color import GRAYSCALE, THRESHOLD, GrayMode
 from moxi.pixel_colorize import PixelColorize
@@ -95,6 +96,7 @@ comptime FILTER_BYTES = 7
 comptime BOX_BLUR = UInt8(1)
 comptime GAUSSIAN_BLUR = UInt8(2)
 comptime SHARPEN_5X5 = UInt8(3)
+comptime SHARPEN_AREA = UInt8(4)
 comptime LOOKUP_PREFIX = 4
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
@@ -532,15 +534,22 @@ struct LayerReader(Movable):
             self._adjustment = PixelAdjustment(self._patch.value().plane,COLOR_TO_ALPHA,0,removal=spec)
         elif data[0] == FILTER_V1:
             if (len(data) != FILTER_BYTES or book.active or book.pixel_target >= 0
-                    or not book.pixel_editable(layer) or not data[4] or data[6]
-                    or data[5] != UInt8(book.layers[layer].style.alpha_locked)
-                    or (data[3] != BOX_BLUR and data[3] != GAUSSIAN_BLUR and data[3] != SHARPEN_5X5)):
+                    or not book.pixel_editable(layer) or not data[4]
+                    or data[5] != UInt8(book.layers[layer].style.alpha_locked)):
                 raise Error("Invalid neighborhood filter or layer")
-            var kind = SHARPEN if data[3] == SHARPEN_5X5 else BLUR
+            var mode = data[3]
+            var radius = SHARPEN_RADIUS
+            if mode == SHARPEN_AREA:
+                radius = Int(data[6])
+                if radius == SHARPEN_RADIUS or not 1 <= radius <= MAX_RADIUS:
+                    raise Error("Invalid sharpen radius record")
+            elif data[6] or (mode != BOX_BLUR and mode != GAUSSIAN_BLUR and mode != SHARPEN_5X5):
+                raise Error("Invalid neighborhood filter mode")
+            var kind = SHARPEN if mode == SHARPEN_5X5 or mode == SHARPEN_AREA else BLUR
             ref target = book.layers[layer]
             self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
             self._adjustment = PixelAdjustment(self._patch.value().plane,kind,Int(data[4]),
-                                               gaussian=data[3] == GAUSSIAN_BLUR)
+                                               gaussian=mode == GAUSSIAN_BLUR,sharpen_radius=radius)
         elif data[0] == MONOCHROME_V1:
             if (len(data) != MONOCHROME_BYTES or book.active or book.pixel_target >= 0
                     or not book.pixel_editable(layer)
@@ -784,7 +793,14 @@ struct PatchWriter(Movable):
         if preview.finished_filter(plane):
             comptime assert FILTER_BYTES == HEADER
             self._data[0] = FILTER_V1
-            self._data[3] = SHARPEN_5X5 if preview.kind == SHARPEN else GAUSSIAN_BLUR if preview.gaussian else BOX_BLUR
+            if preview.kind == SHARPEN:
+                # Preserve the original bytes for the default 5 × 5 window.
+                self._data[3] = SHARPEN_5X5
+                if preview.sharpen_radius != SHARPEN_RADIUS:
+                    self._data[3] = SHARPEN_AREA
+                    self._data[6] = UInt8(preview.sharpen_radius)
+            else:
+                self._data[3] = GAUSSIAN_BLUR if preview.gaussian else BOX_BLUR
             self._data[4] = UInt8(preview.amount)
             self._data[5] = UInt8(book.layers[book.pixel_target].style.alpha_locked)
             self._tile_index = plane.pending_count()

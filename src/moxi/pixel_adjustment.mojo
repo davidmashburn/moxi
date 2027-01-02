@@ -111,7 +111,8 @@ struct PixelAdjustment(Movable):
     channels about 127.5 by 0..2. Hue and saturation use the same HSL
     adjustments as the vector palette. Threshold includes the cutoff.
     Blur uses a square neighborhood. Sharpen adds the difference from
-    a local mean, leaving alpha intact. Both sample across tile edges.
+    a local square mean of adjustable radius, leaving alpha intact. Both
+    sample across tile edges.
     Selection coverage interpolates the final sample once.
     """
     var kind: Int
@@ -129,6 +130,7 @@ struct PixelAdjustment(Movable):
     var histogram: PixelHistogram
     var _identity: Bool
     var gaussian: Bool
+    var sharpen_radius: Int
     var _window: Optional[BoxFilter]
     var _ramp: List[UInt32]
     var _curve: List[Int]
@@ -147,7 +149,8 @@ struct PixelAdjustment(Movable):
                  colorize: PixelColorize = PixelColorize(),
                  threshold: ThresholdOptions = ThresholdOptions(),
                  gray_mode: GrayMode = GrayMode.LUMA,
-                 ramp: List[UInt32] = List[UInt32](), gaussian: Bool = False) raises:
+                 ramp: List[UInt32] = List[UInt32](), gaussian: Bool = False,
+                 sharpen_radius: Int = SHARPEN_RADIUS) raises:
         comptime assert COLORIZE == EQUALIZE+1
         comptime assert POSTERIZE == COLOR_TO_ALPHA+1
         if len(ramp) != (MAP_SAMPLES if kind == GRADIENT_MAP else 0):
@@ -180,6 +183,10 @@ struct PixelAdjustment(Movable):
             self._light = Optional(ArcPointer(LinearSRGB()))
         if gaussian and kind != BLUR:
             raise Error("Gaussian requires blur")
+        if (not 1 <= sharpen_radius <= MAX_RADIUS
+                or (kind != SHARPEN and sharpen_radius != SHARPEN_RADIUS)):
+            raise Error("Invalid sharpen radius")
+        self.sharpen_radius = sharpen_radius
         self.gaussian = gaussian
         self.gray_mode = gray_mode
         self.threshold = threshold
@@ -237,7 +244,7 @@ struct PixelAdjustment(Movable):
             return
         if kind == BLUR or kind == SHARPEN:
             if amount:
-                self._window = BoxFilter(amount,0,gaussian) if kind == BLUR else BoxFilter(SHARPEN_RADIUS,amount)
+                self._window = BoxFilter(amount,0,gaussian) if kind == BLUR else BoxFilter(sharpen_radius,amount)
             else:
                 self._next = len(self._keys)
             return

@@ -974,9 +974,14 @@ Try 4 px on a high-contrast edge and switch **Gaussian** off and on to compare
 at the same radius. Zoom changes the view while the radius stays in image
 pixels. Both modes soften the outline unless alpha is locked.
 
-**Sharpen** raises
-local contrast by adding up to 200% of the difference from a 5×5 average.
-It preserves alpha. Both sample the active layer across selection edges
+**Sharpen** keeps alpha intact. Set **Radius** from 1 to 16 image pixels.
+Try 1 px for fine lines and a wider radius for broad edges. **Strength**
+adds up to 200% of the difference between each pixel and the average
+in the surrounding square. The default 2 px radius gives a 5×5 square.
+On narrow screens the percentage controls strength and the px value
+controls radius.
+
+Blur and Sharpen sample the active layer across selection edges
 and change only the selected area. They weight colors by opacity and
 repeat edge pixels at the layer boundary.
 

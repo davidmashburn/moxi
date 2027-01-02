@@ -136,9 +136,9 @@ def sparse() raises:
 
 
 def reference(plane: PixelPlane, x: Int, y: Int, kind: Int, amount: Int, locked: Bool,
-              gaussian: Bool = False) raises -> UInt32:
+              gaussian: Bool = False, sharpen_radius: Int = 2) raises -> UInt32:
     # Direct square scan of committed samples, independent of the rolling window.
-    var radius = amount if kind == adjust.BLUR else 2
+    var radius = amount if kind == adjust.BLUR else sharpen_radius
     var alpha = 0
     var sums = List[Int](length=3,fill=0)
     var count = 0
@@ -202,6 +202,31 @@ def neighborhoods() raises:
                             for x in [0,1,44,52,59,63,64,65,79,80,115,127,128,130]:
                                 assert plane.sample(x,y) == reference(plane,x,y,kind,amount,locked)
                     plane.cancel()
+    # Strength and radius are independent. Include the one-pixel
+    # step to a missing tile and a feathered selection across the seam.
+    for r in range(1,17):
+        for strength in [23,200]:
+            plane.begin(alpha_locked=strength == 23,selection=PixelMarquee(51,51,70,68,True,True,4))
+            var sharp = PixelAdjustment(plane,adjust.SHARPEN,strength,sharpen_radius=r)
+            assert sharp.advance(plane,12)
+            for y in [52,60,63,64,68]:
+                for x in [51,52,56,60,63,64,65,68]:
+                    assert plane.sample(x,y) == reference(plane,x,y,adjust.SHARPEN,strength,
+                                                          strength == 23,sharpen_radius=r)
+            plane.cancel()
+    for invalid in [-1,0,17,255]:
+        var rejected = False
+        try:
+            _ = PixelAdjustment(plane,adjust.SHARPEN,0,sharpen_radius=invalid)
+        except:
+            rejected = True
+        assert rejected
+    var wrong_kind = False
+    try:
+        _ = PixelAdjustment(plane,adjust.BLUR,4,sharpen_radius=5)
+    except:
+        wrong_kind = True
+    assert wrong_kind
     # Compare separable Gaussian passes with the direct two-dimensional
     # kernel, including clamped corners, sparse tiles and partial coverage.
     for r in range(1,17):
