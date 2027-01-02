@@ -447,6 +447,11 @@ def attributes() raises:
     verify_slots(doc,0,Attribute.PAINT,[0,1])
     verify_slots(doc,5,Attribute.PAINT,[5])
     verify_slots(doc,7,Attribute.PAINT,[4,7])
+    # Exact paint can cross the boundary between a shape and a path.
+    var strict = MatchSet.single(Attribute.PAINT).toggled(Attribute.KIND)
+    var only_shapes = SamePaintScan.from_properties(doc,7,strict,GENERATION)
+    assert_true(only_shapes.advance_frame(doc,GENERATION))
+    assert_true(only_shapes.take_result(doc,GENERATION).slots == [7])
     verify_slots(doc,7,Attribute.FILL,[4,7])
     verify_slots(doc,6,Attribute.KIND,[6])
     unsupported(doc,9,Attribute.RGB)
@@ -663,13 +668,15 @@ def sparse_results() raises:
 
 def cost(
     doc: Studio, attr: Attribute, n: Int, label: String,
-    slot: Int = 0, whole_layer: Bool = False, tolerance: Int = 0,
+    slot: Int = 0, whole_layer: Bool = False, tolerance: Int = 0, extra: MatchSet = MatchSet(0),
 ) raises:
     var t = perf_counter_ns()
     var scan = (
         SamePaintScan(doc, 0, GENERATION, whole_layer=True)
         if whole_layer
-        else SamePaintScan.from_slot(doc, slot, attr, GENERATION, tolerance=tolerance)
+        else SamePaintScan.from_properties(
+            doc,slot,MatchSet(extra.bits | MatchSet.single(attr).bits),GENERATION,tolerance=tolerance
+        )
     )
     var steps = 0
     var slowest = 0
@@ -728,6 +735,8 @@ def large_scans() raises:
     for i in range(ROWS):
         doc.append_mark(Mark([InkVertex(Float64(i), 30, 4)], OTHER))
     cost(doc, Attribute.RGB, ROWS, "dense")
+    var more = MatchSet.single(Attribute.STROKE).toggled(Attribute.OPACITY).toggled(Attribute.KIND)
+    cost(doc, Attribute.RGB, ROWS, "combined", tolerance=4, extra=more)
     cost(doc, Attribute.STROKE, ROWS, "stroke")
     cost(doc, Attribute.RGB, ROWS, "layer", whole_layer=True)
     for count in [ROWS, ROWS - 4097, ROWS // 2, 1]:
@@ -752,6 +761,8 @@ def large_scans() raises:
     cost(fills, Attribute.PAINT, 65536, "gradient")
     cost(fills, Attribute.FILL, 65536, "fill")
     cost(fills, Attribute.FILL, 65536, "near-fill", tolerance=16)
+    var others = more.toggled(Attribute.RGB).toggled(Attribute.WEIGHT).toggled(Attribute.PAINT)
+    cost(fills, Attribute.FILL, 65536, "all-properties", tolerance=16, extra=others)
 
 
 def invert(doc: Studio, prior: List[Int]) raises -> LassoSelection:

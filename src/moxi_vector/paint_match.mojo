@@ -129,6 +129,7 @@ struct PaintReference(ImplicitlyCopyable):
                 return False
         return True
 
+    @always_inline
     def matches_all(self, book: Studio, slot: Int, properties: MatchSet, tolerance: Int,
                     weight_tolerance: Float64) -> Bool:
         # The scan validates the set once. Reject simple mismatches before
@@ -137,17 +138,21 @@ struct PaintReference(ImplicitlyCopyable):
             return self.matches(book,slot,Attribute.RGB,tolerance)
         if properties.has(Attribute.KIND) and not self.matches(book,slot,Attribute.KIND):
             return False
+        # Exact paint already requires every other supported paint
+        # property. A filled shape and a filled path can share paint,
+        # so keep the kind check above independent.
+        if properties.has(Attribute.PAINT):
+            return self.matches(book,slot,Attribute.PAINT)
         if properties.has(Attribute.OPACITY) and not self.matches(book,slot,Attribute.OPACITY,tolerance):
             return False
-        if properties.has(Attribute.RGB) and not self.matches(book,slot,Attribute.RGB,tolerance):
+        if (properties.has(Attribute.RGB) and not properties.has(Attribute.FILL)
+                and not self.matches(book,slot,Attribute.RGB,tolerance)):
             return False
         if properties.has(Attribute.WEIGHT) and not self.matches(book,slot,Attribute.WEIGHT,tolerance,weight_tolerance):
             return False
         if properties.has(Attribute.STROKE) and not self.matches(book,slot,Attribute.STROKE,tolerance):
             return False
         if properties.has(Attribute.FILL) and not self.matches(book,slot,Attribute.FILL,tolerance):
-            return False
-        if properties.has(Attribute.PAINT) and not self.matches(book,slot,Attribute.PAINT):
             return False
         return True
 

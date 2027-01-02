@@ -220,6 +220,27 @@ The editor checks the actual size before committing a single stroke. Optional ta
 
 The result holds ordered slot indices and aggregate bounds. Original curves and pressure samples stay in place. Indices grow on demand until 4,096 matches. The next match reserves enough space for every remaining candidate, subject to the result limit. At most 4,096 existing indices move in a growth step. When capacity exceeds twice the final count, the scan copies into an exact-size list before handing it to the editor. Each copied index costs one unit of the entry budget.
 
+### Combining selection properties
+
+**Combine** uses one scan, one reference object and one result list. On
+each candidate, an exact **Fill & stroke** match covers the other paint
+checks. **Object kind** still matters because a filled mark and an editable
+path can have the same paint. **Fill color** already checks primary RGB.
+
+| Selection | First combined scan | After inlining and skipping redundant checks | Result indices |
+| --- | ---: | ---: | ---: |
+| 1,000,000 dots, RGB alone | 24.15 ms | 16.21 ms | 8,000,000 bytes |
+| Same dots, RGB, stroke, opacity and kind, tolerance 4 | 34.57 ms | 26.97 ms | 8,000,000 bytes |
+| 65,536 bordered gradients, all seven properties, tolerance 16 | 12.74 ms | 7.94 ms | 524,288 bytes |
+
+These are local M4 Mac timings against `c8206c73`, with `-O3 -D ASSERT=all`.
+Each of six alternating pairs ran eight scans per case on the same scene.
+The table gives the median of the six run medians after discarding the
+first scan in each run. Times include result allocation and publication
+and exclude scene creation and rendering. The dots took eight callbacks
+and the gradients took four. The `--million` check below runs one scan
+per case and reports the largest callback and index capacity.
+
 ### Selecting long strokes
 
 After matching the paint, Ink can reuse a mark’s exact drawing bounds.
