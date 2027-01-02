@@ -2816,6 +2816,62 @@ def exercise(page, args):
         brush_width(row,radius)
     print("Passed size pressure curves, minimum, fixed width, compact controls, mask, cancel and replay")
 
+    # Replay the same 2400 pt/s movement in both directions of the
+    # speed slider. A 20 px tip leaves a 4 px or 16 px line.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(19/255))
+    click("Stroke")
+    expect(button("Neutral")).to_be_disabled()
+    nib_value("Brush speed response",1)
+    expect(page.get_by_text("Fast · Thin 100%",exact=True)).to_be_visible()
+    capture("pixel-speed")
+    click("Done")
+    def moving_pencil(y,stop="pointerup"):
+        page.evaluate("""([y,stop]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,ms] of [["pointerdown",196,2000],["pointermove",316,2050],
+                ["pointermove",436,2100],[stop,436,3100]]) {
+                const e = new PointerEvent(type,{pointerType:"pen",pointerId:75,
+                    clientX:x,clientY:y,button:0,buttons:type===stop?0:1,pressure:1});
+                Object.defineProperty(e,"timeStamp",{value:ms});
+                canvas.dispatchEvent(e);
+            }
+        }""",[y,stop])
+    def speed_width(y,r):
+        expect_red((376,y+r-1,210,210),(376,y+r,32,32),(376,y-r,210,210),
+                   (376,y-r-1,32,32),(436,y+r,32,32))
+    moving_pencil(180)
+    speed_width(180,2)
+    click("Stroke")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    nib_value("Brush speed response",0)
+    expect(page.get_by_text("Fast · Bold 100%",exact=True)).to_be_visible()
+    click("Flip X")
+    expect(button("Flip X")).to_have_attribute("aria-pressed","true")
+    capture("pixel-speed-compact")
+    click("Off")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Done")
+    moving_pencil(230,"pointercancel")
+    moving_pencil(280)
+    expect_red((376,230,32,32))
+    speed_width(280,8)
+    click("Stroke","Neutral")
+    expect(button("Brush speed response")).to_have_value("0.5")
+    click("Done")
+    moving_pencil(330)
+    speed_width(330,10)
+    click("Undo")
+    expect_red((376,330,32,32))
+    click("Redo")
+    reload()
+    for row,radius in [(180,2),(280,8),(330,10)]:
+        speed_width(row,radius)
+    print("Passed pixel speed, stationary lift, compact controls, cancel, undo and replay")
+
     # A one-pixel pencil isolates the fade from neighboring dab coverage.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
     click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
