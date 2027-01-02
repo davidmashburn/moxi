@@ -108,6 +108,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_overview_cache_check.moj
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_overview_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_planes_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_stroke_history_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_commit_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_copy_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/mixed_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/svg_image_check.mojo

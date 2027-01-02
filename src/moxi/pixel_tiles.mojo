@@ -208,6 +208,27 @@ def _compare_row[against_tile: Bool](new: List[UInt8], old: List[UInt8], row: In
     return low | (UInt64(bits.reduce_add()) << 32), difference.reduce_or() == 0
 
 
+def _any_bytes[compare: Bool](data: List[UInt8], old: List[UInt8], var rows: UInt64) -> Bool:
+    """Any nonzero byte (or difference) in these complete tile rows."""
+    comptime assert TILE_SIDE == 64
+    assert len(data) == TILE_BYTES
+    comptime if compare:
+        assert len(old) == TILE_BYTES
+    while rows:
+        var base = Int(count_trailing_zeros(rows))*TILE_SIDE*4
+        rows &= rows-1
+        var found = SIMD[DType.uint8,16](0)
+        comptime for j in range(16):
+            var offset = base+j*16
+            var chunk = data.unsafe_ptr().unsafe_load[width=16](offset)
+            comptime if compare:
+                chunk ^= old.unsafe_ptr().unsafe_load[width=16](offset)
+            found |= chunk
+        if found.reduce_or():
+            return True
+    return False
+
+
 def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> Tuple[UInt64,UInt32,UInt32]:
     """One bit per RGBA pixel, including invisible colors."""
     comptime assert TILE_SIDE == 64
@@ -1270,15 +1291,15 @@ struct PixelPlane(Movable):
         for i in range(len(self._pending)):
             ref change = self._pending[i]
             var present = change.key in self._tiles
-            if present and self._tiles[change.key][] == change.data:
+            # Preview bytes start as a copy (or zero). Only written rows
+            # can differ, even if a later dab restored the original color.
+            if present and not _any_bytes[True](change.data,self._tiles[change.key][],change.rows):
                 self._buffers -= 1
                 continue
-            var empty = True
-            for byte in change.data:
-                if byte:
-                    empty = False
-                    break
-            if empty:
+            # A cleared stroke can leave color on an untouched row. Look
+            # there only if all touched rows are now completely empty.
+            if (not _any_bytes[False](change.data,change.data,change.rows)
+                    and (not present or not _any_bytes[False](change.data,change.data,~change.rows))):
                 change.data = List[UInt8]()
                 self._buffers -= 1
                 if not present:

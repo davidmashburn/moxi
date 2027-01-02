@@ -758,6 +758,34 @@ of 751 µs. All four strip cases still produced 3,591-byte recovery payloads
 before record framing. These tests exclude file I/O and rendering.
 They do not measure resident memory or iPad latency.
 
+### Checking written rows at commit
+
+A line halfway down a tile used to make Ink compare the entire top
+half before finding a change. Ink now compares only rows that the
+stroke touched, 16 bytes at a time. If those rows are all zero, it
+still checks the other rows of an existing tile before releasing it.
+Even one color byte under zero alpha keeps the tile alive.
+
+In a second set of 12 paired M4 runs against `a2009eee`, the full
+row halfway down the strip took 120 µs to commit, down from 3,970 µs.
+The top left pixel took 139 µs versus 136 µs, and a full tile took
+66 µs versus 64 µs. History and recovery payload sizes stayed the same
+in all four strip cases.
+
+For the sparse cases below, build `tests/vector_editor/pixel_commit_check.mojo`
+with the same optimization and assertions and run with `--measure`.
+Each case writes one pixel in the last column of each of 256 blank
+tiles, temporarily clears it and restores it within one gesture, then
+clears it permanently. Only the three commits are timed. The table
+shows median µs before and after the change, alternating build order
+as above.
+
+| Row | Add pixel | Restore original | Clear last pixel |
+| --- | ---: | ---: | ---: |
+| First | 60 → 31 | 3,461 → 48 | 1,608 → 142 |
+| Middle | 793 → 28 | 3,452 → 38 | 3,317 → 131 |
+| Last | 1,503 → 25 | 3,443 → 21 | 4,951 → 114 |
+
 ### Placing a detailed 4K layer
 
 A 3,840 × 2,160 opaque gradient that used to exceed the 16 MiB limit for
