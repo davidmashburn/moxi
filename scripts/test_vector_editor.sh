@@ -239,6 +239,7 @@ mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_e
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/curve_mix_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/boolean_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/contours_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/point_length_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/points_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/reshape_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/refit_check.mojo

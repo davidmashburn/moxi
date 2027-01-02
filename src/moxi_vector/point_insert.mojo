@@ -1,5 +1,6 @@
 """Add a working point to each selected edge without refitting the curve."""
 from .anchor_set import AnchorSet
+from .arc_length import cubic_parameter
 from .bezier import BezierKind, BezierKnot, BezierPath, BezierSegment, _subdivide, axis_roots
 from .ink import InkVertex
 from .studio import MAX_PATH_KNOTS, Studio, measure_curve
@@ -13,10 +14,13 @@ struct Insertion(ImplicitlyCopyable, Equatable):
     comptime RIGHT = Self(2)
     comptime TOP = Self(3)
     comptime BOTTOM = Self(4)
+    comptime HALF_LENGTH = Self(5)
 
 
 def parameter(s: BezierSegment, mode: Insertion) -> Float64:
-    if mode == Insertion.MIDPOINT:
+    if mode == Insertion.HALF_LENGTH and s.kind == BezierKind.CUBIC:
+        return cubic_parameter(s,0.5)
+    if mode == Insertion.MIDPOINT or mode == Insertion.HALF_LENGTH:
         if (s.p0.x == s.p3.x and s.p0.y == s.p3.y
                 and (s.kind == BezierKind.LINE or (s.p0.x == s.p1.x == s.p2.x and s.p0.y == s.p1.y == s.p2.y))):
             return 0
