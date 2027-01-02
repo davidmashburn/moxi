@@ -666,11 +666,15 @@ Tap the shape name to cycle through six ways to shade the image.
 - **Sweep** changes color counterclockwise through a full turn, with
   the first and last colors meeting along the handle.
 
-Drag either end to adjust the gradient or drag the line to move both
-ends. **Reverse** mirrors every stop along the line. The editor keeps
-the original order and positions. **Midpoint** shifts the transition
-between each pair of stops and stays at the same percentage when you
-reverse the gradient. **Center** restores 50%.
+Drag a dot along the guide to move a stop. The title shows its
+position in the editor’s original order, even with **Reverse** on.
+Lift to update the preview. Drag the line between dots or just
+beside them to move the gradient. Drag either end to change its
+length or direction.
+
+**Reverse** mirrors every stop along the line. **Midpoint** shifts
+the transition between each pair of stops and stays at the same
+percentage when you reverse the gradient. **Center** restores 50%.
 
 Tap **Straight** next to **Center** to cycle through six transitions.
 The same transition applies to color and opacity.

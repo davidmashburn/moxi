@@ -4939,6 +4939,14 @@ def exercise(page, args):
     expect_red((166,204,32,32),(200,204,210,210),(205,250,28,28),(282,310,210,210))
     print("Passed pixel rectangle, inverse fill, ellipse, cancellation, brush, eraser and replay")
 
+    def gradient_contact(device,points):
+        page.evaluate("""([device,points]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,y] of points)
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:device,pointerId:75,
+                    clientX:x,clientY:y,button:0,buttons:type==="pointerup"||type==="pointercancel"?0:1,pressure:.5}));
+        }""",[device,points])
+
     # Build a four-color fill. Sample away from the guide over an
     # opaque blue background to check both color and relative opacity.
     load(PAIR)
@@ -4977,15 +4985,36 @@ def exercise(page, args):
     expect_red((185,222,73,80),(235,222,162,170))
     click("Fade","Reverse")
     expect_red(*stops)
+    # Changing a dot moves the guide immediately. Only a valid release
+    # repaints the layer, with the same ordering as the stop editor.
+    gradient_contact("pen",[("pointerdown",185,240),("pointermove",200,250)])
+    expect(button("Apply")).to_be_disabled()
+    expect(button("Reverse")).to_be_disabled()
+    expect(button("Stop 1 · 40%")).to_be_visible()
+    expect_red(*stops)
+    capture("pixel-stop-drag")
+    gradient_contact("pen",[("pointercancel",200,250)])
+    expect(button("Apply")).to_be_enabled()
+    expect_red(*stops)
+    gradient_contact("touch",[("pointerdown",185,240),("pointermove",200,250),("pointerup",200,250)])
+    expect(button("Apply")).to_be_enabled()
+    expect_red((200,222,23,31),(235,222,224,232))
+    click("Reverse")
+    expect_red((185,222,224,232),(220,222,23,31))
+    drag(185,240,200,240)
+    expect(button("Apply")).to_be_enabled()
+    expect_red((200,222,221,232),(220,222,23,31))
+    click("Reverse")
+    stops = [(200,222,23,33),(220,222,221,232)]
+    expect_red(*stops)
     click("Apply")
     expect_red(*stops)
     click("Undo")
-    expect_red((185,222,32,32),(235,222,32,32))
+    expect_red((200,222,32,32),(220,222,32,32))
     click("Redo")
     reload()
     expect_red(*stops)
-    print("Passed gradient stop editing, opacity, reverse, fade, compact, undo and reload")
-
+    print("Passed gradient stop editing, pen cancel, touch, opacity, reverse, fade, compact, undo and reload")
 
     # Follow both hue arcs on the same drag and preserve the selected
     # colors when swapping the stops. Sample off the on-canvas handle.
@@ -5176,13 +5205,6 @@ def exercise(page, args):
     expect(button("Apply")).to_be_enabled()
     expect_red((210,222,154,160),(300,222,59,65))
     # A cancelled pen stroke must restore both handles, even after moving one.
-    def gradient_contact(device,points):
-        page.evaluate("""([device,points]) => {
-            const canvas = document.querySelector("canvas");
-            for (const [type,x,y] of points)
-                canvas.dispatchEvent(new PointerEvent(type,{pointerType:device,pointerId:75,
-                    clientX:x,clientY:y,button:0,buttons:type==="pointerup"||type==="pointercancel"?0:1,pressure:.5}));
-        }""",[device,points])
     gradient_contact("pen",[("pointerdown",160,240),("pointermove",230,240)])
     expect(button("Apply")).to_be_disabled()
     gradient_contact("pen",[("pointercancel",230,240)])
