@@ -14,21 +14,23 @@ def weighted(color: UInt32) -> ColorSum:
 def filter_color[dtype: DType](old: UInt32, total: SIMD[dtype,4], count: Int, weight: Int,
                                locked: Bool, sharpen: Int) -> UInt32:
     var alpha = Int(old & 255)
-    var mass = Int64(total[3])
+    # All sums are nonnegative. Unsigned division on the weighted
+    # sums gives floor rounding without signed remainder correction.
+    var mass = UInt64(total[3])
     if not weight or not mass or (not alpha and (locked or sharpen)):
         return old
-    var target = alpha if locked or sharpen else Int((mass+Int64(count//2))//Int64(count))
+    var target = alpha if locked or sharpen else Int((mass+UInt64(count//2))//UInt64(count))
     var divisor = alpha*(255-weight)+target*weight
-    var result = UInt32((divisor+127)//255)
+    var result = UInt32(target if weight == 255 else (divisor+127)//255)
     if not result:
         return old & 0xFFFFFF00
     comptime for c in range(3):
         var shift = UInt32(24-8*c)
         var before = Int((old >> shift) & 255)
-        var mean = Int((Int64(total[c])+mass//2)//mass)
+        var mean = Int((UInt64(total[c])+mass//2)//mass)
         var after = mean
         if sharpen:
-            after = min(255,max(0,(before*100+(before-mean)*sharpen+50)//100))
+            after = min(255,max(0,before*100+(before-mean)*sharpen+50)//100)
         # Interpolate in premultiplied space so an invisible pixel's
         # hidden RGB never tints its newly visible neighbors.
         var value = after
