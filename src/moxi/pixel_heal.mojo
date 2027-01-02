@@ -1,6 +1,6 @@
 """Transfer texture while matching the light around the brush boundary."""
 from std.math import abs, ceil, cos, floor, isfinite, sin, sqrt
-from .pixel_brush import MAX_DIAMETER
+from .pixel_brush import MAX_DIAMETER, draw_from_layer
 from .pixel_lasso import MaskRow
 from .pixel_tiles import MAX_SIDE, TILE_SIDE, PixelPlane, _address
 
@@ -26,7 +26,7 @@ struct _Correction(ImplicitlyCopyable):
     var horizontal: _Channels
     var vertical: _Channels
 
-    def __init__(out self, plane: PixelPlane, x: Float64, y: Float64,
+    def __init__(out self, plane: PixelPlane, source: PixelPlane, x: Float64, y: Float64,
                  radius: Float64, dx: Int, dy: Int) raises:
         self.supported = False
         self.center = _Channels(0)
@@ -44,10 +44,10 @@ struct _Correction(ImplicitlyCopyable):
             var angle = 6.283185307179586*Float64(i)/Float64(count)
             var col = Int(floor(x+r*cos(angle)))
             var row = Int(floor(y+r*sin(angle)))
-            if not (plane.contains(col,row) and plane.contains(col+dx,row+dy)):
+            if not (plane.contains(col,row) and source.contains(col+dx,row+dy)):
                 continue
             var dest = plane.sample(col,row,False)
-            var src = plane.sample(col+dx,row+dy,False)
+            var src = source.sample(col+dx,row+dy,False)
             var w = Float64(min(dest & 255,src & 255))
             if not w:
                 continue
@@ -135,6 +135,15 @@ struct PixelHeal(Movable):
 
     def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
              pressure: Float64 = 1) raises:
+        self._draw(plane,None,x,y,pressure)
+
+    def draw_from(mut self, mut planes: List[PixelPlane], target: Int, source: Int,
+                  x: Float64, y: Float64, pressure: Float64 = 1) raises:
+        """Use the same pair of planes through finish_from. Offsets map local cells."""
+        draw_from_layer[Self,Self._draw](self,planes,target,source,x,y,pressure)
+
+    def _draw(mut self, mut plane: PixelPlane, source: Optional[PixelPlane],
+              x: Float64, y: Float64, pressure: Float64) raises:
         if not (abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16 and isfinite(pressure)):
             plane.cancel()
             raise Error("Invalid heal sample")
@@ -142,7 +151,7 @@ struct PixelHeal(Movable):
         # pressure ramp when another event arrives near the half-pixel floor.
         var r = self._diameter*0.5*min(1.0,max(0.0,pressure))
         if self._radius < 0:
-            self._dab(plane,x,y,r)
+            self._dab(plane,source,x,y,r)
             self._until = max(0.5,r/4)
         else:
             var dx = x-self._x
@@ -162,7 +171,7 @@ struct PixelHeal(Movable):
                 if budget < 0:
                     plane.cancel()
                     raise Error("Heal step too large")
-                self._dab(plane,self._x+dx*t,self._y+dy*t,radius)
+                self._dab(plane,source,self._x+dx*t,self._y+dy*t,radius)
                 self._pending = self._until < length
                 self._until += max(0.5,radius/4)
             self._until -= length
@@ -172,21 +181,33 @@ struct PixelHeal(Movable):
 
     def finish(mut self, mut plane: PixelPlane) raises:
         if self._pending:
-            self._dab(plane,self._x,self._y,self._radius)
+            self._dab(plane,None,self._x,self._y,self._radius)
             self._pending = False
 
-    def _dab(mut self, mut plane: PixelPlane, x: Float64, y: Float64, raw: Float64) raises:
-        if not self._opacity or (not self._dx and not self._dy):
+    def finish_from(mut self, mut planes: List[PixelPlane], target: Int, source: Int) raises:
+        if self._pending:
+            var x = self._x
+            var y = self._y
+            var r = self._radius
+            draw_from_layer[Self,Self._dab](self,planes,target,source,x,y,r)
+            self._pending = False
+
+    def _dab(mut self, mut plane: PixelPlane, source: Optional[PixelPlane],
+             x: Float64, y: Float64, raw: Float64) raises:
+        if not self._opacity or (not source and not self._dx and not self._dy):
             return
         var radius = max(0.5,raw)
         var reach = radius+0.5
+        var width = source.value().width if source else plane.width
+        var height = source.value().height if source else plane.height
         var left = max(max(0,-self._dx),Int(floor(x-reach)))
-        var right = min(min(plane.width,plane.width-self._dx),Int(ceil(x+reach)))
+        var right = min(min(plane.width,width-self._dx),Int(ceil(x+reach)))
         var top = max(max(0,-self._dy),Int(floor(y-reach)))
-        var bottom = min(min(plane.height,plane.height-self._dy),Int(ceil(y+reach)))
+        var bottom = min(min(plane.height,height-self._dy),Int(ceil(y+reach)))
         if left >= right or top >= bottom:
             return
-        var model = _Correction(plane,x,y,radius,self._dx,self._dy)
+        var model = (_Correction(plane,source.value(),x,y,radius,self._dx,self._dy) if source
+                     else _Correction(plane,plane,x,y,radius,self._dx,self._dy))
         if not model.supported:
             return
         for row in range(top,bottom):
@@ -199,7 +220,10 @@ struct PixelHeal(Movable):
                 if not level:
                     continue
                 _ = plane.row_before_edit(base,row,self._before)
-                plane.committed_span(first+self._dx,row+self._dy,count,self._source)
+                if source:
+                    source.value().committed_span(first+self._dx,row+self._dy,count,self._source)
+                else:
+                    plane.committed_span(first+self._dx,row+self._dy,count,self._source)
                 var bits = UInt64(0)
                 for j in range(count):
                     var i = first-base+j

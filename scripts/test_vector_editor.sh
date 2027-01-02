@@ -147,6 +147,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_outline_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_extent_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_warp_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_perspective_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/heal_layers_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_heal_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_smudge_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/effect_bake_check.mojo
