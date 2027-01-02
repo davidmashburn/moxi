@@ -933,6 +933,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if page.x != old.x or page.y != old.y or page.scale != old.scale or page.view.angle != old.view.angle:
             self.layer_epoch += 1
             # A grab delta cannot span two different screen-to-page maps.
+            if self.pixel.job:
+                self.pixel.job.value()[].comparison.cancel_drag()
             if self.pixel.job and self.pixel.job.value()[].dragging_handle():
                 ref settings = self.pixel.job.value()[].resample.value()
                 settings.handles.dragging = False
@@ -3201,6 +3203,23 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return
         var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))
+
+    def adjustment_point(mut self, id: Int, x: Float32, y: Float32, source: Int,
+                         begin: Bool, end: Bool, cancel: Bool):
+        # The curve graph sits above the divider. Either gesture retains
+        # the contact until release, including when crossing the graph.
+        if self.pixel.job.value()[].curves and not self.pixel.job.value()[].comparison.dragging():
+            self.curve_point(id,x,y,source == nav.PEN,begin,end,cancel)
+            if not self.pixel.job or self.pixel.job.value()[].curves.value().dragging:
+                return
+        if not self.pixel.job.value()[].comparison.split():
+            return
+        if begin and not (self.paper_top <= y < self.paper_bottom and self.page.contains(x,y)):
+            return
+        var left = self.page.x+Float32(self.viewport.x0)*self.page.scale
+        var width = Float32(self.viewport.x1-self.viewport.x0)*self.page.scale
+        self.pixel.job.value()[].comparison.point(id,source,self.page.view.inverse_x(x,y),left,width,
+                                                 begin,end,cancel)
 
     def curve_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
                     begin: Bool, end: Bool, cancel: Bool):
@@ -6644,16 +6663,18 @@ struct App(h.HostedApp, docs.HostedDocuments):
             elif self.pixel.job.value()[].saved:
                 return
             elif (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves
-                    or self.pixel.job.value()[].showing_handles()) and (
+                    or self.pixel.job.value()[].comparison.split() or self.pixel.job.value()[].showing_handles()) and (
                     kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
                     or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
                 if self.pixel.job.value()[].showing_handles():
                     self.pixel_handle_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
                                           kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
                     return
-                if self.pixel.job.value()[].curves:
-                    self.curve_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
-                                     kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+                if self.pixel.job.value()[].curves or self.pixel.job.value()[].comparison.split():
+                    var touch = kind == h.TOUCH_BEGIN or kind == h.TOUCH_UPDATE or kind == h.TOUCH_END
+                    self.adjustment_point(Int(id),x,y,nav.TOUCH if touch else nav.MOUSE,
+                                          kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                          kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
                     return
                 self.pixel_gradient_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
                                     kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
@@ -6833,6 +6854,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                 event.phase == h.INK_BEGIN,event.phase == h.INK_END,event.phase == h.INK_CANCEL)
             return
         if self.pixel.job and (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves
+                               or self.pixel.job.value()[].comparison.split()
                                or self.pixel.job.value()[].showing_handles()):
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
                     (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
@@ -6842,9 +6864,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         self.pixel_handle_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
                                               event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
                         return
-                    if self.pixel.job.value()[].curves:
-                        self.curve_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
-                                         event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+                    if self.pixel.job.value()[].curves or self.pixel.job.value()[].comparison.split():
+                        self.adjustment_point(Int(event.pointer_id),event.x,event.y,nav.PEN,event.phase == h.INK_BEGIN,
+                                              event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
                         return
                     self.pixel_gradient_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
                                         event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)

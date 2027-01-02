@@ -4,6 +4,8 @@ from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, COLORIZE, EQUALIZE
 from moxi.pixel_marquee import PixelMarquee
 from moxi_vector.studio import PixelOrigin
 from moxi_vector.visibility import InkBounds
+import compare_tools as compare
+import navigation as nav
 from pixel_tools import PixelJob, MAX_BATCHES, ADJUST_TILES, OFFSCREEN_BATCHES
 
 
@@ -14,7 +16,35 @@ comptime INVERTED = UInt32(0xE6CFBAFF)
 comptime NO_DEADLINE = 1 << 62
 
 
+def divider():
+    var view = compare.Comparison()
+    view.point(1,nav.PEN,300,100,400,True,False,False)
+    assert not view.dragging()
+    assert view.change(compare.SPLIT,0)
+    view.point(1,nav.PEN,323,100,400,True,False,False)
+    assert not view.dragging()
+    view.point(1,nav.PEN,280,100,400,True,False,False)
+    assert view.dragging() and view.position == 0.5
+    view.point(1,nav.MOUSE,190,100,400,False,False,True)
+    view.point(2,nav.PEN,450,100,400,False,True,False)
+    assert view.dragging() and view.position == 0.5
+    view.point(1,nav.PEN,900,100,400,False,False,False)
+    assert view.position == 1
+    view.point(1,nav.PEN,190,100,400,False,True,False)
+    assert not view.dragging() and view.position == 0.25
+    view.point(1,nav.TOUCH,210,100,400,True,False,False)
+    view.point(1,nav.TOUCH,0,100,400,False,False,False)
+    assert view.position == 0
+    view.point(1,nav.MOUSE,0,100,400,False,False,True)
+    assert not view.dragging() and view.position == 0.25
+    view.point(1,nav.MOUSE,210,100,400,True,False,False)
+    assert view.change(compare.POSITION,0.75)
+    view.point(1,nav.MOUSE,0,100,400,False,True,False)
+    assert not view.dragging() and view.position == 0.75
+
+
 def main() raises:
+    divider()
     var plane = PixelPlane(WIDTH,1,2*TILES*TILE_BYTES)
     plane.begin()
     for i in range(TILES):

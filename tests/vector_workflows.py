@@ -6443,6 +6443,26 @@ def exercise(page, args):
     nib_value("Split position",0.25)
     expect_red((277,414,32,32),(287,414,77,77))
     capture("adjust-split-zoom")
+    # An off-center grab keeps its offset. Moving from elsewhere does nothing.
+    drag(400,250,700,250)
+    expect_red((277,250,32,32),(287,250,77,77))
+    drag(290,250,590,250)
+    expect_red((577,250,32,32),(587,250,77,77))
+
+    def swipe_divider(tool,start,finish,stop="pointerup"):
+        page.evaluate("""([pointerType,start,finish,stop]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x] of [["pointerdown",start],["pointermove",480],[stop,finish]])
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType,pointerId:63,
+                    clientX:x,clientY:250,button:0,buttons:type===stop?0:1,pressure:type===stop?0:0.7}));
+        }""",[tool,start,finish,stop])
+    swipe_divider("pen",582,370,"pointercancel")
+    expect_red((577,250,32,32),(587,250,77,77))
+    swipe_divider("pen",582,370)
+    expect_red((365,250,32,32),(375,250,77,77))
+    swipe_divider("touch",370,665)
+    expect_red((660,250,32,32),(670,250,77,77))
+    capture("adjust-split-drag")
     click("Cancel")
     expect_red((544,414,32,32))
     click("Adjust","Original","Invert RGB")

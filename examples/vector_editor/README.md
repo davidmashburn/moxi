@@ -909,7 +909,9 @@ To compare both at once, tap **Split** or drag **Split position** in the
 top bar. Like [GIMP’s split preview](https://docs.gimp.org/3.0/en/gimp-filters-common.html),
 this shows the change on just one side of the divider. In Ink the original
 is on the left and the result is on the right in page coordinates. The
-divider follows the visible part of the page as you zoom. Tap **Split**
+divider follows the visible part of the page as you zoom. Drag the line
+directly with a pen, finger or mouse to inspect different details. If the
+system cancels the gesture, the line returns to its starting point. Tap **Split**
 again to see the full preview. **Apply** still edits the whole selection
 or layer. **Cancel** discards the change.
 
