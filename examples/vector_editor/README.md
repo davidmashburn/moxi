@@ -654,6 +654,21 @@ them. Adding, recoloring or adjusting a stop also turns off **Fade**.
 The stop settings belong to the tool. Applying the gradient saves
 the resulting pixels.
 
+To color a photo by brightness, choose **Pixel brush → Fill → Gradient**
+and tap **Map** instead of dragging. Try **Blue → Set end → Stops →
+Gold → Add stop → Done → Red → Map**. Shadows turn red, middle tones
+turn gold and highlights turn blue. **Reverse** swaps the ends. **Map
+strength** controls how much of the original color shows through,
+independently of brush opacity. **Fade** leaves the far end unchanged.
+
+As in [GIMP Gradient Map](https://docs.gimp.org/3.0/en/plug-in-gradmap.html),
+Ink looks up each pixel in the gradient from dark to light. Ink uses
+rounded Rec. 709 luma on encoded RGB. Midpoint, transition, color space
+and stop opacity apply. Shape, spread and canvas zoom have no effect.
+Transparent areas stay transparent. **Apply** changes pixels inside
+the selection or across the layer if nothing is selected. **Cancel**
+returns to the gradient controls. Tap **Gradient** again to reach **Clone**.
+
 Tap the shape name to cycle through six ways to shade the image.
 
 - **Linear** changes color along the drag.

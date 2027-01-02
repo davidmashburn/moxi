@@ -321,6 +321,14 @@ struct PixelJob(Movable):
         else:
             self.edges = EdgePanel(region,width,height)
 
+    def mapping(self) -> Bool:
+        return self.effect and self.effect.value().kind == adjust.GRADIENT_MAP
+
+    def __init__(out self, book: Studio, tool: gradients.GradientTool) raises:
+        self = Self()
+        ref plane = book.planes[book.layers[book.pixel_target].plane]
+        self.effect = adjust.PixelAdjustment(plane,adjust.GRADIENT_MAP,0,ramp=tool.map_colors(book.color))
+
     def __init__(out self, book: Studio, ramp: GradientRamp) raises:
         self = Self()
         self.gradient = PixelGradient(book.planes[book.layers[book.pixel_target].plane],ramp)
@@ -579,6 +587,8 @@ struct PixelJob(Movable):
             return "Selecting alpha…" if self.search.value().alpha else "Selecting pixels…"
         if self.extraction:
             return "Copying selection…"
+        if self.mapping():
+            return "Saving gradient map…" if self.writer else "Gradient Map" if self.ready else "Mapping colors…"
         if self.gradient:
             return "Saving gradient…" if self.writer else "Drag ends or line" if self.ready else "Drawing gradient…"
         if self.fill:
@@ -627,7 +637,7 @@ struct PixelJob(Movable):
                     self.writer.value().prefer_command(book,self.effect.value())
                 self.ready = False
             return
-        if not self.effect:
+        if not self.effect or self.mapping():
             return
         if self.curves:
             if self.curves.value().change(id,value):
@@ -834,8 +844,9 @@ struct PixelJob(Movable):
             self.trace.value().controls(left,bottom,rail,chrome,panel,paper,accent)
         elif self.edges:
             self.edges.value().controls(left,bottom,rail,chrome,panel,paper,accent)
-        elif self.gradient:
-            tool.preview(left,bottom,rail,not self.writer and not tool.handles[].dragging(),chrome,panel,paper,accent)
+        elif self.gradient or self.mapping():
+            tool.preview(left,bottom,rail,not self.writer and not tool.handles[].dragging(),
+                         chrome,panel,paper,accent,self.mapping())
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
@@ -922,7 +933,7 @@ struct PixelJob(Movable):
             h.control_state(STRENGTH,not self.writer,False)
         var bake = self.filters and self.filters.value().confirming
         var action = rail/2-2
-        if self.gradient:
+        if self.gradient or self.mapping():
             action = (rail-12-gradients.LIGHT_EXTRA)/4
             tool.color_controls(left+action+4,bottom+8,action,not self.writer and not tool.handles[].dragging(),
                                 chrome,panel,paper,accent)
@@ -1996,10 +2007,10 @@ struct PixelTools(Movable):
             h.control_state(FILL,idle,self.bucket)
             h.button(ADJUST,left+96,bottom-44,60,44,"Adjust","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(ADJUST,idle and editable,False)
-        h.button(CLONE,left+160,bottom-44,64,44,"Clone","",h.STYLE_TOOL,
-                 accent if self.clone.active else panel,chrome if self.clone.active else paper,14)
-        h.control_state(CLONE,idle and editable,self.clone.active)
         if self.bucket and self.gradient.kind == gradients.GRADIENT:
+            comptime assert gray.END <= gradients.MAP
+            h.button(gradients.MAP,left+160,bottom-44,64,44,"Map","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(gradients.MAP,idle and editable,False)
             var width = min(Float32(92),rail-228)
             h.button(gradients.STOPS,left+228,bottom-44,width,44,"Stops","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(gradients.STOPS,idle,False)
@@ -2010,6 +2021,9 @@ struct PixelTools(Movable):
                     h.ellipse(left+328,bottom-34,24,24,paper)
                     h.ellipse(left+330,bottom-32,20,20,self.gradient.second)
             return
+        h.button(CLONE,left+160,bottom-44,64,44,"Clone","",h.STYLE_TOOL,
+                 accent if self.clone.active else panel,chrome if self.clone.active else paper,14)
+        h.control_state(CLONE,idle and editable,self.clone.active)
         var start = Float32(232)
         if rail >= 380:
             var label = String(self.threshold) if self.bucket else String((self.alpha*100+127)//255,"%")

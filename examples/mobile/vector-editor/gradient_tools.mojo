@@ -1,6 +1,7 @@
 """Pixel fill sources, gradient gestures, color stops and preview options."""
 from std.memory import OwnedPointer
 from moxi import app_host as h
+from moxi.pixel_adjustment import MAP_SAMPLES
 from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_gradient import GradientStop, MAX_INNER_STOPS
@@ -36,6 +37,8 @@ comptime PREVIOUS = DELETE+1
 comptime NEXT = PREVIOUS+1
 comptime POSITION = NEXT+1
 comptime OPACITY = POSITION+1
+comptime MAP = 1548
+comptime MAP_AMOUNT = MAP+1
 comptime LIGHT_EXTRA = 20
 comptime PREVIEW_HEIGHT = 102
 
@@ -54,6 +57,7 @@ struct GradientTool(Movable):
     var fade: Bool
     var reverse: Bool
     var spread: Int
+    var map_amount: Int
     var midpoint: Int
     var transition: Int
     var mix: Int
@@ -67,6 +71,7 @@ struct GradientTool(Movable):
         self.fade = True
         self.reverse = False
         self.spread = EXTEND
+        self.map_amount = 100
         self.midpoint = 50
         self.transition = STRAIGHT
         self.mix = ENCODED_RGB
@@ -110,7 +115,17 @@ struct GradientTool(Movable):
         elif id == SPREAD:
             self.spread = (self.spread+1)%(REFLECT+1)
 
-    def change_preview(mut self, id: Int32, x: Float32, color: UInt32) -> Bool:
+    def change_preview(mut self, id: Int32, x: Float32, color: UInt32, mapping: Bool = False) -> Bool:
+        if mapping and (id == SHAPE or id == SPREAD):
+            return False
+        if mapping and id == MAP_AMOUNT:
+            if not (x >= 0 and x <= 1):
+                return False
+            var amount = Int(x*100+0.5)
+            if amount == self.map_amount:
+                return False
+            self.map_amount = amount
+            return True
         if id == MIDPOINT or id == CENTER:
             if id == MIDPOINT and not (x >= 0 and x <= 1):
                 return False
@@ -208,16 +223,30 @@ struct GradientTool(Movable):
 
     def ramp(self, book: Studio, alpha: Int) raises -> GradientRamp:
         var origin = book.layers[book.pixel_target].origin
-        var first = (book.color & 0xFFFFFF00) | UInt32(alpha)
+        ref axis = self.handles[].axis
+        return self._ramp(book.color,alpha,axis.start.x-Float64(origin.x),axis.start.y-Float64(origin.y),
+                          axis.end.x-Float64(origin.x),axis.end.y-Float64(origin.y),self.shape,self.spread)
+
+    def map_colors(self, color: UInt32) raises -> List[UInt32]:
+        # Place the endpoints on sample centers so black and white land
+        # exactly on their stops, independent of layer position or zoom.
+        var ramp = self._ramp(color,(self.map_amount*255+50)//100,0.5,0.5,
+                              Float64(MAP_SAMPLES)-0.5,0.5,LINEAR,EXTEND)
+        var colors = List[UInt32](capacity=MAP_SAMPLES)
+        for i in range(MAP_SAMPLES):
+            colors.append(ramp.sample(i,0))
+        return colors^
+
+    def _ramp(self, color: UInt32, alpha: Int, x: Float64, y: Float64, u: Float64, v: Float64,
+              shape: Int, spread: Int) raises -> GradientRamp:
+        var first = (color & 0xFFFFFF00) | UInt32(alpha)
         var last = (first & 0xFFFFFF00) if self.fade else (self.second & 0xFFFFFF00) | UInt32(alpha)
         var stops = List[GradientStop]()
-        ref axis = self.handles[].axis
         if not self.fade and self.handles[].editor.count:
             stops = self.handles[].editor.stops(self.reverse,alpha)
-        return GradientRamp(axis.start.x-Float64(origin.x),axis.start.y-Float64(origin.y),
-                            axis.end.x-Float64(origin.x),axis.end.y-Float64(origin.y),
+        return GradientRamp(x,y,u,v,
                             last if self.reverse else first,first if self.reverse else last,
-                            shape=self.shape,spread=self.spread,
+                            shape=shape,spread=spread,
                             midpoint=self.midpoint,transition=self.transition,
                             mix=ENCODED_RGB if self.fade else self.mix,stops=stops)
 
@@ -302,7 +331,7 @@ struct GradientTool(Movable):
         h.control_state(HUE,enabled,hsv)
 
     def preview(self, left: Float32, bottom: Float32, rail: Float32, enabled: Bool,
-                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, mapping: Bool = False):
         h.rect(left-8,bottom-PREVIEW_HEIGHT,rail+16,PREVIEW_HEIGHT+6,12,chrome)
         var row = bottom-94
         var label = Float32(66 if rail < 400 else 102)
@@ -319,6 +348,14 @@ struct GradientTool(Movable):
         h.button(TRANSITION,center+66,row,92,44,label_mode,"",h.STYLE_TOOL,panel,paper,14)
         h.control_state(TRANSITION,enabled,False)
         var span = (rail+4)/4
+        if mapping:
+            self._option(FADE,left,bottom-44,span-4,enabled,chrome,panel,paper,accent)
+            self._option(REVERSE,left+span,bottom-44,span-4,enabled,chrome,panel,paper,accent)
+            h.text(6,left+2*span,bottom-44,44,44,String(self.map_amount,"%"),14,color=paper)
+            h.slider(MAP_AMOUNT,left+2*span+48,bottom-44,rail-2*span-48,44,"Map strength",
+                     Float32(self.map_amount)/100,accent,panel)
+            h.control_state(MAP_AMOUNT,enabled,False)
+            return
         for i in range(4):
             self._option(Int32(SHAPE+i),left+Float32(i)*span,bottom-44,span-4,
                          enabled,chrome,panel,paper,accent)

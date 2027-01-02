@@ -3134,10 +3134,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.layer_epoch += 1
             self.status = "Moxi Ink"
 
-    def restart_gradient(mut self) raises:
+    def restart_gradient(mut self, mapping: Bool = False) raises:
         # Repaint from the unmodified layer. Drag updates only move the guide.
         self.studio.cancel_pixels()
         self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
+        if mapping:
+            self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,self.pixel.gradient))
+            return
         var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))
 
@@ -4720,6 +4723,18 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     return
                 if id == pixels.SAMPLE or id == pixels.FILL or id == pixels.ADJUST:
                     return
+            if (id == gradients.MAP and self.pixel.panel and self.pixel.bucket
+                    and self.pixel.gradient.kind == gradients.GRADIENT and self.journal.writable()
+                    and self.studio.pixel_editable(self.studio.current_layer)):
+                try:
+                    self.pixel.marquee.armed = pixels.NO_MARQUEE
+                    self.pixel.picking = False
+                    self.restart_gradient(mapping=True)
+                    self.status = "Moxi Ink"
+                except error:
+                    self.pixel.abort(self.studio)
+                    self.status = String(error)
+                return
             if (id == pixels.ADJUST or id == pixels.COPY_SELECTION) and self.pixel.panel and self.journal.writable():
                 try:
                     self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
@@ -6599,9 +6614,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         else:
                             filters.change(self.studio,job.curves,self.pixel.copied_effects,id,x)
                         return
-                    if (self.pixel.job.value()[].gradient and not self.pixel.job.value()[].writer
-                            and self.pixel.gradient.change_preview(id,x,self.studio.color)):
-                        self.restart_gradient()
+                    var mapping = self.pixel.job.value()[].mapping()
+                    if ((self.pixel.job.value()[].gradient or mapping) and not self.pixel.job.value()[].writer
+                            and self.pixel.gradient.change_preview(id,x,self.studio.color,mapping)):
+                        self.restart_gradient(mapping)
                         return
                     if self.pixel.job.value()[].trace and id == pixels.APPLY_ADJUST:
                         if self.pixel.job.value()[].trace.value().publish(self.studio,self.journal):
