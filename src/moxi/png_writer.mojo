@@ -3,9 +3,11 @@
 A call contributes at most 8192 unfiltered bytes, independent of row size.
 Each IDAT holds a byte-aligned section of one zlib stream. Try fixed Huffman
 runs at distance four (flat RGBA and empty space) or one scanline (vertical
-repetition), falling back to a stored block for noisy regions.
+repetition), falling back to a stored block for noisy regions. For wide
+images beyond the deflate window, try PNG Up (PNG Third Edition §9.2).
 RFC 1950 and RFC 1951 sections 3.2.4 through 3.2.6.
 """
+from std.memory import bitcast
 from .pixel_tiles import PixelPlane, TileBounds, MAX_SIDE
 from .png_chunks import IHDR, IDAT, IEND, SRGB, crc_table
 
@@ -13,6 +15,9 @@ comptime _BLOCK = 8192
 comptime _ADLER = 65521
 comptime _CHANNELS = 4
 comptime _WINDOW = 32768
+comptime _WIDE_LIMIT = 32768  # Up to 128 KiB of previous RGBA samples.
+comptime _NONE = UInt8(0)
+comptime _UP = UInt8(2)
 comptime _PIXEL_CODE = 24  # Reversed distance code 3.
 
 
@@ -216,6 +221,11 @@ struct EditableRows(PngRows):
         source.committed_span(x,y,n,row)
 
 
+def _above(pixel: UInt32, prior: UInt32) -> UInt32:
+    # Byte subtraction wraps modulo 256, independent of channel order.
+    return bitcast[DType.uint32,1](bitcast[DType.uint8,4](pixel)-bitcast[DType.uint8,4](prior))
+
+
 struct PngWriter(Movable):
     """Drain output after each advance. Keep the source unchanged throughout.
 
@@ -226,7 +236,8 @@ struct PngWriter(Movable):
     var _area: TileBounds
     var _x: Int
     var _y: Int
-    var _filter: Bool
+    var _filter: UInt8
+    var _above_row: List[UInt32]
     var _raw: List[UInt8]
     var _row: List[UInt32]
     var _fixed: _Fixed
@@ -246,7 +257,10 @@ struct PngWriter(Movable):
         self._area = area
         self._x = area.x
         self._y = area.y
-        self._filter = True
+        self._filter = _NONE
+        var width = area.right-area.x
+        var wide = width*_CHANNELS+1 > _WINDOW and width <= _WIDE_LIMIT and area.bottom-area.y > 1
+        self._above_row = List[UInt32](length=width if wide else 0,fill=0)
         self._raw = List[UInt8](capacity=_BLOCK)
         self._row = List[UInt32](length=_BLOCK//4,fill=0)
         self._fixed = _Fixed(area)
@@ -280,22 +294,56 @@ struct PngWriter(Movable):
         self.output.append(0)
         self._end_chunk(start)
 
+    def _choose_filter(self, n: Int) -> UInt8:
+        # Commit to one filter for the row using only this block's
+        # prefix. Prefer raw pixels on ties, especially on solid rows
+        # immediately after a row of noise.
+        if self._y == self._area.y:
+            return _NONE
+        var count = min(n,128)
+        var gain = 0
+        var previous = _above(self._row[0],self._above_row[0])
+        for i in range(1,count):
+            var delta = _above(self._row[i],self._above_row[i])
+            gain += Int(delta == previous)-Int(self._row[i] == self._row[i-1])
+            previous = delta
+        return _UP if gain > count//16 else _NONE
+
     def _gather[R: PngRows](mut self, mut rows: R, source: R.Source) raises:
         self._raw.clear()
         while self._y < self._area.bottom and len(self._raw)+5 <= _BLOCK:
-            if self._filter:
-                self._raw.append(0)
-                self._filter = False
-            var n = min(self._area.right-self._x,(_BLOCK-len(self._raw))//4)
+            var offset = self._x-self._area.x
+            var space = _BLOCK-len(self._raw)-Int(offset == 0)
+            var n = min(self._area.right-self._x,space//_CHANNELS)
             rows.gather(source,self._x,self._y,n,self._row)
-            for i in range(n):
-                var pixel = self._row[i]
-                _word(self._raw,Int(pixel) if R.preserve_hidden_rgb or pixel & 255 else 0)
+            if len(self._above_row):
+                if not R.preserve_hidden_rgb:
+                    for i in range(n):
+                        if not (self._row[i] & 255):
+                            self._row[i] = 0
+                if offset == 0:
+                    self._filter = self._choose_filter(n)
+                    self._raw.append(self._filter)
+                if self._filter == _UP:
+                    for i in range(n):
+                        var pixel = self._row[i]
+                        self._row[i] = _above(pixel,self._above_row[offset+i])
+                        self._above_row[offset+i] = pixel
+                else:
+                    for i in range(n):
+                        self._above_row[offset+i] = self._row[i]
+                for i in range(n):
+                    _word(self._raw,Int(self._row[i]))
+            else:
+                if offset == 0:
+                    self._raw.append(_NONE)
+                for i in range(n):
+                    var pixel = self._row[i]
+                    _word(self._raw,Int(pixel) if R.preserve_hidden_rgb or pixel & 255 else 0)
             self._x += n
             if self._x == self._area.right:
                 self._x = self._area.x
                 self._y += 1
-                self._filter = True
         # 64-bit accumulators need only one reduction per block.
         for i in range(len(self._raw)):
             self._a += Int(self._raw[i])
