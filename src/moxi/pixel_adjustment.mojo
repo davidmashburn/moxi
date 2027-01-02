@@ -212,6 +212,11 @@ struct PixelAdjustment(Movable):
             result |= UInt32(_mix(before,after,weight)) << shift
         return result
 
+    def finished_removal(self, plane: PixelPlane) -> Optional[ColorToAlpha]:
+        if self.kind == COLOR_TO_ALPHA and self._next == len(self._keys) and plane.whole_layer_edit():
+            return self.removal
+        return None
+
     def advance(mut self, mut plane: PixelPlane, tiles: Int) raises -> Bool:
         """Skip tiles outside the effect footprint. On error discard the preview."""
         try:

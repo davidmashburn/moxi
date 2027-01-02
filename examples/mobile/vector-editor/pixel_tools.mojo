@@ -600,6 +600,8 @@ struct PixelJob(Movable):
         if id == APPLY_ADJUST:
             if self.ready:
                 self.writer = pixel_wire.PatchWriter(book)
+                if self.effect:
+                    self.writer.value().prefer_command(book,self.effect.value())
                 self.ready = False
             return
         if not self.effect:

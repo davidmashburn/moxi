@@ -8,6 +8,8 @@ Full opaque placement and snapshot tiles may instead use RGB prediction.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
+from moxi.pixel_adjustment import PixelAdjustment, COLOR_TO_ALPHA
+from moxi.pixel_color_to_alpha import ColorToAlpha
 from moxi.pixel_effects import LayerEffects
 from moxi_vector.effect_recipe import read_recipe, write_recipe
 from moxi.pixel_channel import ChannelRef
@@ -60,6 +62,10 @@ comptime CREATE_BYTES = 11
 comptime HEADER = 7
 
 
+# Versioned by tag. RGB, transparent and opaque use the exact integer
+# ColorToAlpha.apply transform at full coverage, without a selection.
+comptime REMOVE_COLOR_V1 = UInt8(103)
+comptime REMOVAL_BYTES = 8
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
 comptime EFFECT_PREFIX = 3
@@ -340,7 +346,7 @@ def staged(data: List[UInt8]) -> Bool:
     var tag = data[0]
     # Keep small brush strokes on the direct path. No snapshot needed.
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
-            or tag == BAKE or tag == SELECTION_CHANGE
+            or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -366,6 +372,7 @@ struct LayerReader(Movable):
     var _apply: Optional[ApplyMask]
     var _paint: Optional[MaskPaint]
     var _mask: Optional[MaskReader]
+    var _removal: Optional[PixelAdjustment]
     var _patch: Optional[PixelPatch]
     var _revision: UInt64
     var _turn: Optional[turns.PixelTransform]
@@ -380,6 +387,7 @@ struct LayerReader(Movable):
         self._bake = None
         self._apply = None
         self._mask = None
+        self._removal = None
         self._patch = None
         self._revision = book.revision
         self._turn = None
@@ -482,6 +490,14 @@ struct LayerReader(Movable):
                     or (command != DISCARD_MASK and command != ENABLE_MASK
                         and command != DISABLE_MASK and command != INVERT_MASK)):
                 raise Error("Invalid layer mask command")
+        elif data[0] == REMOVE_COLOR_V1:
+            if (len(data) != REMOVAL_BYTES or book.active or book.pixel_target >= 0
+                    or not book.pixel_editable(layer) or book.layers[layer].style.alpha_locked):
+                raise Error("Invalid color removal record or layer")
+            var spec = ColorToAlpha(UInt32(_unsigned(data,3,3)) << 8,Int(data[6]),Int(data[7]))
+            ref source = book.planes[book.layers[layer].plane]
+            self._patch = PixelPatch(source,free,False)
+            self._removal = PixelAdjustment(self._patch.value().plane,COLOR_TO_ALPHA,0,removal=spec)
         elif data[0] == PATCH:
             if book.active or book.pixel_target >= 0 or not book.pixel_editable(layer):
                 raise Error("Invalid pixel patch target")
@@ -540,6 +556,15 @@ struct LayerReader(Movable):
                 self._paint = _brush(book,layer,stroke,self._data[3] == REVEAL_MASK)
                 return False
             return True
+        if self._removal:
+            ref patch = self._patch.value()
+            var done = self._removal.value().advance(patch.plane,TILES_PER_BLOCK)
+            var changed = patch.plane.pending_count()
+            if changed:
+                patch.seal(changed)
+            if done:
+                self._cursor = REMOVAL_BYTES
+            return done
         var count = min(TILES_PER_BLOCK,self._remaining)
         if count and self._patch:
             ref patch = self._patch.value()
@@ -661,10 +686,27 @@ struct PatchWriter(Movable):
         self._tile_index = 0
         self._colors = List[UInt32](length=TILE_SIDE,fill=0)
 
+    def prefer_command(mut self, book: Studio, preview: PixelAdjustment) raises:
+        """Only a completed, unselected preview can replay from settings alone."""
+        if (len(self._data) != HEADER or self._tile_index or book.pixel_target != Int(self._data[2])):
+            raise Error("Expected a fresh pixel writer")
+        ref plane = book.planes[book.layers[book.pixel_target].plane]
+        var removal = preview.finished_removal(plane)
+        if not removal or not plane.pending_count():
+            return
+        reserve_span(self._data,REMOVAL_BYTES-HEADER,self._limit)
+        var spec = removal.value()
+        self._data[0] = REMOVE_COLOR_V1
+        set_field(self._data,3,Int(spec.color >> 8) | (spec.transparent << 24),4)
+        self._data.append(UInt8(spec.opaque))
+        self._tile_index = plane.pending_count()
+
     def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
         if len(self._data) < HEADER or book.pixel_target != Int(self._data[2]):
             raise Error("Pixel preview changed")
         ref plane = book.planes[book.layers[book.pixel_target].plane]
+        if self._data[0] == REMOVE_COLOR_V1 and self._tile_index != plane.pending_count():
+            raise Error("Color removal preview changed")
         for _ in range(tiles):
             if self._tile_index == plane.pending_count():
                 break
@@ -676,9 +718,10 @@ struct PatchWriter(Movable):
     def finish(mut self, book: Studio) raises -> List[UInt8]:
         if not self.advance(book,0):
             raise Error("Unfinished pixel preview")
-        if not self._changes:
-            return List[UInt8]()
-        set_field(self._data,3,self._changes,4)
+        if self._data[0] == PATCH:
+            if not self._changes:
+                return List[UInt8]()
+            set_field(self._data,3,self._changes,4)
         var result = List[UInt8]()
         swap(result,self._data)
         return result^
