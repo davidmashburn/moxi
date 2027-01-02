@@ -1,7 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
 from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, MIXER, TEMPERATURE, LEVELS, CURVES,
-                            STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT)
+                            STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT, POSTERIZE, MIN_POSTERIZE, MAX_POSTERIZE)
 from .pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD, cross_channel
 from . import pixel_color
 from .pixel_histogram import PixelHistogram
@@ -23,7 +23,7 @@ comptime CLEAR = 4
 comptime BLUR = 8
 comptime SHARPEN = 9
 comptime COLOR_TO_ALPHA = TEMPERATURE+1
-comptime COUNT = COLOR_TO_ALPHA+1
+comptime COUNT = POSTERIZE+1
 
 
 def needs_unlocked_alpha(kind: Int) -> Bool:
@@ -38,7 +38,14 @@ def _separate_curves(kind: Int) -> Bool:
     return kind == TEMPERATURE or per_channel(kind)
 
 
+def _rgb_transfer(kind: Int) -> Bool:
+    return (kind == BRIGHTNESS or kind == CONTRAST or kind == NEGATIVE or kind == POSTERIZE
+            or kind == EXPOSURE or _separate_curves(kind))
+
+
 def minimum(kind: Int) -> Int:
+    if kind == POSTERIZE:
+        return MIN_POSTERIZE
     if kind == EXPOSURE:
         return -MAX_EXPOSURE
     if cross_channel(kind):
@@ -47,6 +54,8 @@ def minimum(kind: Int) -> Int:
 
 
 def maximum(kind: Int) -> Int:
+    if kind == POSTERIZE:
+        return MAX_POSTERIZE
     if kind == MIXER or kind == COLOR_TO_ALPHA or _separate_curves(kind):
         return 0
     if kind == EXPOSURE:
@@ -59,6 +68,8 @@ def maximum(kind: Int) -> Int:
 
 
 def default_amount(kind: Int) -> Int:
+    if kind == POSTERIZE:
+        return 4
     if kind == EXPOSURE or kind == MIXER or kind == COLOR_TO_ALPHA or _separate_curves(kind):
         return 0
     if kind == HUE:
@@ -106,6 +117,7 @@ struct PixelAdjustment(Movable):
                  temperature: PixelTemperature = PixelTemperature(),
                  removal: ColorToAlpha = ColorToAlpha(),
                  lookup: List[UInt8] = List[UInt8]()) raises:
+        comptime assert POSTERIZE == COLOR_TO_ALPHA+1
         if kind == RGB_LOOKUP:
             if amount or (len(lookup) != SHARED_LOOKUP_BYTES and len(lookup) != SPLIT_LOOKUP_BYTES):
                 raise Error("Expected one shared or three separate channel tables")
@@ -128,6 +140,7 @@ struct PixelAdjustment(Movable):
         self.amount = amount
         self.levels = levels
         var unchanged = ((kind == EXPOSURE and not amount and not black)
+                         or (kind == POSTERIZE and amount == MAX_POSTERIZE)
                          or (kind == MIXER and mixer.identity())
                          or (kind == TEMPERATURE and temperature.original == temperature.intended))
         self._keys = List[Int]() if unchanged else plane.stored_keys()
@@ -152,7 +165,7 @@ struct PixelAdjustment(Movable):
         if per_channel(kind):
             self._map(levels,curves)
             return
-        if kind == TEMPERATURE or kind == EXPOSURE or kind == BRIGHTNESS or kind == CONTRAST or kind == NEGATIVE:
+        if _rgb_transfer(kind):
             if not unchanged:
                 PixelEffect(kind,amount,black,temperature).append_curves(self._curve)
             return
@@ -229,13 +242,12 @@ struct PixelAdjustment(Movable):
         """Capture the actual byte mapping, independent of floating-point math.
 
         One shared table, or three tables in blue, green, red order.
-        Unchanged exposure and temperature skip table construction and
+        Neutral exposure, temperature and posterize skip table construction and
         return an empty list. Callers only need a table for pending edits.
         A partial scan, selected edit or non-RGB operation has no table.
         """
         if (self._next != len(self._keys) or not plane.whole_layer_edit(preserves_alpha=True)
-                or not (self.kind == BRIGHTNESS or self.kind == CONTRAST or self.kind == NEGATIVE
-                        or self.kind == EXPOSURE or _separate_curves(self.kind) or self.kind == RGB_LOOKUP)):
+                or not (_rgb_transfer(self.kind) or self.kind == RGB_LOOKUP)):
             return List[UInt8]()
         var values = List[UInt8](capacity=len(self._curve))
         for value in self._curve:

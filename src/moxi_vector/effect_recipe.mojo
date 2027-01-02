@@ -9,7 +9,7 @@ their own settings instead. Only version 5 snapshots use fixed slots and zero pa
 """
 from moxi.compositing import BlendMode
 from moxi.pixel_effects import (MAX_EFFECTS, PixelEffects, PixelEffect, LayerEffects,
-                                 TEMPERATURE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES, MIXER, FULL_OPACITY)
+                                 TEMPERATURE, POSTERIZE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES, MIXER, FULL_OPACITY)
 from moxi.pixel_temperature import PixelTemperature
 from .tone_recipe import read_levels, write_levels, read_curves, write_curves, MAX_CURVE_BYTES
 from .mixer_recipe import read_mixer, write_mixer
@@ -73,6 +73,8 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
             raise Error("Missing layer effect")
         var tag = data[at]
         var kind = Int(tag & ~(HIDDEN | PARTIAL | BLENDED))
+        if padded and kind == POSTERIZE:
+            raise Error("Unexpected Posterize in fixed recipe")
         var enabled = (tag & HIDDEN) == 0
         at += 1
         var opacity = FULL_OPACITY

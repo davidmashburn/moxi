@@ -5,7 +5,7 @@ from moxi import app_host as h
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
 from moxi.pixel_effects import (LayerEffects, PixelEffect, PixelEffects, MAX_EFFECTS, FULL_OPACITY, BRIGHTNESS,
-                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER)
+                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER, POSTERIZE)
 from curve_tools import CurvePanel
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, RGB, RED
@@ -37,9 +37,12 @@ comptime AMOUNT = BACK+1
 comptime LOWER = AMOUNT+1
 comptime RAISE = LOWER+1
 comptime PICK = RAISE+1
-comptime CHOICES = 12
-comptime BAKE = PICK+CHOICES
+# Preserve Bake and Opacity action IDs for native hosts.
+comptime BASE_CHOICES = 12
+comptime BAKE = PICK+BASE_CHOICES
 comptime OPACITY = BAKE+1
+comptime PICK_POSTERIZE = OPACITY+1
+comptime CHOICES = BASE_CHOICES+1
 comptime BLEND = 1460
 comptime MODE = BLEND+1
 comptime REUSE = MODE+BlendMode.COUNT
@@ -55,12 +58,12 @@ def _name(kind: Int) -> String:
             else "Invert RGB" if kind == NEGATIVE else "Exposure" if kind == EXPOSURE
             else "Hue" if kind == HUE else "Saturation" if kind == SATURATION
             else "Grayscale" if kind == GRAYSCALE else "Threshold" if kind == THRESHOLD
-            else "Mixer" if kind == MIXER
+            else "Mixer" if kind == MIXER else "Posterize" if kind == POSTERIZE
             else "Levels" if kind == LEVELS else "Curves" if kind == CURVES else "Kelvin")
 
 
 def _value(item: PixelEffect) -> String:
-    return String(item.amount,"°" if item.kind == HUE else "" if item.kind == THRESHOLD else "%")
+    return String(item.amount,"°" if item.kind == HUE else "" if item.kind == THRESHOLD or item.kind == POSTERIZE else "%")
 
 
 def _kind(i: Int) -> Int:
@@ -68,7 +71,7 @@ def _kind(i: Int) -> Int:
     return (BRIGHTNESS if i == 0 else CONTRAST if i == 1 else NEGATIVE if i == 2
             else EXPOSURE if i == 3 else TEMPERATURE if i == 4 else LEVELS if i == 5
             else CURVES if i == 6 else HUE if i == 7 else SATURATION if i == 8
-            else GRAYSCALE if i == 9 else THRESHOLD if i == 10 else MIXER)
+            else GRAYSCALE if i == 9 else THRESHOLD if i == 10 else MIXER if i == 11 else POSTERIZE)
 
 
 def _preset(kind: Int) raises -> PixelEffect:
@@ -237,9 +240,14 @@ struct EffectPanel(Movable):
             return
         var stack = self.draft.recipe()
         if self.picking:
-            if not PICK <= Int(id) < PICK+CHOICES or len(stack) == MAX_EFFECTS:
+            if len(stack) == MAX_EFFECTS:
                 return
-            stack.append(_preset(_kind(Int(id)-PICK)))
+            if id == PICK_POSTERIZE:
+                stack.append(_preset(POSTERIZE))
+            elif PICK <= Int(id) < PICK+BASE_CHOICES:
+                stack.append(_preset(_kind(Int(id)-PICK)))
+            else:
+                return
             self.index = len(stack)-1
             self.picking = False
         elif id == ADD:
@@ -348,7 +356,10 @@ struct EffectPanel(Movable):
                  panel: UInt32, paper: UInt32, accent: UInt32):
         var show_opacity = len(self.draft) > 0 and not self.picking and not self.editing and not self.confirming and not self.reusing
         var compact = rail < 460
-        var top = bottom-Float32(244 if self.picking or (compact and show_opacity) else 194 if show_opacity else 144)
+        var columns = 5 if rail >= 530 else 4 if rail >= 400 else 3
+        var top = bottom-Float32(244 if compact and show_opacity else 194 if show_opacity else 144)
+        if self.picking:
+            top = bottom-Float32(44+50*((CHOICES+columns-1)//columns))
         if self.choosing_mode:
             top = bottom-Float32(294 if compact else 244)
         h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
@@ -387,11 +398,13 @@ struct EffectPanel(Movable):
                 h.text(4,left+4,top,rail-84,44,"Add effect to entire layer",14,weight=h.WEIGHT_BOLD,color=paper)
             h.button(BACK,left+rail-76,top,76,44,"Back","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(BACK,True,False)
-            var cell = (rail+4)/3
             for i in range(CHOICES):
-                var id = Int32(PICK+i)
-                var label = _name(_kind(i))
-                h.button(id,left+cell*Float32(i%3),top+50*Float32(1+i//3),cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
+                var row = i//columns
+                var cell = (rail+4)/Float32(min(columns,CHOICES-row*columns))
+                var kind = _kind(i)
+                var id = Int32(PICK_POSTERIZE if kind == POSTERIZE else PICK+i)
+                var label = _name(kind)
+                h.button(id,left+cell*Float32(i%columns),top+50*Float32(1+row),cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,True,False)
             return
         var count = len(self.draft)
@@ -446,7 +459,8 @@ struct EffectPanel(Movable):
                 h.control_state(LOWER,item.amount > low,False)
                 h.button(RAISE,left+rail-52,top+50,52,44,"+1","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(RAISE,item.amount < high,False)
-                h.text(5,left+60,top+50,rail-120,44,String("Cutoff " if item.kind == THRESHOLD else "Amount ",_value(item)),14,color=paper)
+                var prefix = "Levels " if item.kind == POSTERIZE else "Cutoff " if item.kind == THRESHOLD else "Amount "
+                h.text(5,left+60,top+50,rail-120,44,String(prefix,_value(item)),14,color=paper)
                 h.slider(AMOUNT,left,top+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(high-low),accent,panel)
                 h.control_state(AMOUNT,True,False)
             var label = _name(item.kind)

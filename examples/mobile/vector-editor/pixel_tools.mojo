@@ -101,6 +101,8 @@ comptime APPLY_TURN = SCALE+1
 comptime SPACING = 1080
 comptime INLINE_SPACING = 620
 comptime EFFECT = 1100
+comptime FEWER_LEVELS = EFFECT+adjust.COUNT
+comptime MORE_LEVELS = FEWER_LEVELS+1
 comptime DODGE = APPLY_TURN+1
 comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
 comptime NO_ERASE = 1410
@@ -215,6 +217,7 @@ def adjustment_label(kind: Int) -> String:
             else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
             else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES
             else "Exposure" if kind == adjust.EXPOSURE else "Mixer" if kind == adjust.MIXER
+            else "Posterize" if kind == adjust.POSTERIZE
             else "To alpha" if kind == adjust.COLOR_TO_ALPHA else "Kelvin")
 
 
@@ -225,6 +228,8 @@ def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
         return String(effect.temperature.original," → ",effect.temperature.intended," K")
     if effect.kind == adjust.EXPOSURE:
         return exposure.ev(effect.amount)
+    if effect.kind == adjust.POSTERIZE:
+        return String(effect.amount," levels")
     if effect.kind == adjust.BLUR:
         return String(effect.amount," px")
     return String(effect.amount,"°" if effect.kind == adjust.HUE else "" if effect.kind == adjust.THRESHOLD else "%")
@@ -647,6 +652,9 @@ struct PixelJob(Movable):
             if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
+        elif kind == adjust.POSTERIZE and (id == FEWER_LEVELS or id == MORE_LEVELS):
+            var count = self.effect.value().amount+(1 if id == MORE_LEVELS else -1)
+            amount = min(adjust.maximum(kind),max(adjust.minimum(kind),count))
         elif id == STRENGTH and kind != adjust.EXPOSURE and adjust.maximum(kind) > adjust.minimum(kind):
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
@@ -803,7 +811,7 @@ struct PixelJob(Movable):
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
-            comptime assert EFFECT+adjust.COUNT <= matte.WHITE < matte.OPAQUE < texture_panel.OPEN
+            comptime assert MORE_LEVELS < matte.WHITE < matte.OPAQUE < texture_panel.OPEN
             comptime assert texture_panel.COLOR < gradients.SOLID
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
@@ -822,8 +830,17 @@ struct PixelJob(Movable):
                 h.control_state(id,not self.writer and not (adjust.needs_unlocked_alpha(i) and locked),selected)
             var low = adjust.minimum(effect.kind)
             var value = Float32(effect.amount-low)/Float32(adjust.maximum(effect.kind)-low)
-            h.text(4,left+6,bottom-44,60,44,adjustment_amount(effect),14,color=paper)
-            h.slider(STRENGTH,left+66,bottom-44,rail-66,44,"Adjustment amount",value,accent,panel)
+            var poster = effect.kind == adjust.POSTERIZE
+            var inset = Float32(130 if poster else 66)
+            var end = Float32(48 if poster else 0)
+            if poster:
+                h.button(FEWER_LEVELS,left,bottom-44,44,44,"−1","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(FEWER_LEVELS,not self.writer and effect.amount > low,False)
+                h.button(MORE_LEVELS,left+rail-44,bottom-44,44,44,"+1","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(MORE_LEVELS,not self.writer and effect.amount < adjust.maximum(effect.kind),False)
+            h.text(4,left+Float32(54 if poster else 6),bottom-44,Float32(76 if poster else 60),44,
+                   adjustment_amount(effect),14,color=paper)
+            h.slider(STRENGTH,left+inset,bottom-44,rail-inset-end,44,"Adjustment amount",value,accent,panel)
             h.control_state(STRENGTH,not self.writer,False)
         var bake = self.filters and self.filters.value().confirming
         var action = rail/2-2

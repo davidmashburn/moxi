@@ -2046,6 +2046,15 @@ int main(void) {
     const uint8_t faded_rgba[] = {128, 128, 128, 128};
     moxi_app_input(MOXI_APP_ACTION, 108, 0, 0);  // Layers
     moxi_app_input(MOXI_APP_ACTION, 1280, 0, 0); // Effects
+    const uint8_t poster_rgba[] = {170, 0, 85, 128};
+    const uint8_t five_rgba[] = {191, 0, 128, 128};
+    moxi_app_input(MOXI_APP_ACTION, 1309, 0, 0); // Posterize at four levels
+    check_effect_pixel(poster_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1290, 0, 0); // Edit
+    moxi_app_input(MOXI_APP_ACTION, 1294, 0, 0); // One more level
+    check_effect_pixel(five_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1288, 0, 0); // Revert to empty
+    check_effect_pixel(original_rgba, 2);
     moxi_app_input(MOXI_APP_ACTION, 1297, 0, 0); // Invert RGB
     moxi_app_input(MOXI_APP_ACTION, 1308, .5f, 0);
     check_effect_pixel(faded_rgba, 2);

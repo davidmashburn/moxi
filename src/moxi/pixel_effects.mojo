@@ -27,6 +27,10 @@ comptime CURVES = 11
 comptime EXPOSURE = 12
 comptime MIXER = EXPOSURE+1
 comptime TEMPERATURE = 14
+# Kind 15 is the destructive Color to Alpha adjustment.
+comptime POSTERIZE = 16
+comptime MIN_POSTERIZE = 2
+comptime MAX_POSTERIZE = 256
 comptime FULL_OPACITY = 100
 comptime STOP = 100
 comptime MAX_EXPOSURE = 10*STOP
@@ -132,6 +136,8 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
             return False
         if cross_channel(self.kind):
             return pixel_color.minimum(self.kind) <= self.amount <= pixel_color.maximum(self.kind)
+        if self.kind == POSTERIZE:
+            return MIN_POSTERIZE <= self.amount <= MAX_POSTERIZE
         if self.kind == NEGATIVE:
             return 0 <= self.amount <= 100
         return (self.kind == BRIGHTNESS or self.kind == CONTRAST) and -100 <= self.amount <= 100
@@ -146,6 +152,12 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
             self.curves().append_curves(table)
         elif self.kind == TEMPERATURE:
             self.temperature.append_curves(table)
+        elif self.kind == POSTERIZE:
+            # Nearest evenly spaced sRGB level, rounded back to the nearest byte.
+            var steps = self.amount-1
+            for v in range(256):
+                var level = (v*steps+127)//255
+                table.append((level*255+steps//2)//steps)
         elif self.kind == EXPOSURE:
             # One stop doubles linear light at a zero black point.
             var floor = Float64(self.black)/BLACK_SCALE
@@ -517,7 +529,8 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
             return True
         if self._data:
             for entry in self._data.value()[].stack:
-                if Int(entry.opacity) != FULL_OPACITY or Int(entry.mode) != BlendMode.NORMAL.value:
+                if (Int(entry.kind) == POSTERIZE or Int(entry.opacity) != FULL_OPACITY
+                        or Int(entry.mode) != BlendMode.NORMAL.value):
                     return True
         return False
 
