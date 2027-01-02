@@ -33,6 +33,23 @@ struct PixelHistogram(Movable):
         self._bins[BINS+Int((sample >> 16) & 255)] += weight
         self._bins[2*BINS+Int((sample >> 8) & 255)] += weight
 
+    def count_rgba(mut self, data: List[UInt8], offset: Int, pixels: Int) raises:
+        """Accumulate a full-coverage RGBA span without packing or copying it."""
+        if (len(self._bins) != (CHANNELS-1)*BINS or not 0 <= offset <= len(data)
+                or not 0 <= pixels <= (len(data)-offset)//4):
+            raise Error("Expected histogram storage and a complete pixel span")
+        # The span check covers each RGBA load. A byte offset into each
+        # channel's 256 counters is always in bounds. Neither list grows.
+        var bins = self._bins.unsafe_ptr()
+        var source = data.unsafe_ptr()
+        for i in range(offset,offset+pixels*4,4):
+            var rgba = source.unsafe_load[width=4](i)
+            if rgba[3]:
+                var weight = UInt64(rgba[3])*255
+                comptime for c in range(3):
+                    var k = c*BINS+Int(rgba[c])
+                    bins.unsafe_store(k,bins.unsafe_load(k)+weight)
+
     def weight(self, channel: Int, input: Int) -> UInt64:
         """The master curve sees each RGB component, not just luminance."""
         assert RGB <= channel < CHANNELS and 0 <= input < BINS

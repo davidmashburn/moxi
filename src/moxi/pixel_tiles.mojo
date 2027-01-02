@@ -5,6 +5,7 @@ from .pixel_lasso import MaskRow, MASK_SPAN
 from .pixel_flow import NO_BUILDUP, deposit
 from .pixel_mask_paint import MaskDelta, MaskInk
 from .pixel_channel import ChannelRef
+from .pixel_histogram import PixelHistogram
 from .pixel_effects import LayerEffects, RGBTable
 from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
@@ -916,6 +917,18 @@ struct PixelPlane(Movable):
         self._pending.append(_Change(key,rows,data^))
         self._buffers += 1
         return i
+
+    def count_input(self, key: Int, mut histogram: PixelHistogram) raises:
+        """Count a committed tile at full coverage, independent of pending writes."""
+        var bounds = self.stored_bounds(key)
+        ref data = self._tiles[key][]
+        var width = bounds.right-bounds.x
+        var height = bounds.bottom-bounds.y
+        if width == TILE_SIDE:
+            histogram.count_rgba(data,0,width*height)
+        else:
+            for row in range(height):
+                histogram.count_rgba(data,row*TILE_SIDE*4,width)
 
     def try_rgb_table(mut self, key: Int, table: RGBTable) raises -> Bool:
         """Apply a visible RGB lookup to an untouched tile, or request row painting."""

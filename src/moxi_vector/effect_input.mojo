@@ -50,7 +50,11 @@ struct EffectInput(Movable):
         self._validate(book)
         ref plane = book.planes[book.layers[self._layer].plane]
         for _ in range(min(tiles,len(self._keys))):
-            var box = plane.stored_bounds(self._keys.pop())
+            var key = self._keys.pop()
+            if not self._prefix.active():
+                plane.count_input(key,self.histogram)
+                continue
+            var box = plane.stored_bounds(key)
             var width = box.right-box.x
             for y in range(box.y,box.bottom):
                 plane.committed_span(box.x,y,width,self._row)

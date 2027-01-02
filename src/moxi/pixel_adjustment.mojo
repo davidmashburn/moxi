@@ -411,12 +411,19 @@ struct PixelAdjustment(Movable):
             comptime if not collect:
                 if len(self._ramp) and plane.try_luma_table(key,self._ramp):
                     continue
-                if ((_rgb_transfer(self.kind) or self.kind == RGB_LOOKUP)
-                        and plane.whole_layer_edit(preserves_alpha=True)):
-                    if not self._table:
-                        self._table = RGBTable(self._curve)
-                    if plane.try_rgb_table(key,self._table.value()):
+            if ((_rgb_transfer(self.kind) or self.kind == RGB_LOOKUP)
+                    and plane.whole_layer_edit(preserves_alpha=True)):
+                comptime if collect:
+                    if self._identity:
+                        plane.count_input(key,self.histogram)
                         continue
+                if not self._table:
+                    self._table = RGBTable(self._curve)
+                if plane.try_rgb_table(key,self._table.value()):
+                    comptime if collect:
+                        # Read committed samples even after staging the preview.
+                        plane.count_input(key,self.histogram)
+                    continue
             var bounds = plane.stored_bounds(key)
             if not plane.may_paint(bounds):
                 continue

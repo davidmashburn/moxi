@@ -1,6 +1,7 @@
 """Freeze a completed RGB preview and compare replay byte for byte."""
 from moxi import pixel_adjustment as a
 from moxi.pixel_curves import PixelCurves
+from moxi.pixel_histogram import PixelHistogram
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_temperature import PixelTemperature
@@ -82,6 +83,68 @@ def no_room() raises:
     assert plane.sample(0,0) == 0x01234500 and plane.sample(127,63) == 0xFFFFFFFF
 
 
+def histogram_paths() raises:
+    # Refuse invalid byte spans before touching the packed storage.
+    var hist = PixelHistogram()
+    var raw = List[UInt8](length=8,fill=1)
+    for i in range(5):
+        if i == 1:
+            hist.start()
+        var failed = False
+        try:
+            hist.count_rgba(raw,-1 if i == 1 else 9 if i == 2 else 0,
+                            -1 if i == 3 else 3 if i == 4 else 1)
+        except:
+            failed = True
+        assert failed
+    hist.count_rgba(raw,8,0)
+    hist.count_rgba(raw,4,1)
+    hist.ready = True
+    assert hist.weight(0,1) == 3*255
+
+    # Last row and column are short. Some pixels have hidden RGB, others
+    # contribute a partial weight. Compare every bin and output pixel
+    # against the selection-aware path, including the first live preview.
+    var plane = PixelPlane(129,67,12*TILE_BYTES)
+    plane.begin()
+    for y in range(plane.height):
+        for x in range(plane.width):
+            var k = x+y*plane.width
+            plane.put(x,y,UInt32((k*3958177) & 0xFFFFFFFF))
+    plane.install_initial()
+    var full = PixelMarquee(0,0,Float64(plane.width),Float64(plane.height),False,False)
+    var levels = PixelLevels()
+    levels.red = LevelRange(39,250,65,10,247)
+    levels.rgb = LevelRange(0,255,155,230,18)
+    var curves = PixelCurves()
+    _ = curves.green.add(107,181)
+    for kind in [a.LEVELS,a.CURVES,a.EQUALIZE]:
+        var amount = 71 if kind == a.EQUALIZE else 0
+        plane.begin(alpha_locked=True)
+        var edit = a.PixelAdjustment(plane,kind,amount,levels,curves)
+        assert not edit.advance(plane,1) and not edit.histogram.ready
+        while not edit.advance(plane,1):
+            pass
+        var expected = List[UInt32]()
+        for y in range(plane.height):
+            for x in range(plane.width):
+                expected.append(plane.sample(x,y))
+        plane.cancel()
+        plane.begin(alpha_locked=True,selection=full)
+        var rows = a.PixelAdjustment(plane,kind,amount,levels,curves)
+        while not rows.advance(plane,3):
+            pass
+        assert edit.histogram.ready and rows.histogram.ready
+        for channel in range(4):
+            for i in range(256):
+                assert edit.histogram.weight(channel,i) == rows.histogram.weight(channel,i)
+        for y in range(plane.height):
+            for x in range(plane.width):
+                assert plane.sample(x,y) == expected[y*plane.width+x]
+        plane.cancel()
+    print("Passed packed histogram spans and direct vs selected Levels, Curves and Equalize")
+
+
 def refresh(mut plane: PixelPlane) raises:
     var edit = a.PixelAdjustment(plane,a.LEVELS,0)
     plane.begin()
@@ -120,6 +183,7 @@ def refresh(mut plane: PixelPlane) raises:
 
 
 def main() raises:
+    histogram_paths()
     var plane = PixelPlane(257,3,10*TILE_BYTES)
     plane.begin()
     for x in range(plane.width):

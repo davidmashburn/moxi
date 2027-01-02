@@ -27,6 +27,12 @@ def main() raises:
     var mask = PixelChannel(MAX_SIDE,MAX_SIDE,False)
 
     book.set_mask(1,LayerMask(ChannelRef(mask^)))
+    var raw = EffectInput(book,stack,0)
+    assert not raw.advance(book,1)
+    assert raw.advance(book,1)
+    assert raw.histogram.weight(RED,32) == 255*255
+    assert raw.histogram.weight(RED,224) == 128*255
+    assert raw.histogram.weight(RED,255) == 0
     var read = EffectInput(book,stack,2)
     assert read.sample(book,1,2) == 0xDFBF7FFF
     assert read.sample(book,-1,2) == 0
