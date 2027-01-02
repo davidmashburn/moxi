@@ -9,12 +9,15 @@ comptime MAX_POINTS = 17
 struct ToneCurve(ImplicitlyCopyable, Sized, Equatable):
     """Ordered control points, always including inputs 0 and 255."""
     var smooth: Bool
+    # One bit per interior index (1..15), kept when smoothing is off.
+    var _corners: UInt16
     var _count: Int
     var _inputs: StaticTuple[UInt8,MAX_POINTS]
     var _outputs: StaticTuple[UInt8,MAX_POINTS]
 
     def __init__(out self):
         self.smooth = True
+        self._corners = 0
         self._count = 2
         self._inputs = StaticTuple[UInt8,MAX_POINTS](0)
         self._outputs = StaticTuple[UInt8,MAX_POINTS](0)
@@ -26,7 +29,7 @@ struct ToneCurve(ImplicitlyCopyable, Sized, Equatable):
 
     def __eq__(self, other: Self) -> Bool:
         # Deleted points can leave different unused bytes in identical curves.
-        if self.smooth != other.smooth or len(self) != len(other):
+        if self.smooth != other.smooth or self._corners != other._corners or len(self) != len(other):
             return False
         for i in range(len(self)):
             if self.x(i) != other.x(i) or self.y(i) != other.y(i):
@@ -41,6 +44,15 @@ struct ToneCurve(ImplicitlyCopyable, Sized, Equatable):
         assert 0 <= i < len(self)
         return Int(self._outputs[i])
 
+    def corner(self, i: Int) -> Bool:
+        return 0 < i < len(self)-1 and (self._corners & UInt16(1 << i)) != 0
+
+    def toggle_corner(mut self, i: Int) -> Bool:
+        if not 0 < i < len(self)-1:
+            return False
+        self._corners ^= UInt16(1 << i)
+        return True
+
     def add(mut self, x: Int, y: Int) -> Int:
         """Return the new index or -1 without modifying an occupied input."""
         if len(self) == MAX_POINTS or not 0 < x < 255 or not 0 <= y <= 255:
@@ -53,6 +65,8 @@ struct ToneCurve(ImplicitlyCopyable, Sized, Equatable):
         for j in range(len(self),i,-1):
             self._inputs[j] = self._inputs[j-1]
             self._outputs[j] = self._outputs[j-1]
+        var low = UInt16((1 << i)-1)
+        self._corners = (self._corners & low) | ((self._corners & ~low) << 1)
         self._inputs[i] = UInt8(x)
         self._outputs[i] = UInt8(y)
         self._count += 1
@@ -64,6 +78,8 @@ struct ToneCurve(ImplicitlyCopyable, Sized, Equatable):
         for j in range(i,len(self)-1):
             self._inputs[j] = self._inputs[j+1]
             self._outputs[j] = self._outputs[j+1]
+        var low = UInt16((1 << i)-1)
+        self._corners = (self._corners & low) | ((self._corners >> 1) & ~low)
         self._count -= 1
         return True
 
@@ -109,8 +125,14 @@ struct ToneCurve(ImplicitlyCopyable, Sized, Equatable):
         var b = Float64(self.y(i+1))
         if not self.smooth or len(self) == 2:
             return a+t*(b-a)
-        var m = self._tangent(i)*width
-        var n = self._tangent(i+1)*width
+        # Each side of a corner follows its own secant. Adjacent corners
+        # give an exactly straight segment. Other spans keep their tangents.
+        var left = self.corner(i)
+        var right = self.corner(i+1)
+        if (left or i == 0) and (right or i+2 == len(self)):
+            return a+t*(b-a)
+        var m = b-a if left else self._tangent(i)*width
+        var n = b-a if right else self._tangent(i+1)*width
         # Cubic Hermite interpolation in local coordinates.
         return a+(b-a)*t*t*(3-2*t)+t*(1-t)*((1-t)*m-t*n)
 

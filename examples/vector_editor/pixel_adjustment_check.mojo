@@ -294,6 +294,41 @@ def sample_curves():
     assert half.pick(levels.RGB,0x090440FF) == 1 and half.rgb.x(1) == 32
 
 
+def tone_corners() raises:
+    var curve = curves.ToneCurve()
+    assert curve.add(64,32) == 1 and curve.add(128,192) == 2 and curve.add(192,192) == 3
+    var smooth = curve
+    for i in [-1,0,4,5]:
+        assert not curve.toggle_corner(i) and not curve.corner(i)
+    assert curve == smooth and curve.toggle_corner(1) and curve != smooth
+    assert curve.map(32) == 16 and curve.map(96) == 132
+    for x in range(128,256):
+        assert curve.map(Float64(x)) == smooth.map(Float64(x))
+    assert curve.toggle_corner(2) and curve.map(96) == 112
+    assert curve.toggle_corner(1) and curve.map(32) == smooth.map(32)
+    curve.smooth = False
+    assert curve.map(32) == 16 and curve.corner(2)
+    curve.smooth = True
+    assert curve.add(5,250) == 1 and not curve.corner(2) and curve.corner(3)
+    assert curve.drag(3,130,246) and curve.corner(3)
+    assert curve.remove(1) and curve.corner(2)
+    assert curve.remove(2) and not curve.corner(2)
+    assert curve.add(128,192) == 2 and curve == smooth
+
+    var dense = curves.ToneCurve()
+    for i in range(1,curves.MAX_POINTS-1):
+        assert dense.add(i,i%2*255) == i
+        assert dense.toggle_corner(i)
+    assert not dense.toggle_corner(curves.MAX_POINTS-1)
+    for i in range(1,curves.MAX_POINTS-1):
+        assert dense.corner(i) and dense.map(Float64(i)-0.5) == 127.5
+    assert dense.remove(1) and dense.add(1,255) == 1
+    assert not dense.corner(1) and dense.corner(15)
+    for i in range(curves.MAX_POINTS-2,0,-1):
+        assert dense.remove(i)
+    assert dense == curves.ToneCurve()
+
+
 def tone_curves() raises:
     var channel = curves.ToneCurve()
     for x in range(256):
@@ -422,6 +457,7 @@ def distributions() raises:
 def main() raises:
     distributions()
     sample_curves()
+    tone_corners()
     tone_curves()
     ranges()
     colors()

@@ -73,6 +73,7 @@ def main() raises:
         var curve = curves[i]
         for j in range(1,MAX_POINTS-1):
             assert curve.add(j,255-j) == j
+            assert curve.toggle_corner(j)
         curves[i] = curve
     for i in range(MAX_EFFECTS):
         stack.replace(i,PixelEffect(curves,enabled=i%2 == 0,opacity=99-i,mode=BlendMode(i+1)))

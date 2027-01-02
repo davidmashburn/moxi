@@ -9,7 +9,11 @@ from .wire import append_unsigned, read_unsigned
 
 
 comptime LEVEL_BYTES = CHANNELS*6
-comptime MAX_CURVE_BYTES = CHANNELS*(2*MAX_POINTS-1)
+# Bit 6 adds a little-endian mask after the last output. Old readers
+# reject the larger count instead of silently replacing corners with bends.
+comptime _CORNERS = UInt8(64)
+comptime _MASK_BYTES = 2
+comptime MAX_CURVE_BYTES = CHANNELS*(2*MAX_POINTS-1+_MASK_BYTES)
 comptime _LINEAR = UInt8(128)
 
 
@@ -44,12 +48,19 @@ def read_levels(data: List[UInt8], mut at: Int) raises -> PixelLevels:
 def write_curves(mut data: List[UInt8], spec: PixelCurves):
     for i in range(CHANNELS):
         var curve = spec[i]
-        data.append(UInt8(len(curve)) | (UInt8(0) if curve.smooth else _LINEAR))
+        var mask = 0
+        for j in range(1,len(curve)-1):
+            if curve.corner(j):
+                mask |= 1 << j
+        var header = UInt8(len(curve)) | (UInt8(0) if curve.smooth else _LINEAR)
+        data.append(header | _CORNERS if mask else header)
         data.append(UInt8(curve.y(0)))
         for j in range(1,len(curve)-1):
             data.append(UInt8(curve.x(j)))
             data.append(UInt8(curve.y(j)))
         data.append(UInt8(curve.y(len(curve)-1)))
+        if mask:
+            append_unsigned(data,UInt64(mask),_MASK_BYTES)
 
 
 def read_curves(data: List[UInt8], mut at: Int) raises -> PixelCurves:
@@ -58,8 +69,10 @@ def read_curves(data: List[UInt8], mut at: Int) raises -> PixelCurves:
     for i in range(CHANNELS):
         if not 0 <= p < len(data):
             raise Error("Missing curve")
-        var n = Int(data[p] & ~_LINEAR)
-        if not 2 <= n <= MAX_POINTS or len(data)-p < 2*n-1:
+        var corners = (data[p] & _CORNERS) != 0
+        var n = Int(data[p] & ~(_LINEAR | _CORNERS))
+        var size = 2*n-1+(_MASK_BYTES if corners else 0)
+        if not 2 <= n <= MAX_POINTS or len(data)-p < size:
             raise Error("Invalid curve size")
         var curve = spec[i]
         curve.smooth = (data[p] & _LINEAR) == 0
@@ -71,6 +84,14 @@ def read_curves(data: List[UInt8], mut at: Int) raises -> PixelCurves:
             p += 2
         _ = curve.drag(n-1,255,Int(data[p]))
         p += 1
+        if corners:
+            var mask = Int(read_unsigned(data,p,_MASK_BYTES))
+            if not mask or mask & 1 or mask >= 1 << (n-1):
+                raise Error("Invalid curve corners")
+            for j in range(1,n-1):
+                if mask & (1 << j):
+                    _ = curve.toggle_corner(j)
+            p += _MASK_BYTES
         spec[i] = curve
     at = p
     return spec

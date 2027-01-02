@@ -30,6 +30,8 @@ def main() raises:
     assert curves != PixelCurves()
     var data: List[UInt8] = [91]
     write_curves(data,curves)
+    var legacy: List[UInt8] = [91,2,0,255,130,0,255,2,0,255,2,0,255]
+    assert data == legacy
     var at = 1
     assert read_curves(data,at) == curves and at == len(data) == 1+3*CHANNELS
     for i in range(CHANNELS):
@@ -39,6 +41,7 @@ def main() raises:
         _ = curve.drag(1,255,i)
         for j in range(1,MAX_POINTS-1):
             assert curve.add(j*16,(j*57+i)%256) == j
+            assert curve.toggle_corner(j)
         curves[i] = curve
     var start = len(data)
     write_levels(data,values)
@@ -66,6 +69,20 @@ def main() raises:
         copy = data.copy()
         copy[end+4] = UInt8(v)
         reject(copy,end,False)
+    # A three-point channel only accepts the interior bit. A redundant
+    # empty mask, either endpoint, and unused bits are noncanonical.
+    var mixed = PixelCurves()
+    assert mixed.rgb.add(15,77) == 1 and mixed.rgb.toggle_corner(1)
+    var tagged = List[UInt8]()
+    write_curves(tagged,mixed)
+    var encoded: List[UInt8] = [67,0,15,77,255,2,0,2,0,255,2,0,255,2,0,255]
+    assert tagged == encoded
+    var index = 0
+    assert read_curves(tagged,index) == mixed and index == len(tagged)
+    for bits in [0,1,3,4,8,256,32768]:
+        tagged[5] = UInt8(bits & 255)
+        tagged[6] = UInt8(bits >> 8)
+        reject(tagged,0,False)
     values.blue.gamma = MAX_GAMMA+1
     var failed = False
     try:
