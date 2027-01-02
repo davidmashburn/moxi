@@ -2872,6 +2872,140 @@ def exercise(page, args):
         speed_width(row,radius)
     print("Passed pixel speed, stationary lift, compact controls, cancel, undo and replay")
 
+    # Save two 20 px pencils with different dynamics. A later read must
+    # notice a changed record even if the button still has the same title.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(19/255))
+    click("Stroke","Firm")
+    nib_value("Brush speed response",1)
+    click("Presets")
+    expect(button("1 · Empty")).to_be_disabled()
+    expect(button("Clear")).to_be_disabled()
+    click("Store","1 · Empty")
+    expect(page.get_by_text("Saved brush 1",exact=True)).to_be_visible()
+    key = "moxi.preference.vector-editor.26"
+    last_key = "moxi.preference.vector-editor.31"
+    def stored_brush(k):
+        return page.evaluate("k=>localStorage.getItem(k)",k)
+    first_brush = stored_brush(key)
+    assert first_brush and len(base64.b64decode(first_brush)) == 34
+    click("Back","Soft","Neutral","Tip","Follow")
+    nib_value("Brush jitter",.25)
+    nib_value("Minimum brush opacity",.5)
+    click("Fade","Both","Repeat","Back","Back","Spray","Airbrush")
+    nib_value("Airbrush flow",24/99)
+    nib_value("Airbrush rate",1)
+    click("Motion only","Back","Presets","Store","6 · Empty")
+    other_brush = stored_brush(last_key)
+    assert other_brush and other_brush != first_brush
+    click("Clear")
+    expect(button("Clear")).to_have_attribute("aria-pressed","true")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    expect(button("Clear")).to_have_attribute("aria-pressed","false")
+    for title in ("1 · Pencil 20 px","2 · Empty","6 · Pencil 20 px","Store","Clear","Back","Done"):
+        expect(button(title)).to_be_in_viewport()
+        bounds = button(title).bounding_box()
+        assert min(bounds["width"],bounds["height"]) >= 44
+    capture("pixel-presets-compact")
+    click("Back")
+    for title in ("Off","Flip X","Flip Y","Both","Presets","Done"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Presets","Store")
+    expect(button("Store")).to_have_attribute("aria-pressed","true")
+    page.keyboard.press("h")
+    expect(button("Previous")).to_be_visible()
+    page.keyboard.press("h")
+    click("Presets")
+    expect(button("Store")).to_have_attribute("aria-pressed","false")
+    click("Done")
+    reload()
+    click("Red","Pixel brush","Stroke","Flip X","Texture","Weave","Back","Presets","6 · Pencil 20 px")
+    for title in ("Soft","Flip X","Texture","Spray","Tip"):
+        expect(button(title)).to_have_attribute("aria-pressed","true")
+    click("Spray")
+    expect(button("Motion only")).to_have_attribute("aria-pressed","true")
+    expect(button("Airbrush rate")).to_have_value("1")
+    assert math.isclose(float(button("Airbrush flow").input_value()),24/99,abs_tol=1e-6)
+    click("Back","Tip")
+    expect(button("Follow")).to_have_attribute("aria-pressed","true")
+    expect(button("Minimum brush opacity")).to_have_value("0.5")
+    expect(button("Brush jitter")).to_have_value("0.25")
+    click("Fade")
+    for title in ("Both","Repeat"):
+        expect(button(title)).to_have_attribute("aria-pressed","true")
+    click("Back","Back","Texture","Solid","Back","Off","Presets","1 · Pencil 20 px")
+    expect(button("Brush speed response")).to_have_value("1")
+    expect(button("Firm")).to_have_attribute("aria-pressed","true")
+    click("Done")
+    expect(button("Pencil")).to_have_attribute("aria-pressed","true")
+    moving_pencil(200)
+    speed_width(200,2)
+    # A single undo removes the paint, a second the layer itself.
+    click("Undo")
+    expect_red((376,200,32,32))
+    click("Undo")
+    expect(button("Layers, layer 1")).to_be_visible()
+    click("Redo","Redo")
+    speed_width(200,2)
+    click("Layers, layer 2","Quick Mask","Remove","Stroke","Presets","6 · Pencil 20 px","Done")
+    expect(button("Remove")).to_have_attribute("aria-pressed","true")
+    click("Add","Spray","Presets","1 · Pencil 20 px","Done")
+    moving_pencil(300)
+    # Quick Mask filters the overlay edge. Check its center and the excluded area.
+    expect_red((376,300,32,32),(376,303,141,146))
+    click("Cancel","Layers, layer 2","White","Paint mask","Reveal","Stroke","Presets","1 · Pencil 20 px","Done")
+    expect(button("Reveal")).to_have_attribute("aria-pressed","true")
+    click("Hide")
+    moving_pencil(200)
+    expect_red((376,200,32,32))
+    click("Done","Undo")
+    speed_width(200,2)
+    load(LEAF)
+    page.evaluate("() => localStorage.setItem('moxi.preference.vector-editor.27','AAAA')")
+    click("Layers, layer 1","+ Pixels","Pixel brush","Stroke","Presets","Store")
+    expect(button("2 · Damaged")).to_be_disabled()
+    page.evaluate("([k,v])=>localStorage.setItem(k,v)",[key,other_brush])
+    click("1 · Pencil 20 px")
+    expect(page.get_by_text("Brush changed · Try again",exact=True)).to_be_visible()
+    assert stored_brush(key) == other_brush
+    expect(button("Store")).to_have_attribute("aria-pressed","false")
+    page.evaluate("""() => {
+        window.writeBrush=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v) {
+            if (k.startsWith("moxi.preference.")) throw new Error("quota");
+            return window.writeBrush.call(this,k,v);
+        };
+    }""")
+    click("Store","1 · Pencil 20 px")
+    expect(page.get_by_text("Cannot save brushes",exact=True)).to_be_visible()
+    assert stored_brush(key) == other_brush
+    page.evaluate("Storage.prototype.setItem=window.writeBrush; delete window.writeBrush")
+    click("Store","1 · Pencil 20 px")
+    expect(button("1 · Brush 12 px")).to_be_enabled()
+    assert stored_brush(key) not in (None,other_brush) and stored_brush(last_key) == other_brush
+    page.evaluate("""() => {
+        window.clearBrush=Storage.prototype.removeItem;
+        Storage.prototype.removeItem=function(k) {
+            if (k.startsWith("moxi.preference.")) throw new Error("offline");
+            return window.clearBrush.call(this,k);
+        };
+    }""")
+    click("Clear","6 · Pencil 20 px")
+    expect(page.get_by_text("Cannot save brushes",exact=True)).to_be_visible()
+    assert stored_brush(last_key) == other_brush
+    page.evaluate("Storage.prototype.removeItem=window.clearBrush; delete window.clearBrush")
+    click("Clear","2 · Damaged","Clear","6 · Pencil 20 px","Clear","1 · Brush 12 px")
+    expect(button("Clear")).to_be_disabled()
+    for slot in (key,"moxi.preference.vector-editor.27",last_key):
+        assert stored_brush(slot) is None
+    click("Done")
+    print("Passed brush presets, dynamics, reload, painted width, undo, masks, stale slots and write failure")
+
     # A one-pixel pencil isolates the fade from neighboring dab coverage.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
     click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
