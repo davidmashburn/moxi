@@ -1,7 +1,10 @@
 """Pixel fill sources, gradient gestures, color stops and preview options."""
+from std.memory import OwnedPointer
 from moxi import app_host as h
 from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_gradient import GradientStop, MAX_INNER_STOPS
+from pixel_stops import StopEditor
 from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
 from moxi.pixel_gradient import STRAIGHT, CURVED, SINE, SPHERE_INCREASING, SPHERE_DECREASING, STEP
 from moxi.pixel_gradient import ENCODED_RGB, LINEAR_RGB, HSV_CCW, HSV_CW
@@ -25,6 +28,15 @@ comptime LIGHT = MIDPOINT+1
 comptime CENTER = LIGHT+1
 comptime TRANSITION = CENTER+1
 comptime HUE = 1499
+comptime STOPS = HUE+1
+comptime BACK = STOPS+1
+comptime ADD = BACK+1
+comptime RECOLOR = ADD+1
+comptime DELETE = RECOLOR+1
+comptime PREVIOUS = DELETE+1
+comptime NEXT = PREVIOUS+1
+comptime POSITION = NEXT+1
+comptime OPACITY = POSITION+1
 comptime LIGHT_EXTRA = 20
 comptime PREVIEW_HEIGHT = 102
 
@@ -36,7 +48,7 @@ def capture_pattern(book: Studio, region: PixelMarquee) raises -> PixelPattern:
     return PixelPattern(book.planes[layer.plane],local)
 
 
-struct GradientTool(ImplicitlyCopyable):
+struct GradientTool(Movable):
     var kind: Int
     var tile: PixelPattern
     var shape: Int
@@ -47,6 +59,7 @@ struct GradientTool(ImplicitlyCopyable):
     var transition: Int
     var mix: Int
     var second: UInt32
+    var editor: OwnedPointer[StopEditor]
     var axis: GradientAxis
 
     def __init__(out self):
@@ -60,6 +73,7 @@ struct GradientTool(ImplicitlyCopyable):
         self.transition = STRAIGHT
         self.mix = ENCODED_RGB
         self.second = 0xFFFFFFFF
+        self.editor = OwnedPointer(StopEditor())
         self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
 
     def capture(mut self, book: Studio, region: PixelMarquee) raises:
@@ -119,16 +133,83 @@ struct GradientTool(ImplicitlyCopyable):
             return False
         return True
 
+    def edit_stops(mut self, id: Int32, x: Float32, color: UInt32):
+        ref stops = self.editor[]
+        if id == STOPS:
+            stops.expanded = True
+        elif not stops.expanded:
+            return
+        elif id == BACK:
+            stops.expanded = False
+        elif id == ADD and stops.count < MAX_INNER_STOPS:
+            stops.add(color)
+            self.fade = False
+        elif not stops.count:
+            return
+        elif id == DELETE:
+            stops.remove()
+        elif id == PREVIOUS:
+            stops.selected = max(0,stops.selected-1)
+        elif id == NEXT:
+            stops.selected = min(stops.count-1,stops.selected+1)
+        elif id == RECOLOR:
+            stops.colors[stops.selected] = color
+            self.fade = False
+        elif x >= 0 and x <= 1 and (id == POSITION or id == OPACITY):
+            var percent = Int(x*100+0.5)
+            if id == POSITION:
+                stops.move(percent)
+            else:
+                stops.opacity[stops.selected] = UInt8(percent)
+            self.fade = False
+
+    def stop_controls(self, left: Float32, bottom: Float32, rail: Float32, enabled: Bool,
+                      chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        ref stops = self.editor[]
+        var span = (rail+4)/4
+        var y = bottom-144
+        for i in range(4):
+            var id = Int32(BACK+i)
+            var label = "Done" if id == BACK else "Add stop" if id == ADD else "Set color" if id == RECOLOR else "Delete"
+            var active = (id == BACK or (stops.count < MAX_INNER_STOPS if id == ADD else stops.count > 0))
+            h.button(id,left+Float32(i)*span,y,span-4,44,label,"",h.STYLE_TOOL,
+                     accent if id == BACK else panel,chrome if id == BACK else paper,14)
+            h.control_state(id,enabled and active,False)
+        y += 50
+        if not stops.count:
+            h.text(5,left,y,rail,44,"Pick a swatch, then tap Add stop.",14,color=paper)
+            h.text(6,left,y+50,rail,44,"The first stop goes halfway along the line.",14,color=paper)
+            return
+        var index = stops.selected
+        h.button(PREVIOUS,left,y,54,44,"Prev","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(PREVIOUS,enabled and index > 0,False)
+        h.button(NEXT,left+58,y,54,44,"Next","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(NEXT,enabled and index+1 < stops.count,False)
+        var pos = stops.at(index)
+        h.text(5,left+120,y,46,44,String(pos,"%"),14,color=paper)
+        h.slider(POSITION,left+166,y,rail-166,44,"Stop position",Float32(pos)/100,accent,panel)
+        h.control_state(POSITION,enabled,False)
+        y += 50
+        h.ellipse(left,y+10,24,24,paper)
+        h.ellipse(left+2,y+12,20,20,stops.colors[index] | 255)
+        var alpha = Int(stops.opacity[index])
+        h.text(6,left+30,y,136,44,String(index+1,"/",stops.count,"  Opacity ",alpha,"%"),14,color=paper)
+        h.slider(OPACITY,left+166,y,rail-166,44,"Stop opacity",Float32(alpha)/100,accent,panel)
+        h.control_state(OPACITY,enabled,False)
+
     def ramp(self, book: Studio, alpha: Int) raises -> GradientRamp:
         var origin = book.layers[book.pixel_target].origin
         var first = (book.color & 0xFFFFFF00) | UInt32(alpha)
         var last = (first & 0xFFFFFF00) if self.fade else (self.second & 0xFFFFFF00) | UInt32(alpha)
+        var stops = List[GradientStop]()
+        if not self.fade and self.editor[].count:
+            stops = self.editor[].stops(self.reverse,alpha)
         return GradientRamp(self.axis.start.x-Float64(origin.x),self.axis.start.y-Float64(origin.y),
                             self.axis.end.x-Float64(origin.x),self.axis.end.y-Float64(origin.y),
                             last if self.reverse else first,first if self.reverse else last,
                             shape=self.shape,spread=self.spread,
                             midpoint=self.midpoint,transition=self.transition,
-                            mix=ENCODED_RGB if self.fade else self.mix)
+                            mix=ENCODED_RGB if self.fade else self.mix,stops=stops)
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32,
                 foreground: UInt32):
@@ -140,6 +221,18 @@ struct GradientTool(ImplicitlyCopyable):
             var width = Float32(3 if i == 0 else 1)
             var color = chrome if i == 0 else paper
             h.line(a,b,u,v,width,color)
+        if not self.fade:
+            for i in range(self.editor[].count):
+                var t = Float32(self.editor[].at(i))/100
+                if self.reverse:
+                    t = 1-t
+                var cx = a+(u-a)*t
+                var cy = b+(v-b)*t
+                h.ellipse(cx-7,cy-7,14,14,chrome)
+                h.ellipse(cx-6,cy-6,12,12,paper)
+                h.ellipse(cx-4,cy-4,8,8,self.editor[].colors[i] | 255)
+                if not self.editor[].opacity[i]:
+                    h.line(cx-5,cy+5,cx+5,cy-5,2,chrome)
         # Square origin, round destination. A slash marks the transparent stop.
         h.rect(a-10,b-10,20,20,2,chrome)
         h.rect(a-8,b-8,16,16,1,paper)

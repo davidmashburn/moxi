@@ -1457,6 +1457,7 @@ struct PixelTools(Movable):
         self.clone = CloneTool()
         self.marquee.preview = None
         self.marquee.armed = NO_MARQUEE
+        self.gradient.editor[].expanded = False
         self.gradient.kind = gradients.SOLID
         self.bucket = False
         self.positioning = False
@@ -1656,7 +1657,12 @@ struct PixelTools(Movable):
             return True
         return self.mirror.action(id,x)
 
+    def editing_stops(self) -> Bool:
+        return self.bucket and self.gradient.kind == gradients.GRADIENT and self.gradient.editor[].expanded
+
     def panel_height(self) -> Float32:
+        if self.editing_stops():
+            return 152
         if self.favorites:
             return Float32(favorites.HEIGHT)
         if self.mirror.nib.expanded:
@@ -1720,6 +1726,9 @@ struct PixelTools(Movable):
             return
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if self.editing_stops():
+            self.gradient.stop_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            return
         if self.favorites:
             self.favorites.value().controls(left,bottom,rail,Int32(mirrors.DONE),idle,chrome,panel,paper,accent)
             return
@@ -1896,12 +1905,15 @@ struct PixelTools(Movable):
                  accent if self.clone.active else panel,chrome if self.clone.active else paper,14)
         h.control_state(CLONE,idle and editable,self.clone.active)
         if self.bucket and self.gradient.kind == gradients.GRADIENT:
-            if self.gradient.fade:
-                h.text(4,left+232,bottom-44,rail-232,44,"To clear",14,color=paper)
-            else:
-                h.text(4,left+232,bottom-44,38,44,"End",14,color=paper)
-                h.ellipse(left+272,bottom-34,24,24,paper)
-                h.ellipse(left+274,bottom-32,20,20,self.gradient.second)
+            var width = min(Float32(92),rail-228)
+            h.button(gradients.STOPS,left+228,bottom-44,width,44,"Stops","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(gradients.STOPS,idle,False)
+            if rail >= 380:
+                if self.gradient.fade:
+                    h.text(4,left+328,bottom-44,rail-328,44,"To clear",14,color=paper)
+                else:
+                    h.ellipse(left+328,bottom-34,24,24,paper)
+                    h.ellipse(left+330,bottom-32,20,20,self.gradient.second)
             return
         var start = Float32(232)
         if rail >= 380:

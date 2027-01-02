@@ -4768,6 +4768,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
                 return
+            if (self.pixel.panel and self.pixel.bucket and self.pixel.gradient.kind == gradients.GRADIENT
+                    and gradients.STOPS <= Int(id) <= gradients.OPACITY):
+                self.pixel.gradient.edit_stops(id,x,self.studio.color)
+                self.pixel.marquee.armed = pixels.NO_MARQUEE
+                self.pixel.picking = False
+                self.status = "Moxi Ink"
+                return
             if self.pixel.bucket and id == gradients.CAPTURE:
                 try:
                     self.pixel.gradient.capture(self.studio,self.pixel.marquee.region)
@@ -4784,6 +4791,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 return
             if id == pixels.FILL and self.pixel.panel:
                 self.pixel.marquee.armed = pixels.NO_MARQUEE
+                self.pixel.gradient.editor[].expanded = False
                 self.pixel.gradient.kind = gradients.SOLID
                 self.pixel.bucket = not self.pixel.bucket
                 self.pixel.picking = False
