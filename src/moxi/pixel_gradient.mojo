@@ -29,6 +29,22 @@ comptime REFLECT = 2
 comptime MAX_REGIONS = 65536
 
 
+def _reduce_periods(value: Float64, length: Float64) -> Float64:
+    # Keep two periods so reflection keeps its direction. Dividing first
+    # can round away the fractional part of a distant sample. Subtract
+    # powers of two times the period in the original units instead.
+    var rest = abs(value)
+    var pair = length*2
+    var scale = pair
+    while scale <= rest*0.5:
+        scale *= 2
+    while scale >= pair:
+        if rest >= scale:
+            rest -= scale
+        scale *= 0.5
+    return (-rest if value < 0 else rest)/length
+
+
 struct GradientRamp(ImplicitlyCopyable):
     """Straight sRGB and alpha, sampled at pixel centers.
 
@@ -118,6 +134,32 @@ struct GradientRamp(ImplicitlyCopyable):
             t = (dx*self._dx+dy*self._dy)/self._length2
             if self._shape == BILINEAR:
                 t = abs(t)
+        # Switch before four Float64 epsilons per period exceed the
+        # 1e-7 midpoint correction. Use unscaled lengths on the axes.
+        comptime distant = Float64(1 << 26)
+        if self.spread != EXTEND and abs(t) >= distant:
+            if self.radial:
+                # Preserve the ratio of squares for diagonal distances.
+                # Rounding two roots separately can move a repeat seam.
+                if (dx == 0 or dy == 0) and (self._dx == 0 or self._dy == 0):
+                    t = _reduce_periods(max(abs(dx),abs(dy)),max(abs(self._dx),abs(self._dy)))
+            elif self._shape == SQUARE:
+                t = _reduce_periods(max(abs(dx),abs(dy)),max(abs(self._dx),abs(self._dy)))
+            else:
+                if self._dy == 0:
+                    t = _reduce_periods(dx if self._dx > 0 else -dx,abs(self._dx))
+                elif self._dx == 0:
+                    t = _reduce_periods(dy if self._dy > 0 else -dy,abs(self._dy))
+                # A rounded dot product can move a repeat seam. Only
+                # reduce integral projections whose terms and sum fit
+                # exactly in the Float64 significand.
+                elif (floor(dx) == dx and floor(dy) == dy
+                      and floor(self._dx) == self._dx and floor(self._dy) == self._dy
+                      and abs(dx*self._dx)+abs(dy*self._dy) < Float64(1 << 53)
+                      and self._length2 < Float64(1 << 53)):
+                    t = _reduce_periods(dx*self._dx+dy*self._dy,self._length2)
+                if self._shape == BILINEAR:
+                    t = abs(t)
         var unfolded = t
         if self.spread == REPEAT:
             t -= floor(t)

@@ -116,6 +116,52 @@ def midpoints() raises:
         assert ramp.sample(125 if spread == REPEAT else 175,0) == 0x80808080
 
 
+def distant_repeats() raises:
+    # Ten billion full periods before the first sample. Check the exact
+    # midpoint and the representable positions either side of it.
+    var far = Float64(-999999999999.5)
+    for spread in [REPEAT,REFLECT]:
+        for shape in [LINEAR,BILINEAR,SQUARE,RADIAL]:
+            for mid in range(1,100):
+                for shift in [-0.0001220703125,0.0,0.0001220703125]:
+                    var start = far+shift
+                    var ramp = GradientRamp(start,0.5,start+100,0.5,0,1,shape=shape,
+                                            spread=spread,midpoint=mid,transition=STEP)
+                    if mid > 1:
+                        assert ramp.sample(mid-1,0) == 0
+                    assert ramp.sample(mid,0) == UInt32(shift <= 0)
+                    if mid < 99:
+                        assert ramp.sample(mid+1,0) == 1
+        # The radial distance and handle are proportional. Rounding
+        # their square roots separately can move the start of a repeat.
+        var seam = GradientRamp(far,-99999999999.5,far+100,-99999999989.5,0,1,
+                                shape=RADIAL,spread=spread,transition=STEP)
+        assert seam.sample(0,0) == 0
+        var reverse = GradientRamp(999999999800.5,0.5,999999999900.5,0.5,0,1,shape=LINEAR,
+                                   spread=spread,midpoint=99,transition=STEP)
+        assert reverse.sample(98,0) == 0 and reverse.sample(99,0) == 1
+        var vertical = GradientRamp(0.5,far,0.5,far+100,0,1,shape=LINEAR,
+                                    spread=spread,midpoint=99,transition=STEP)
+        assert vertical.sample(0,98) == 0 and vertical.sample(0,99) == 1
+        var diagonal = GradientRamp(-599999999999.5,-799999999999.5,
+                                    -599999999939.5,-799999999919.5,0,1,shape=LINEAR,
+                                    spread=spread,midpoint=99,transition=STEP)
+        assert diagonal.sample(32,99) == 0 and diagonal.sample(33,99) == 1
+        # Here the dot products no longer fit in 53 bits. Reducing
+        # them separately flips a seam and a midpoint respectively.
+        var edge = GradientRamp(-900000008999.5,-900100009000.5,
+                                -899999999999.5,-900099999999.5,0,1,
+                                shape=LINEAR,spread=spread,transition=STEP)
+        assert edge.sample(0,0) == UInt32(spread == REFLECT)
+        var half = GradientRamp(-900000004499.5,-900100004500.0,
+                                -899999995499.5,-900099995499.0,0,1,
+                                shape=LINEAR,spread=spread,transition=STEP)
+        assert half.sample(0,0) == 1
+        var descending = GradientRamp(far+100,0.5,far,0.5,0,1,shape=LINEAR,
+                                      spread=spread,midpoint=99,transition=STEP)
+        assert descending.sample(1,0) == 1 and descending.sample(2,0) == 0
+
+
 def transitions() raises:
     for bad in [-1,STEP+1]:
         var failed = False
@@ -269,6 +315,7 @@ def main() raises:
     handles()
     sampling()
     midpoints()
+    distant_repeats()
     transitions()
     light()
     for locked in [False,True]:
