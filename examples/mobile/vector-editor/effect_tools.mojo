@@ -5,7 +5,7 @@ from moxi import app_host as h
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
 from moxi.pixel_effects import (LayerEffects, PixelEffect, PixelEffects, MAX_EFFECTS, FULL_OPACITY, BRIGHTNESS,
-                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER, POSTERIZE)
+                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER, POSTERIZE, COLORIZE)
 from curve_tools import CurvePanel
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, RGB, RED
@@ -18,6 +18,7 @@ from moxi_vector.studio import Studio, BakeEffects
 from recovery import Recovery
 import pixel_wire
 import exposure_tools as exposure
+import colorize_tools as tint
 import temperature_tools as kelvin
 
 
@@ -42,7 +43,7 @@ comptime BASE_CHOICES = 12
 comptime BAKE = PICK+BASE_CHOICES
 comptime OPACITY = BAKE+1
 comptime PICK_POSTERIZE = OPACITY+1
-comptime CHOICES = BASE_CHOICES+1
+comptime CHOICES = BASE_CHOICES+2
 comptime BLEND = 1460
 comptime MODE = BLEND+1
 comptime REUSE = MODE+BlendMode.COUNT
@@ -58,6 +59,7 @@ def _name(kind: Int) -> String:
             else "Invert RGB" if kind == NEGATIVE else "Exposure" if kind == EXPOSURE
             else "Hue" if kind == HUE else "Saturation" if kind == SATURATION
             else "Grayscale" if kind == GRAYSCALE else "Threshold" if kind == THRESHOLD
+            else "Colorize" if kind == COLORIZE
             else "Mixer" if kind == MIXER else "Posterize" if kind == POSTERIZE
             else "Levels" if kind == LEVELS else "Curves" if kind == CURVES else "Kelvin")
 
@@ -71,7 +73,8 @@ def _kind(i: Int) -> Int:
     return (BRIGHTNESS if i == 0 else CONTRAST if i == 1 else NEGATIVE if i == 2
             else EXPOSURE if i == 3 else TEMPERATURE if i == 4 else LEVELS if i == 5
             else CURVES if i == 6 else HUE if i == 7 else SATURATION if i == 8
-            else GRAYSCALE if i == 9 else THRESHOLD if i == 10 else MIXER if i == 11 else POSTERIZE)
+            else GRAYSCALE if i == 9 else THRESHOLD if i == 10 else MIXER if i == 11
+            else POSTERIZE if i == 12 else COLORIZE)
 
 
 def _preset(kind: Int) raises -> PixelEffect:
@@ -242,7 +245,9 @@ struct EffectPanel(Movable):
         if self.picking:
             if len(stack) == MAX_EFFECTS:
                 return
-            if id == PICK_POSTERIZE:
+            if id == tint.EFFECT:
+                stack.append(_preset(COLORIZE))
+            elif id == PICK_POSTERIZE:
                 stack.append(_preset(POSTERIZE))
             elif PICK <= Int(id) < PICK+BASE_CHOICES:
                 stack.append(_preset(_kind(Int(id)-PICK)))
@@ -281,6 +286,8 @@ struct EffectPanel(Movable):
                     item = PixelEffect(mixer,enabled=item.enabled,opacity=item.opacity,mode=item.mode)
                 elif item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
                     exposure.change(item.amount,item.black,id,x)
+                elif item.kind == COLORIZE:
+                    tint.change(item.colorize,id,x)
                 elif item.kind == TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
                     if id == kelvin.ORIGINAL or id == kelvin.INTENDED:
                         self.source_kelvin = id == kelvin.ORIGINAL
@@ -402,7 +409,7 @@ struct EffectPanel(Movable):
                 var row = i//columns
                 var cell = (rail+4)/Float32(min(columns,CHOICES-row*columns))
                 var kind = _kind(i)
-                var id = Int32(PICK_POSTERIZE if kind == POSTERIZE else PICK+i)
+                var id = Int32(tint.EFFECT if kind == COLORIZE else PICK_POSTERIZE if kind == POSTERIZE else PICK+i)
                 var label = _name(kind)
                 h.button(id,left+cell*Float32(i%columns),top+50*Float32(1+row),cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,True,False)
@@ -444,6 +451,10 @@ struct EffectPanel(Movable):
                 top = bottom-294
                 h.rect(left-8,top-8,rail+16,308,12,chrome)
                 mixer_tools.controls(item.mixer(),self.level_channel,True,left,bottom,rail,chrome,panel,paper,accent)
+            elif item.kind == COLORIZE:
+                top = bottom-244
+                h.rect(left-8,top-8,rail+16,258,12,chrome)
+                tint.controls(item.colorize,True,left,bottom,rail,chrome,panel,paper,accent)
             elif item.kind == TEMPERATURE:
                 top = bottom-244
                 h.rect(left-8,top-8,rail+16,258,12,chrome)
@@ -478,6 +489,8 @@ struct EffectPanel(Movable):
                 title += " · Off"
             elif item.kind == EXPOSURE:
                 title += String(" ",exposure.ev(item.amount))
+            elif item.kind == COLORIZE:
+                title += String(" ",item.colorize.hue,"°")
             elif item.kind == TEMPERATURE:
                 title += String(" ",item.temperature.intended," K")
             elif item.kind != LEVELS and item.kind != CURVES and item.kind != MIXER:

@@ -1,6 +1,9 @@
 """Colorize lightness endpoints, frozen recipes, blending and alpha."""
 from moxi.compositing import BlendMode
 from moxi.pixel_colorize import PixelColorize
+from moxi.pixel_adjustment import PixelAdjustment, default_amount
+from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES
 from moxi.pixel_composite import PixelComposite
 from moxi.pixel_effects import (PixelEffect, PixelEffects, LayerEffects, COLORIZE, NEGATIVE,
                                 EFFECT_BYTES, STAGE_BYTES, SOURCE_MAP_BYTES)
@@ -78,8 +81,40 @@ def blends() raises:
         assert frozen.apply(0xFF000011) == (mixed ^ 0xFFFFFF00)
 
 
+def edits() raises:
+    var plane = PixelPlane(66,1,12*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x20408080)
+    plane.put(64,0,0xFF000001)
+    plane.put(65,0,0x20408000)
+    assert plane.commit()
+    assert not default_amount(COLORIZE)
+    var spec = PixelColorize(0,100)
+    plane.begin(alpha_locked=True)
+    var op = PixelAdjustment(plane,COLORIZE,0,colorize=spec)
+    assert not op.advance(plane,1) and op.advance(plane,1)
+    # Luma 62 and 54, including a nearly transparent pixel.
+    assert plane.sample(0,0) == 0x7C000080 and plane.sample(64,0) == 0x6C000001
+    assert plane.sample(65,0) == 0x20408000
+    assert not len(op.finished_lookup(plane))
+    assert plane.commit() and plane.undo()
+    plane.begin(selection=PixelMarquee(0,0,0.5,1,False,False))
+    var half = PixelAdjustment(plane,COLORIZE,0,colorize=spec)
+    assert half.advance(plane,2)
+    assert plane.sample(0,0) == 0x4E204080 and plane.sample(64,0) == 0xFF000001
+    assert plane.commit() and plane.undo() and plane.sample(0,0) == 0x20408080
+    for kind in [NEGATIVE,COLORIZE]:
+        var refused = False
+        try:
+            var invalid = PixelAdjustment(plane,kind,0,colorize=PixelColorize(360 if kind == NEGATIVE else 361))
+        except:
+            refused = True
+        assert refused
+
+
 def main() raises:
     ramp()
     recipes()
     blends()
+    edits()
     print("Passed Colorize ramps, memory charges, recipe validation and ordered blends")

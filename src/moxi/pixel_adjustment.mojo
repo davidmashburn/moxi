@@ -1,7 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
 from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, MIXER, TEMPERATURE, LEVELS, CURVES,
-                            STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT, POSTERIZE, MIN_POSTERIZE, MAX_POSTERIZE)
+                            STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT, COLORIZE, POSTERIZE, MIN_POSTERIZE, MAX_POSTERIZE)
 from .pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD, cross_channel
 from . import pixel_color
 from .pixel_histogram import PixelHistogram
@@ -9,6 +9,8 @@ from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
 from .pixel_curves import PixelCurves
 from .pixel_color_to_alpha import ColorToAlpha
+from .pixel_colorize import PixelColorize
+from .pixel_tone import luma
 from .pixel_temperature import PixelTemperature
 from .pixel_mixer import PixelMixer, MixerTable
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
@@ -24,7 +26,7 @@ comptime BLUR = 8
 comptime SHARPEN = 9
 comptime COLOR_TO_ALPHA = TEMPERATURE+1
 comptime EQUALIZE = POSTERIZE+1
-comptime COUNT = EQUALIZE+1
+comptime COUNT = COLORIZE+1
 
 
 def needs_unlocked_alpha(kind: Int) -> Bool:
@@ -57,7 +59,7 @@ def minimum(kind: Int) -> Int:
 def maximum(kind: Int) -> Int:
     if kind == POSTERIZE:
         return MAX_POSTERIZE
-    if kind == MIXER or kind == COLOR_TO_ALPHA or _separate_curves(kind):
+    if kind == MIXER or kind == COLOR_TO_ALPHA or kind == COLORIZE or _separate_curves(kind):
         return 0
     if kind == EXPOSURE:
         return MAX_EXPOSURE
@@ -71,7 +73,7 @@ def maximum(kind: Int) -> Int:
 def default_amount(kind: Int) -> Int:
     if kind == POSTERIZE:
         return 4
-    if kind == EXPOSURE or kind == MIXER or kind == COLOR_TO_ALPHA or _separate_curves(kind):
+    if kind == EXPOSURE or kind == MIXER or kind == COLOR_TO_ALPHA or kind == COLORIZE or _separate_curves(kind):
         return 0
     if kind == HUE:
         return 60
@@ -98,6 +100,7 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var colorize: PixelColorize
     var removal: ColorToAlpha
     var temperature: PixelTemperature
     var mixer: PixelMixer
@@ -117,7 +120,9 @@ struct PixelAdjustment(Movable):
                  black: Int = 0, mixer: PixelMixer = PixelMixer(),
                  temperature: PixelTemperature = PixelTemperature(),
                  removal: ColorToAlpha = ColorToAlpha(),
-                 lookup: List[UInt8] = List[UInt8]()) raises:
+                 lookup: List[UInt8] = List[UInt8](),
+                 colorize: PixelColorize = PixelColorize()) raises:
+        comptime assert COLORIZE == EQUALIZE+1
         comptime assert POSTERIZE == COLOR_TO_ALPHA+1
         if kind == RGB_LOOKUP:
             if amount or (len(lookup) != SHARED_LOOKUP_BYTES and len(lookup) != SPLIT_LOOKUP_BYTES):
@@ -132,6 +137,9 @@ struct PixelAdjustment(Movable):
             raise Error("Invalid color temperature")
         if not removal.valid() or (kind != COLOR_TO_ALPHA and removal != ColorToAlpha()):
             raise Error("Invalid color to alpha settings")
+        if not colorize.valid() or (kind != COLORIZE and colorize != PixelColorize()):
+            raise Error("Invalid colorize settings")
+        self.colorize = colorize
         self.removal = removal
         self.temperature = temperature
         self.mixer = mixer
@@ -155,6 +163,11 @@ struct PixelAdjustment(Movable):
             self._curve = List[Int](capacity=len(lookup))
             for value in lookup:
                 self._curve.append(Int(value))
+            return
+        if kind == COLORIZE:
+            self._curve = List[Int](capacity=256)
+            for gray in range(256):
+                self._curve.append(Int(colorize.rgb(gray) >> 8))
             return
         if kind == EQUALIZE:
             self.equalize_strength(amount)
@@ -240,8 +253,9 @@ struct PixelAdjustment(Movable):
             return self.removal.apply(old,weight)
         if self.kind == CLEAR:
             return (old & 0xFFFFFF00) | UInt32(_mix(alpha,self._curve[alpha],weight))
-        if self.kind == MIXER or cross_channel(self.kind):
-            var mixed = (self._mix_table.value().apply(old) if self.kind == MIXER
+        if self.kind == MIXER or self.kind == COLORIZE or cross_channel(self.kind):
+            var mixed = (((UInt32(self._curve[luma(old)]) << 8) | UInt32(alpha)) if self.kind == COLORIZE
+                         else self._mix_table.value().apply(old) if self.kind == MIXER
                          else pixel_color.apply(self.kind,self.amount,old))
             if weight == 255:
                 return mixed

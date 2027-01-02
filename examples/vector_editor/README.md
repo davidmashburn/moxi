@@ -805,6 +805,20 @@ as editable effects. Try moving **Hue** before **Threshold** to see how
 color changes affect the black and white result. A hue shift after
 Threshold leaves black and white unchanged.
 
+Choose **Colorize → Edit** for a single tint. Try **Sepia** for a warm
+print or **Blue** for a cool wash. Drag **Hue** to choose the color,
+**Sat** to change its strength and **Light** to move toward black or
+white. Tap **−** or **+** for one degree or percentage point at a time.
+**Gray** removes the tint and **Reset** restores cyan at 50% saturation
+and zero lightness adjustment. Use effect opacity to bring some of the
+original colors back.
+
+To tint part of the image, make a selection and choose **Pixel brush →
+Adjust → Colorize**. **Apply** changes pixels inside the selection and
+preserves alpha. Both versions start from the same gray as **Grayscale**
+and use it as HSL lightness. Ink weights encoded RGB, so the result
+can differ from [GIMP Colorize](https://docs.gimp.org/3.0/en/gimp-tool-colorize.html).
+
 Choose **Posterize → Edit** for broad bands of color. Drag the slider
 or tap **−1** and **+1** to set the number of levels per RGB channel.
 Try four levels for a print-like effect. Each channel rounds to 0, 85,

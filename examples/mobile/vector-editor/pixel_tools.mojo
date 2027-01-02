@@ -8,6 +8,8 @@ from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from selection_tools import SelectionJob, SelectionSlots
+import colorize_tools as tint
+from moxi.pixel_colorize import PixelColorize
 import color_to_alpha_tools as matte
 from moxi.pixel_color_to_alpha import ColorToAlpha
 import temperature_tools as kelvin
@@ -219,12 +221,15 @@ def adjustment_label(kind: Int) -> String:
             else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
             else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES
             else "Exposure" if kind == adjust.EXPOSURE else "Mixer" if kind == adjust.MIXER
+            else "Colorize" if kind == adjust.COLORIZE
             else "Equalize" if kind == adjust.EQUALIZE
             else "Posterize" if kind == adjust.POSTERIZE
             else "To alpha" if kind == adjust.COLOR_TO_ALPHA else "Kelvin")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
+    if effect.kind == adjust.COLORIZE:
+        return String(effect.colorize.hue,"°")
     if effect.kind == adjust.COLOR_TO_ALPHA:
         return String(effect.removal.transparent,"–",effect.removal.opaque)
     if effect.kind == adjust.TEMPERATURE:
@@ -625,7 +630,12 @@ struct PixelJob(Movable):
         var mixer = PixelMixer()
         var temperature = PixelTemperature()
         var removal = ColorToAlpha()
-        if kind == adjust.COLOR_TO_ALPHA and matte.WHITE <= Int(id) <= matte.OPAQUE:
+        var colorize = PixelColorize()
+        if kind == adjust.COLORIZE and tint.HUE <= Int(id) <= tint.RESET:
+            colorize = self.effect.value().colorize
+            tint.change(colorize,id,value)
+            amount = 0
+        elif kind == adjust.COLOR_TO_ALPHA and matte.WHITE <= Int(id) <= matte.OPAQUE:
             removal = self.effect.value().removal
             matte.change(removal,book.color,id,value)
             amount = 0
@@ -661,8 +671,9 @@ struct PixelJob(Movable):
         elif id == STRENGTH and kind != adjust.EXPOSURE and adjust.maximum(kind) > adjust.minimum(kind):
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
-        elif EFFECT <= Int(id) < FEWER_LEVELS or id == EQUALIZE_ACTION:
-            kind = adjust.EQUALIZE if id == EQUALIZE_ACTION else Int(id)-EFFECT
+        elif EFFECT <= Int(id) < FEWER_LEVELS or id == EQUALIZE_ACTION or id == tint.ADJUST:
+            kind = (adjust.COLORIZE if id == tint.ADJUST else adjust.EQUALIZE if id == EQUALIZE_ACTION
+                    else Int(id)-EFFECT)
             if kind == self.effect.value().kind:
                 return
             if adjust.needs_unlocked_alpha(kind) and book.layers[book.current_layer].style.alpha_locked:
@@ -677,6 +688,7 @@ struct PixelJob(Movable):
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
+                and colorize == self.effect.value().colorize
                 and temperature == self.effect.value().temperature and removal == self.effect.value().removal
                 and mixer == self.effect.value().mixer and kind == self.effect.value().kind):
             return
@@ -691,7 +703,7 @@ struct PixelJob(Movable):
             self.effect.value().equalize_strength(amount)
         else:
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
-                                                 temperature=temperature,removal=removal)
+                                                 temperature=temperature,removal=removal,colorize=colorize)
 
     def reading_input(self) -> Bool:
         return self.filters and self.filters.value().reading()
@@ -798,6 +810,8 @@ struct PixelJob(Movable):
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.COLORIZE:
+            tint.controls(self.effect.value().colorize,not self.writer,left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.COLOR_TO_ALPHA:
             matte.controls(self.effect.value().removal,not self.writer,left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.TEMPERATURE:
@@ -816,7 +830,7 @@ struct PixelJob(Movable):
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
-            comptime assert adjust.COUNT == adjust.EQUALIZE+1
+            comptime assert adjust.COUNT == adjust.COLORIZE+1
             comptime assert EQUALIZE_ACTION < matte.WHITE < matte.OPAQUE < texture_panel.OPEN
             comptime assert texture_panel.COLOR < gradients.SOLID
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
@@ -826,7 +840,7 @@ struct PixelJob(Movable):
             h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
             ref effect = self.effect.value()
             for i in range(adjust.COUNT):
-                var id = Int32(EQUALIZE_ACTION if i == adjust.EQUALIZE else EFFECT+i)
+                var id = Int32(tint.ADJUST if i == adjust.COLORIZE else EQUALIZE_ACTION if i == adjust.EQUALIZE else EFFECT+i)
                 var selected = effect.kind == i
                 var row = i//columns
                 var span = (rail+4)/Float32(min(columns,adjust.COUNT-row*columns))

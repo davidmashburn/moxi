@@ -2046,6 +2046,20 @@ int main(void) {
     const uint8_t half_rank_rgba[] = {233, 138, 188, 128};
     moxi_app_input(MOXI_APP_ACTION, 115, 0, 0);  // Pixel brush
     moxi_app_input(MOXI_APP_ACTION, 916, 0, 0);  // Adjust
+    const uint8_t cyan_rgba[] = {34, 102, 102, 128};
+    const uint8_t red_rgba[] = {136, 0, 0, 128};
+    moxi_app_input(MOXI_APP_ACTION, 1512, 0, 0); // Colorize, luma 68
+    check_effect_pixel(cyan_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1514, 0, 0); // Hue zero
+    moxi_app_input(MOXI_APP_ACTION, 1515, 1, 0); // Full saturation
+    check_effect_pixel(red_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1517, 0, 0); // Lower hue, already at zero
+    moxi_app_input(MOXI_APP_ACTION, 1519, 0, 0); // One point darker
+    const uint8_t darker_rgba[] = {135, 0, 0, 128};
+    check_effect_pixel(darker_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 910, 0, 0);  // Cancel
+    check_effect_pixel(original_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 916, 0, 0);  // Adjust
     moxi_app_input(MOXI_APP_ACTION, 1119, 0, 0); // Equalize
     frame(0); // Collect the histogram before mapping the image.
     check_effect_pixel(equalized_rgba, 2);
@@ -2064,6 +2078,14 @@ int main(void) {
     moxi_app_input(MOXI_APP_ACTION, 1280, 0, 0); // Effects
     const uint8_t poster_rgba[] = {170, 0, 85, 128};
     const uint8_t five_rgba[] = {191, 0, 128, 128};
+    moxi_app_input(MOXI_APP_ACTION, 1513, 0, 0); // Colorize entire layer
+    check_effect_pixel(cyan_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1290, 0, 0); // Edit
+    moxi_app_input(MOXI_APP_ACTION, 1514, 1, 0); // Hue 360
+    moxi_app_input(MOXI_APP_ACTION, 1515, 1, 0);
+    check_effect_pixel(red_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1288, 0, 0); // Revert to empty
+    check_effect_pixel(original_rgba, 2);
     moxi_app_input(MOXI_APP_ACTION, 1309, 0, 0); // Posterize at four levels
     check_effect_pixel(poster_rgba, 2);
     moxi_app_input(MOXI_APP_ACTION, 1290, 0, 0); // Edit
