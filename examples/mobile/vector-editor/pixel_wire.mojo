@@ -8,7 +8,7 @@ Full opaque placement and snapshot tiles may instead use RGB prediction.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
-from moxi.pixel_adjustment import (PixelAdjustment, COLOR_TO_ALPHA, COLORIZE, RGB_LOOKUP,
+from moxi.pixel_adjustment import (PixelAdjustment, BLUR, SHARPEN, COLOR_TO_ALPHA, COLORIZE, RGB_LOOKUP,
                                    SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES, GRADIENT_MAP, MAP_SAMPLES)
 from moxi.pixel_threshold import ThresholdOptions
 from moxi.pixel_color import GRAYSCALE, THRESHOLD, GrayMode
@@ -88,6 +88,13 @@ comptime BINARY_RANGE = UInt8(2)
 comptime GRADIENT_MAP_V1 = UInt8(108)
 comptime MAP_PREFIX = 3
 comptime MAP_BYTES = MAP_PREFIX+4*MAP_SAMPLES
+# Layer, kernel, radius or strength, alpha lock, reserved zero.
+# All three use committed, edge-clamped, alpha-weighted samples.
+comptime FILTER_V1 = UInt8(109)
+comptime FILTER_BYTES = 7
+comptime BOX_BLUR = UInt8(1)
+comptime GAUSSIAN_BLUR = UInt8(2)
+comptime SHARPEN_5X5 = UInt8(3)
 comptime LOOKUP_PREFIX = 4
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
@@ -371,7 +378,7 @@ def staged(data: List[UInt8]) -> Bool:
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
             or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == RGB_LOOKUP_V1
             or tag == COLORIZE_V1 or tag == MONOCHROME_V1 or tag == GRADIENT_MAP_V1
-            or tag == SELECTION_CHANGE
+            or tag == FILTER_V1 or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -523,6 +530,17 @@ struct LayerReader(Movable):
             ref source = book.planes[book.layers[layer].plane]
             self._patch = PixelPatch(source,free,False)
             self._adjustment = PixelAdjustment(self._patch.value().plane,COLOR_TO_ALPHA,0,removal=spec)
+        elif data[0] == FILTER_V1:
+            if (len(data) != FILTER_BYTES or book.active or book.pixel_target >= 0
+                    or not book.pixel_editable(layer) or not data[4] or data[6]
+                    or data[5] != UInt8(book.layers[layer].style.alpha_locked)
+                    or (data[3] != BOX_BLUR and data[3] != GAUSSIAN_BLUR and data[3] != SHARPEN_5X5)):
+                raise Error("Invalid neighborhood filter or layer")
+            var kind = SHARPEN if data[3] == SHARPEN_5X5 else BLUR
+            ref target = book.layers[layer]
+            self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
+            self._adjustment = PixelAdjustment(self._patch.value().plane,kind,Int(data[4]),
+                                               gaussian=data[3] == GAUSSIAN_BLUR)
         elif data[0] == MONOCHROME_V1:
             if (len(data) != MONOCHROME_BYTES or book.active or book.pixel_target >= 0
                     or not book.pixel_editable(layer)
@@ -762,6 +780,14 @@ struct PatchWriter(Movable):
             raise Error("Expected a fresh pixel writer")
         ref plane = book.planes[book.layers[book.pixel_target].plane]
         if not plane.pending_count():
+            return
+        if preview.finished_filter(plane):
+            comptime assert FILTER_BYTES == HEADER
+            self._data[0] = FILTER_V1
+            self._data[3] = SHARPEN_5X5 if preview.kind == SHARPEN else GAUSSIAN_BLUR if preview.gaussian else BOX_BLUR
+            self._data[4] = UInt8(preview.amount)
+            self._data[5] = UInt8(book.layers[book.pixel_target].style.alpha_locked)
+            self._tile_index = plane.pending_count()
             return
         if preview.finished_monochrome(plane):
             comptime assert MONOCHROME_BYTES == HEADER

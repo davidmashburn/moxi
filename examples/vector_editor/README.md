@@ -980,6 +980,12 @@ It preserves alpha. Both sample the active layer across selection edges
 and change only the selected area. They weight colors by opacity and
 repeat edge pixels at the layer boundary.
 
+For a whole-layer blur or sharpen, Ink saves the filter settings in seven
+bytes and recalculates the result when reopening the drawing. Clear any
+selection first to use this on large images. With a selection, Ink saves
+the changed pixels, which can exceed the 16 MiB recovery record limit.
+Older builds cannot replay the new filter commands.
+
 Choose **Kelvin** to adjust the color of the light. Tap **Original**
 or **Intended**, then pick a preset or move the slider. The buttons
 beside it change the selected temperature by 50 K. Try 6500 K to 3200 K

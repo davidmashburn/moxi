@@ -1,5 +1,4 @@
 """Bounded neighborhood filtering of sparse, straight-alpha RGBA8 tiles."""
-from std.math import exp
 from std.collections import Dict, List
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_tiles import PixelPlane, TileBounds, MAX_SIDE, TILE_SIDE
@@ -14,6 +13,36 @@ comptime _STRIDE = MAX_SIDE//TILE_SIDE
 comptime _WideSum = SIMD[DType.int64,4]
 
 
+def _kernel_v1(radius: Int) -> List[Int32]:
+    """Freeze the journal weights independently of the host math library."""
+    # One half per radius, center first. Nearest integer to
+    # 512 * exp(-0.5 * (3 * distance / (radius+1))²).
+    comptime assert MAX_RADIUS == 16
+    var weights: List[Int32] = [
+        512, 166,
+        512, 311, 69,
+        512, 386, 166, 41,
+        512, 428, 249, 101, 29,
+        512, 452, 311, 166, 69, 22,
+        512, 467, 355, 224, 118, 52, 19,
+        512, 477, 386, 272, 166, 88, 41, 16,
+        512, 484, 410, 311, 210, 128, 69, 34, 15,
+        512, 489, 428, 341, 249, 166, 101, 56, 29, 13,
+        512, 493, 441, 366, 282, 202, 134, 83, 47, 25, 12,
+        512, 496, 452, 386, 311, 234, 166, 111, 69, 41, 22, 12,
+        512, 499, 460, 403, 334, 263, 196, 139, 93, 59, 36, 20, 11,
+        512, 500, 467, 416, 355, 288, 224, 166, 118, 80, 52, 32, 19, 11,
+        512, 502, 473, 428, 372, 311, 249, 192, 142, 101, 69, 46, 29, 17, 10,
+        512, 503, 477, 437, 386, 330, 272, 216, 166, 123, 88, 61, 41, 26, 16, 10,
+        512, 504, 481, 445, 399, 347, 292, 239, 189, 145, 108, 78, 54, 37, 24, 15, 10,
+    ]
+    var base = (radius-1)*(radius+2)//2
+    var kernel = List[Int32](capacity=2*radius+1)
+    for i in range(-radius,radius+1):
+        kernel.append(weights[base+abs(i)])
+    return kernel^
+
+
 struct _Gaussian(Movable):
     """Separable Gaussian with one tile of unrounded horizontal sums."""
     var kernel: List[Int32]
@@ -23,13 +52,10 @@ struct _Gaussian(Movable):
     def __init__(out self, radius: Int):
         # sigma = (radius+1)/3. At most 33*512*255² per horizontal
         # channel fits in Int32. The second pass needs Int64.
-        self.kernel = List[Int32](capacity=2*radius+1)
+        self.kernel = _kernel_v1(radius)
         self.mass = 0
-        for i in range(-radius,radius+1):
-            var x = Float64(3*i)/Float64(radius+1)
-            var w = Int(512*exp(-0.5*x*x)+0.5)
-            self.kernel.append(Int32(w))
-            self.mass += w
+        for w in self.kernel:
+            self.mass += Int(w)
         self.mass *= self.mass
         self.horizontal = List[ColorSum](length=TILE_SIDE*(TILE_SIDE+2*radius),fill=ColorSum(0))
 
@@ -194,4 +220,7 @@ struct BoxFilter(Movable):
             var box = TileBounds(x,y,min(plane.width,x+TILE_SIDE),min(plane.height,y+TILE_SIDE))
             if plane.may_paint(box):
                 self._apply(plane,box)
-        return self._cursor == len(keys) and not len(self._dest)
+        return self.complete(len(keys))
+
+    def complete(self, count: Int) -> Bool:
+        return self._cursor == count and not len(self._dest)

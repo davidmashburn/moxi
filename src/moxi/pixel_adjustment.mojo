@@ -342,6 +342,11 @@ struct PixelAdjustment(Movable):
             return self._ramp.copy()
         return List[UInt32]()
 
+    def finished_filter(self, plane: PixelPlane) -> Bool:
+        # Replay restores the layer's alpha lock before running the filter.
+        return (self._window and self._window.value().complete(len(self._keys))
+                and plane.whole_layer_edit(preserves_alpha=True))
+
     def finished_monochrome(self, plane: PixelPlane) -> Bool:
         return ((self.kind == GRAYSCALE or self.kind == THRESHOLD)
                 and self._next == len(self._keys) and plane.whole_layer_edit(preserves_alpha=True))

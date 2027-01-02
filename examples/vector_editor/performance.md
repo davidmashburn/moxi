@@ -1026,6 +1026,15 @@ and the channel to test. The default is luma with an upper endpoint
 of 255. A selection still needs a pixel patch, even if it reaches
 every tile.
 
+Whole-layer **Blur** and **Sharpen** use seven bytes per edit too. The
+record identifies the layer, format, filter, radius or strength and alpha
+lock. Gaussian weights are fixed integers for each radius from 1 to 16.
+On reopening, each batch samples the original pixels, even where a
+neighboring tile already has a new version. The editor swaps in the
+result only after every batch succeeds. The smaller journal trades
+recalculation at load time for space on disk. Undo still needs the changed
+tiles in memory.
+
 For **Gradient Map** across 73 or more changed tiles without a selection,
 Ink stores a 1,027-byte command. Three bytes identify the operation,
 pixel format and layer. Each of the 256 brightness values then gets one
