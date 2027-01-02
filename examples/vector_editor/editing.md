@@ -386,7 +386,8 @@ Select a line or shape in **Edit**. Choose **Path → Redraw → Edges** (**Draw
 
 - **Zig Zag** adds a pair of peaks per cycle, one on each side of the path. **Size** is the distance from the original edge in page units. **Flip** swaps sides. Turn on **Smooth** for a wave that follows the original tangents at the peaks.
 - **Roughen** varies each peak from 15% to 100% of the chosen size. Adjusting size keeps the same pattern. **Shuffle** chooses another one.
-- **Cycles** applies to each original segment, including the closing edge of every loop. Peaks use equal steps in the curve parameter. Short edges and tight bends can crowd the peaks or cause crossings. Reduce the size or cycle count to open them up.
+- **Cycles** applies to each original segment, including the closing edge of every loop. Short edges and tight bends can crowd the peaks or cause crossings. Reduce the size or cycle count to open them up.
+- On a path with curves, turn on **Even** to space peaks by distance along each original segment. Leave it off to follow the spacing set by the Bézier handles. Straight edges already use equal distances. Each segment keeps its own cycle count, so longer segments still have wider waves.
 
 **Zig Zag** and **Roughen** keep the original anchors in place. For a different silhouette, try **Pucker** or **Bloat** on a rectangle. Drag the percentage slider or use **−1%** and **+1%** for fine adjustments. **Reset** restores 30%.
 

@@ -1,5 +1,6 @@
 """Controls for expanding the selected path into ordinary editable nodes."""
 from moxi import app_host as h
+from moxi_vector.bezier import BezierKind, BezierPath
 from moxi_vector.edge_effect import EdgeEffect, MAX_SIZE, SEED_PERIOD
 
 comptime SHOW = 740
@@ -16,11 +17,12 @@ comptime AMOUNT = 1567
 comptime LESS = 1568
 comptime RESET = 1569
 comptime MORE = 1570
+comptime EVEN = 1571
 comptime DEFAULT_AMOUNT = 30
 
 
 def handles(id: Int) -> Bool:
-    return SHOW <= id <= SHUFFLE or PUCKER <= id <= MORE
+    return SHOW <= id <= SHUFFLE or PUCKER <= id <= EVEN
 
 
 def name(mode: Int) -> String:
@@ -33,8 +35,16 @@ struct EdgePanel(ImplicitlyCopyable):
     var maximum: Int
     var mode: Int
     var amount: Int
+    var curved: Bool
+    var by_length: Bool
 
-    def __init__(out self, maximum: Int):
+    def __init__(out self, maximum: Int, path: BezierPath):
+        self.by_length = False
+        self.curved = False
+        for i in range(path.segment_count()):
+            if path._knots[i].outgoing == BezierKind.CUBIC:
+                self.curved = True
+                break
         self.maximum = maximum
         self.mode = ZIGZAG
         self.amount = DEFAULT_AMOUNT
@@ -59,6 +69,8 @@ struct EdgePanel(ImplicitlyCopyable):
                 self.amount = DEFAULT_AMOUNT
             else:
                 return False
+        elif id == EVEN and self.curved:
+            self.by_length = not self.by_length
         elif id == SMOOTH:
             self.settings.smooth = not self.settings.smooth
         elif id == FLIP:
@@ -95,7 +107,12 @@ struct EdgePanel(ImplicitlyCopyable):
                                 else self.amount != DEFAULT_AMOUNT,False)
             return
         h.text(5,x,bottom-96,76,44,String("Size ",Int(s.size)),14,color=paper)
-        h.slider(SIZE,x+76,bottom-96,rail-76-step,44,"Edge size",Float32(s.size-1)/Float32(MAX_SIZE-1),accent,panel)
+        var size_width = rail-76-(2*step if self.curved else step)
+        h.slider(SIZE,x+76,bottom-96,size_width,44,"Edge size",Float32(s.size-1)/Float32(MAX_SIZE-1),accent,panel)
+        if self.curved:
+            h.button(EVEN,x+2*step,bottom-96,step-4,44,"Even","",h.STYLE_TOOL,
+                     accent if self.by_length else panel,chrome if self.by_length else paper,13)
+            h.control_state(EVEN,True,self.by_length)
         h.button(SMOOTH,x+3*step,bottom-96,step-4,44,"Smooth","",h.STYLE_TOOL,
                  accent if s.smooth else panel,chrome if s.smooth else paper,13)
         h.control_state(SMOOTH,True,s.smooth)

@@ -1,4 +1,5 @@
 """Check decorated paths against analytic samples, contour boundaries and recovery."""
+from std.math import sqrt, log
 from std.time import perf_counter_ns
 from moxi_vector.bezier import BezierPath, BezierKind
 from moxi_vector.edge_effect import EdgeEffect, cycle_limit, decorate, pucker_bloat
@@ -65,6 +66,55 @@ def line_checks() raises:
     point.append_line(20,20)
     point.append_line(20,20)
     reject(point,effect)
+
+
+def distance_checks() raises:
+    # Same horizontal line, nonuniform cubic speed: x = 720t³.
+    var stroke = BezierPath()
+    stroke.append_line(0,20)
+    stroke.append_cubic(0,20,0,20,720,20)
+    stroke.append_cubic(720,20,720,20,720,20)
+    stroke.append_line(1440,20)
+    for smooth in [False,True]:
+        var effect = EdgeEffect(3,8,smooth,False,False,7)
+        var ordinary = decorate(stroke,effect)
+        assert ordinary._knots[1].x < 1
+        var even = decorate(stroke,effect,by_length=True)
+        assert even.count() == 22
+        for i in range(6):
+            var p = even._knots[i+1]
+            assert abs(p.x-Float64(60+120*i)) < 1e-7
+            assert p.y == Float64(12 if i%2 == 0 else 28)
+            assert even._knots[i+8].x == 720 and even._knots[i+8].y == 20
+            assert even._knots[i+15] == ordinary._knots[i+15]
+        effect.rough = True
+        var rough = decorate(stroke,effect,by_length=True)
+        var reference = decorate(stroke,effect)
+        for i in range(6):
+            assert abs(rough._knots[i+1].x-even._knots[i+1].x) < 1e-8
+            assert abs(rough._knots[i+1].y-reference._knots[i+1].y) < 1e-8
+
+    # On a true arc, the midpoint of opposing offsets recovers the source.
+    # The parabola (120t,120t²) has an analytic arc length.
+    var arc = BezierPath()
+    arc.append_line(0,0)
+    arc.append_cubic(40,0,80,40,120,120)
+    var wave = EdgeEffect(32,9,True,False,False,33)
+    var a = decorate(arc,wave,by_length=True)
+    wave.flip = True
+    var b = decorate(arc,wave,by_length=True)
+    for i in range(64):
+        var p = a._knots[i+1]
+        var q = b._knots[i+1]
+        var t = (p.x+q.x)/240
+        assert abs((p.y+q.y)/2-120*t*t) < 1e-8
+        assert abs((p.x-q.x)+2*t*(p.y-q.y)) < 1e-8
+        assert abs(parabola_length(t)/parabola_length(1)-(Float64(i)+0.5)/64) < 1e-9
+
+
+def parabola_length(t: Float64) -> Float64:
+    var r = sqrt(1+4*t*t)
+    return 60*t*r+30*log(2*t+r)
 
 
 def cubic_checks() raises:
@@ -169,6 +219,13 @@ def compound_checks() raises:
         var top = flower.segment(first).at(0.5)
         assert abs(top.x-100) < 1e-9 and abs(top.y-(100-1.25*r)) < 1e-9
         assert abs(flower.segment(first+3).at(0.5).x-top.y) < 1e-9
+    var curved = decorate(flower,EdgeEffect(2,7,True,False,True,123456),by_length=True)
+    curved.validate_loops()
+    assert curved.count() == 40 and curved.closed and curved.even_odd
+    for i in range(8):
+        assert curved._knots[5*i].x == flower._knots[i].x
+        assert curved._knots[5*i].y == flower._knots[i].y
+        assert curved.next_index(5*i+4) == 5*flower.next_index(i)
     var result = decorate(ring,EdgeEffect(2,7,True,False,True,123456))
     assert result.count() == 40 and result.closed and result.even_odd
     result.validate_loops()
@@ -205,6 +262,7 @@ def compound_checks() raises:
 
 def main() raises:
     line_checks()
+    distance_checks()
     cubic_checks()
     radial_checks()
     compound_checks()
@@ -220,6 +278,15 @@ def main() raises:
     _ = measure_curve(full,2,False)
     var checked = perf_counter_ns()
     assert pucker_bloat(full,25).count() == MAX_PATH_KNOTS
+    var bends = BezierPath()
+    bends.append_line(0,20)
+    for i in range(1365):
+        var x = Float64(i)*20
+        bends.append_cubic(x+3,45,x+13,3,x+20,20)
+    var tick = perf_counter_ns()
+    var waves = decorate(bends,effect,by_length=True)
+    assert waves.count() == MAX_PATH_KNOTS
+    print("4096 knots, even cubic creation us",(perf_counter_ns()-tick)//1000)
     dense.append_line(2732,20)
     assert cycle_limit(dense,MAX_PATH_KNOTS) == 0
     reject(dense,effect)

@@ -213,7 +213,7 @@ struct RedrawPanel(Movable):
             self.edit = None
             self.points.clear()
             self.push = True
-            self.edges = edges.EdgePanel(cycle_limit(source,MAX_PATH_KNOTS))
+            self.edges = edges.EdgePanel(cycle_limit(source,MAX_PATH_KNOTS),source)
         elif not self.edges or not self.edges.value().adjust(id,x):
             return
         self.original = False
@@ -227,7 +227,7 @@ struct RedrawPanel(Movable):
                 var amount = panel.amount if panel.mode == edges.BLOAT else -panel.amount
                 self.path = pucker_bloat(source,amount,MAX_PATH_KNOTS)
             else:
-                self.path = decorate(source,panel.settings,MAX_PATH_KNOTS)
+                self.path = decorate(source,panel.settings,MAX_PATH_KNOTS,by_length=panel.by_length)
             var style = book.path_paint(self.slot)
             _ = measure_curve(self.path,style.width,style.filled,style.outline)
             self.title = String(edges.name(panel.mode)," · ",self.path.count()," nodes")

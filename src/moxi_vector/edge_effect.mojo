@@ -1,4 +1,5 @@
 """Expand edge effects into editable paths in author coordinates."""
+from .arc_length import cubic_parameter
 from .bezier import BezierPath, BezierKnot, BezierKind, BezierSegment, BEZIER_MAX_KNOTS, _subdivide, _mix, _norm, bezier_geometry_bounds
 from .ink import InkVertex
 
@@ -122,7 +123,9 @@ def _join(mut result: BezierPath, span: BezierSegment, a: InkVertex, b: InkVerte
         result.append_knot(right)
 
 
-def decorate(path: BezierPath, effect: EdgeEffect, limit: Int = 4096) raises -> BezierPath:
+def decorate(path: BezierPath, effect: EdgeEffect, limit: Int = 4096,
+             by_length: Bool = False) raises -> BezierPath:
+    """Place peaks by parameter or by distance within each source segment."""
     if (not 1 <= effect.cycles <= cycle_limit(path,limit) or not 0.0 < effect.size <= Float64(MAX_SIZE)
             or not 1 <= effect.seed < SEED_PERIOD):
         raise Error("Invalid edge settings or too many nodes")
@@ -144,9 +147,18 @@ def decorate(path: BezierPath, effect: EdgeEffect, limit: Int = 4096) raises -> 
             span.p2 = _mix(span.p0,span.p3,2.0/3)
         var rest = span
         var previous = InkVertex(0,0,0)
+        var previous_t: Float64 = 0
         for j in range(peaks):
             var t = (Float64(j)+0.5)/Float64(peaks)
             var local = t if j == 0 else 1.0/(Float64(peaks-j)+0.5)
+            if by_length and span.kind == BezierKind.CUBIC:
+                # Measure against the original curve, then split the remainder.
+                # A point has zero length and retains the ordinary subdivision.
+                var measured = cubic_parameter(span,t)
+                if measured > 0:
+                    t = measured
+                    local = (t-previous_t)/(1-previous_t)
+                    previous_t = t
             var parts = _subdivide(rest,local)
             var amount = -effect.size if Bool(j%2) != effect.flip else effect.size
             if effect.rough:

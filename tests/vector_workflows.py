@@ -15344,6 +15344,7 @@ def exercise(page, args):
     click("Path","Redraw","Edges")
     expect_red((180,244,0,64),(180,256,245,255),(420,244,220,244))
     expect(button(FILES)).to_be_disabled()
+    expect(button("Even")).to_have_count(0)
     capture("edge-zigzag")
     click("Original")
     expect(button("Apply")).to_be_disabled()
@@ -15428,6 +15429,45 @@ def exercise(page, args):
     click("Cancel","Done")
     assert export() == dense_source
     print("Passed Zig Zag, wave, compact controls, Roughen, comparison, paint order, undo and recovery")
+
+    # On a cubic with x = 120 + 720t³, parameter spacing bunches the
+    # first peak near the start. Equal travel places it 60 units in.
+    load(SVG+b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M120 200C120 200 120 200 840 200"/></svg>')
+    slow_edge = export()
+    click("Edit")
+    page.mouse.click(120,256)
+    click("Path","Redraw","Edges")
+    expect(button("Even")).to_have_attribute("aria-pressed","false")
+    click("Even","Roughen","Shuffle")
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    for label in ["Even","Smooth","Flip","Shuffle","Edge size","Cycles per segment"]:
+        control = button(label)
+        control.click(trial=True)
+        assert min(control.bounding_box()[k] for k in ("width","height")) >= 44
+    expect(button("Even")).to_have_attribute("aria-pressed","true")
+    capture("edge-even-compact")
+    click("Bloat")
+    expect(button("Even")).to_have_count(0)
+    click("Zig Zag")
+    expect(button("Even")).to_have_attribute("aria-pressed","true")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Original","Preview")
+    capture("edge-even")
+    click("Apply","Done")
+    spaced = export("edge-even")
+    knots = numbers(paths(spaced)[0])
+    check_close(knots[6::6],[180,300,420,540,660,780,840])
+    check_close(knots[7::6],[188,212,188,212,188,212,200])
+    reload()
+    assert export() == spaced
+    click("Undo")
+    assert export() == slow_edge
+    click("Redo")
+    assert export() == spaced
+    print("Passed even cubic edge spacing, compact mode changes, undo and recovery")
 
     # Positive amounts pull corners toward the center and bow the sides out.
     load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
