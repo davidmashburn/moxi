@@ -1,5 +1,6 @@
 """Conservative Pencil recognition on lift. An empty path means keep drawing freehand."""
-from std.math import atan2, cos, sin, sqrt
+from std.math import atan2, ceil, cos, sin, sqrt
+from .arcs import EllipticArc, PI
 from .bezier import BezierPath, BezierKnot
 from .ink import InkVertex
 from .shapes import ShapeKind, shape_path
@@ -246,6 +247,128 @@ def _oval(p: List[InkVertex], scale: Float64) raises -> BezierPath:
     return unit^
 
 
+def _straight_end(p: List[InkVertex], start: Int, epsilon: Float64) -> Int:
+    """Find the last sample in a straight run, ignoring interpolation noise."""
+    var a = p[start]
+    var i = start+1
+    while i < len(p) and _distance2(a,p[i]) <= 16*epsilon*epsilon:
+        i += 1
+    if i >= len(p):
+        return len(p)-1
+    # Measure slopes in the frame of the first distinct displacement. A
+    # straight run must admit one slope through every sample's tolerance band.
+    var ux = p[i].x-a.x
+    var uy = p[i].y-a.y
+    var length = sqrt(ux*ux+uy*uy)
+    var band = epsilon*length
+    var low = -epsilon/length
+    var high = -low
+    var reach = length*length
+    for j in range(i+1,len(p)):
+        var x = p[j].x-a.x
+        var y = p[j].y-a.y
+        var along = ux*x+uy*y
+        if along < reach-band:
+            return j-1
+        reach = max(reach,along)
+        var across = ux*y-uy*x
+        low = max(low,(across-band)/along)
+        high = min(high,(across+band)/along)
+        if low > high:
+            return j-1
+    return len(p)-1
+
+
+def _open_arc(p: List[InkVertex], scale: Float64, chord: Float64) raises -> BezierPath:
+    """Fit a circle through contact and lift, with its center on the chord bisector."""
+    var n = len(p)
+    if n < 7 or chord*scale < MIN_SPAN:
+        return BezierPath()
+    var a = p[0]
+    var b = p[n-1]
+    var dx = b.x-a.x
+    var dy = b.y-a.y
+    var nx = -dy/chord
+    var ny = dx/chord
+    # In contact-relative coordinates, each point gives one linear equation
+    # for the center offset h: q dot (q - chord vector) = 2 h (q dot normal).
+    # Weight by the adjacent travel so repeated samples cannot steer the fit.
+    var top = Float64(0)
+    var bottom = Float64(0)
+    var before = sqrt(_distance2(a,p[1]))
+    var distance = before
+    var peak = Float64(0)
+    for i in range(1,n-1):
+        var after = sqrt(_distance2(p[i],p[i+1]))
+        var x = p[i].x-a.x
+        var y = p[i].y-a.y
+        var height = nx*x+ny*y
+        if abs(height) > abs(peak):
+            peak = height
+        var weight = (before+after)*height
+        top += weight*(x*(x-dx)+y*(y-dy))
+        bottom += weight*height
+        distance += after
+        before = after
+    if bottom <= 0:
+        return BezierPath()
+    var h = top/(2*bottom)
+    # Ignore shallow bends before computing the squared radius.
+    if abs(h) > 2*chord:
+        return BezierPath()
+    var cx = dx/2+h*nx
+    var cy = dy/2+h*ny
+    var r = sqrt(cx*cx+cy*cy)
+    var direction = Float64(1 if peak < 0 else -1)
+    var angle = 2*atan2(chord/2,direction*h)
+    if (not PI/4 <= angle <= 5*PI/3 or distance > 1.16*r*angle):
+        return BezierPath()
+    var tolerance = min(8.0/scale,min(0.05*r,0.25*(r-direction*h)))
+    var last_x = -cx
+    var last_y = -cy
+    var sweep = Float64(0)
+    var high = Float64(0)
+    var epsilon = max(0.001*r,1e-15*max(abs(a.x),abs(a.y)))
+    var inner2 = (r-tolerance)**2
+    var end = _straight_end(p,0,epsilon)
+    var edges = 0
+    for i in range(1,n):
+        var x = (p[i].x-a.x)-cx
+        var y = (p[i].y-a.y)-cy
+        if abs(sqrt(x*x+y*y)-r) > tolerance:
+            return BezierPath()
+        # A long chord between two good samples may still cut visibly
+        # inside the proposed arc. Check the nearest point on its segment.
+        var u = p[i-1].x-p[i].x
+        var v = p[i-1].y-p[i].y
+        var dot = -(x*u+y*v)
+        var span2 = u*u+v*v
+        if 0.0 < dot < span2 and (x*v-y*u)**2 < inner2*span2:
+            return BezierPath()
+        if i < end:
+            continue
+        var turn = atan2(last_x*y-last_y*x,last_x*x+last_y*y)
+        if abs(turn) > PI/6:
+            return BezierPath()
+        sweep += direction*turn
+        high = max(high,sweep)
+        if sweep < high-0.08:
+            return BezierPath()
+        last_x = x
+        last_y = y
+        if i < n-1:
+            end = _straight_end(p,i,epsilon)
+        if abs(turn) > 0.0001:
+            edges += 1
+    if edges < 6 or abs(sweep-angle) > 1e-6:
+        return BezierPath()
+    var arc = EllipticArc(a.x+cx,a.y+cy,r,0,0,r)
+    var path = BezierPath()
+    path.append_line(a.x,a.y)
+    arc.append(path,(-cx/r,-cy/r),direction*angle,Int(ceil(angle*4/PI)),b.x,b.y)
+    return path^
+
+
 def recognize(points: List[InkVertex], scale: Float64, closed: Bool) raises -> BezierPath:
     """Recognize only the closure the caller already accepted."""
     var n = len(points)
@@ -267,4 +390,5 @@ def recognize(points: List[InkVertex], scale: Float64, closed: Bool) raises -> B
     if length*scale >= MIN_SPAN and _edge(points,0,n-1,a,b,t):
         line.append_line(a.x,a.y)
         line.append_line(b.x,b.y)
-    return line^
+        return line^
+    return _open_arc(points,scale,length)
