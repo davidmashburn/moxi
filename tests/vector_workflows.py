@@ -4939,6 +4939,54 @@ def exercise(page, args):
     expect_red((166,204,32,32),(200,204,210,210),(205,250,28,28),(282,310,210,210))
     print("Passed pixel rectangle, inverse fill, ellipse, cancellation, brush, eraser and replay")
 
+    # Build a four-color fill. Sample away from the guide over an
+    # opaque blue background to check both color and relative opacity.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Red","Pixel brush","Fill","Gradient","Blue","Set end","Stops")
+    expect(button("Add stop")).to_be_enabled()
+    expect(button("Delete")).to_be_disabled()
+    click("Gold","Add stop","Jade","Set color")
+    nib_value("Stop position",0.25)
+    nib_value("Stop opacity",0.5)
+    click("Gold","Add stop")
+    nib_value("Stop position",0.75)
+    click("Add stop","Delete","Prev")
+    expect(button("Prev")).to_be_disabled()
+    assert float(button("Stop opacity").input_value()) == 0.5
+    page.set_viewport_size(dict(width=320,height=640))
+    for option in ("Done","Add stop","Set color","Delete","Prev","Next","Stop position","Stop opacity"):
+        expect(button(option)).to_be_in_viewport()
+    capture("pixel-stops-compact")
+    click("Next")
+    expect(button("Next")).to_be_disabled()
+    assert float(button("Stop position").input_value()) == 0.75
+    assert float(button("Stop opacity").input_value()) == 1
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Done","Red")
+    drag(160,240,260,240)
+    expect(button("Apply")).to_be_enabled()
+    stops = [(185,222,23,31),(235,222,224,232)]
+    expect_red(*stops)
+    capture("pixel-stops-preview")
+    click("Reverse")
+    expect_red((185,222,224,232),(235,222,23,31))
+    click("Fade")
+    expect_red((185,222,73,80),(235,222,162,170))
+    click("Fade","Reverse")
+    expect_red(*stops)
+    click("Apply")
+    expect_red(*stops)
+    click("Undo")
+    expect_red((185,222,32,32),(235,222,32,32))
+    click("Redo")
+    reload()
+    expect_red(*stops)
+    print("Passed gradient stop editing, opacity, reverse, fade, compact, undo and reload")
+
+
     # Follow both hue arcs on the same drag and preserve the selected
     # colors when swapping the stops. Sample off the on-canvas handle.
     load(PAIR)

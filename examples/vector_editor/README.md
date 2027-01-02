@@ -639,6 +639,21 @@ first color fades to transparent by default. To use two colors, choose
 the destination swatch, tap **Set end**, then choose the starting swatch.
 The gradient covers the selection or, without a selection, the layer.
 
+Open **Stops** to add up to eight colors between the ends. Pick a
+swatch and tap **Add stop**. The first stop goes at 50%. Each new one
+splits the gap after the selected stop, or the widest gap if there’s
+no room. Use **Prev** and **Next** to select a stop. The top slider
+moves it, keeping at least one percentage point between neighbors.
+The bottom slider sets its opacity relative to the brush opacity.
+Choose a swatch and tap **Set color** to recolor the selected stop,
+or tap **Delete** to remove it. Tap **Done**, choose the starting
+swatch again and drag. Dots along the guide mark the extra colors.
+
+**Fade** temporarily skips the extra stops. Turn it off to restore
+them. Adding, recoloring or adjusting a stop also turns off **Fade**.
+The stop settings belong to the tool. Applying the gradient saves
+the resulting pixels.
+
 Tap the shape name to cycle through six ways to shade the image.
 
 - **Linear** changes color along the drag.
@@ -649,12 +664,13 @@ Tap the shape name to cycle through six ways to shade the image.
 - **Cone** starts along the handle and shades equally around both sides
   to the opposite direction.
 - **Sweep** changes color counterclockwise through a full turn, with
-  the two colors meeting along the handle.
+  the first and last colors meeting along the handle.
 
 Drag either end to adjust the gradient or drag the line to move both
-ends. Move **Midpoint** to shift the transition within each copy.
-**Center** restores 50%. **Reverse** swaps the stops and keeps the
-midpoint in place.
+ends. **Reverse** mirrors every stop along the line. The editor keeps
+the original order and positions. **Midpoint** shifts the transition
+between each pair of stops and stays at the same percentage when you
+reverse the gradient. **Center** restores 50%.
 
 Tap **Straight** next to **Center** to cycle through six transitions.
 The same transition applies to color and opacity.
@@ -666,7 +682,7 @@ The same transition applies to color and opacity.
 - **Sine** softens both ends and changes fastest near the midpoint.
 - **Fast start** and **Slow start** use opposite circular arcs. At
   the midpoint about 87% or 13% of the change is complete.
-- **Step** switches directly to the second stop at the midpoint.
+- **Step** switches directly to the next stop at each midpoint.
 
 Turn on **Linear RGB** to mix light intensities. For example, black
 and white meet at a lighter gray (188 instead of 128 on a scale of
