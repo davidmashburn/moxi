@@ -1,4 +1,4 @@
-"""Page coordinates for Exact and Perspective Clone between independent pixel layers."""
+"""Page coordinates for cloning between independent pixel layers."""
 from moxi.pixel_brush import PixelBrush
 from .studio import Studio
 
@@ -45,13 +45,16 @@ struct CloneLayers(ImplicitlyCopyable):
         return (self.target == book.current_layer and book.is_pixel(self.target)
                 and book.is_pixel(self.source) and book.layers[self.source].style.visible)
 
+    def source_plane(self, book: Studio) raises -> Int:
+        if not self.other() or not self._valid(book) or book.pixel_target != self.target:
+            raise Error("Choose a visible clone source")
+        return book.layers[self.source].plane
+
     def draw(self, mut book: Studio, mut brush: PixelBrush, x: Float64, y: Float64,
              pressure: Float64) raises:
         """Keep the brush offset in page pixels between samples, even on failure."""
-        if not self.other() or not self._valid(book) or book.pixel_target != self.target:
-            raise Error("Choose a visible clone source")
+        var src = self.source_plane(book)
         var dest = book.layers[self.target].plane
-        var src = book.layers[self.source].plane
         var a = book.layers[self.target].origin
         var b = book.layers[self.source].origin
         var dx = brush.offset_x

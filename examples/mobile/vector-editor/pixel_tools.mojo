@@ -1144,7 +1144,7 @@ struct CloneTool(ImplicitlyCopyable):
         return self.alignment == ALIGNED
 
     def sources(self) -> Bool:
-        return self.active and (self.method == EXACT or self.method == PERSPECTIVE) and self.layers.available
+        return self.active and self.method != HEAL and self.layers.available
 
     def reset_source(mut self):
         self.alignment = RESTART
@@ -1193,11 +1193,11 @@ struct CloneTool(ImplicitlyCopyable):
     def select(mut self, id: Int):
         if id == self.method:
             return
-        if self.layers.other() and (id == HEAL or id == FIXED):
+        if self.layers.other() and id == HEAL:
             self.layers.source = self.layers.target
             self.reset_source()
         elif self.alignment == REGISTERED:
-            # Perspective needs a picked point even on a separate layer.
+            # Leaving Registered requires a new sample point.
             self.reset_source()
         if id == FIXED:
             self.alignment = RESTART
@@ -2064,6 +2064,9 @@ struct PixelTools(Movable):
             self.stroke = PixelBrush.retouch(self.diameter,tone,self.hardness,self.pencil)
         elif self.clone.active and not erase:
             var origin = book.layers[book.current_layer].origin
+            if self.clone.fixed() and self.clone.layers.other():
+                _ = self.clone.layers.source_plane(book)
+                origin = book.layers[self.clone.layers.source].origin
             self.stroke = self.clone.start(point,self.diameter,self.alpha,self.hardness,origin)
             if self.clone.fixed():
                 self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing)
@@ -2088,6 +2091,9 @@ struct PixelTools(Movable):
             return
         if self.heal:
             self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
+        elif self.tips and self.stroke.fixed() and self.clone.layers.other():
+            var src = self.clone.layers.source_plane(book)
+            self.tips.value().draw_from(book.planes,plane,src,x,y,point.pressure)
         elif self.tips:
             self.tips.value().draw(book.planes[plane],x,y,point.pressure,end,UInt64(perf_counter_ns()),pen,point.time)
         elif self.stroke.cloning and self.clone.layers.other():

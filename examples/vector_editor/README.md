@@ -693,10 +693,13 @@ locked layer can supply a sample. **Raw layer** reads the original pixels
 before masks, effects and layer opacity. Tap the source point and paint,
 or choose **Registered** to copy the same spot on the page even when
 the layers have moved. **Source** returns to picking a point. Changing
-the source layer clears the offset. **Fixed** and **Heal** use the active
-layer and ask for a fresh point when leaving a different layer.
+the source layer clears the offset. **Heal** switches back to the active
+layer and asks for a fresh point when leaving a different layer.
 
 Choose **Clone → Fixed** to stamp the same patch all along a stroke.
+To stamp on a separate layer, use **From this layer** to choose the
+original image, then tap the detail to repeat. If you switch from
+**Registered** to **Fixed**, pick a point on the same source layer.
 The crosshair stays put. Drag **Brush spacing** toward 200% for separate
 copies. At zero, Ink places a stamp every tenth of the brush diameter,
 at least one pixel apart. Spacing is shared with the paintbrush. Overlapping
