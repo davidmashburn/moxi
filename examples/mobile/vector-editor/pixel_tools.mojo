@@ -781,7 +781,7 @@ struct PixelJob(Movable):
         elif self.edges:
             self.edges.value().controls(left,bottom,rail,chrome,panel,paper,accent)
         elif self.gradient:
-            tool.preview(left,bottom,rail,not self.writer and not tool.axis.dragging(),chrome,panel,paper,accent)
+            tool.preview(left,bottom,rail,not self.writer and not tool.handles[].dragging(),chrome,panel,paper,accent)
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
@@ -829,14 +829,14 @@ struct PixelJob(Movable):
         var action = rail/2-2
         if self.gradient:
             action = (rail-12-gradients.LIGHT_EXTRA)/4
-            tool.color_controls(left+action+4,bottom+8,action,not self.writer and not tool.axis.dragging(),
+            tool.color_controls(left+action+4,bottom+8,action,not self.writer and not tool.handles[].dragging(),
                                 chrome,panel,paper,accent)
         h.button(STOP_JOB,left,bottom+8,action,44,"Cancel bake" if bake and not self.ready else "Cancel",
                  "",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)
         h.button(APPLY_ADJUST,left+rail-action,bottom+8,action,44,"Bake effects" if bake else "Create path" if self.trace else "Apply",
                  "",h.STYLE_TOOL,accent,chrome,14)
-        h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging()
+        h.control_state(APPLY_ADJUST,self.ready and not tool.handles[].dragging()
                         and (bake or not self.filters or (not self.filters.value().original
                              and self.filters.value().draft != self.filters.value().initial))
                         and (not self.trace or self.trace.value().displayed)
@@ -1390,7 +1390,7 @@ struct PixelTools(Movable):
             self.quick.value()[].cancel_stroke()
             self.quick_drawing = False
         self.mirror.rays.picking = False
-        self.gradient.axis.cancel()
+        self.gradient.handles[].cancel()
         self.heal = None
         self.smudge = None
         self.marquee.dragging = False
@@ -1457,7 +1457,7 @@ struct PixelTools(Movable):
         self.clone = CloneTool()
         self.marquee.preview = None
         self.marquee.armed = NO_MARQUEE
-        self.gradient.editor[].expanded = False
+        self.gradient.handles[].editor.expanded = False
         self.gradient.kind = gradients.SOLID
         self.bucket = False
         self.positioning = False
@@ -1658,7 +1658,7 @@ struct PixelTools(Movable):
         return self.mirror.action(id,x)
 
     def editing_stops(self) -> Bool:
-        return self.bucket and self.gradient.kind == gradients.GRADIENT and self.gradient.editor[].expanded
+        return self.bucket and self.gradient.kind == gradients.GRADIENT and self.gradient.handles[].editor.expanded
 
     def panel_height(self) -> Float32:
         if self.editing_stops():
@@ -2059,8 +2059,8 @@ struct PixelTools(Movable):
             self.draw(book,point,pen=pen)
             return
         if self.bucket and not erase:
-            self.gradient.axis.start = point
-            self.gradient.axis.end = point
+            self.gradient.handles[].axis.start = point
+            self.gradient.handles[].axis.end = point
             self.choosing_seed = True
             return
         if self.retouch_id == SMUDGE and not erase:

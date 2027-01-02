@@ -1292,7 +1292,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif self.tracing:
             title = "Fitting Pen copy…"
         elif self.pixel.job:
-            title = self.pixel.job.value()[].title()
+            ref job = self.pixel.job.value()[]
+            title = job.title()
+            if job.gradient and job.ready and not job.writer:
+                title = self.pixel.gradient.guide_title(title^)
         elif self.eraser.finishing:
             title = "Erasing…"
         elif not painting and len(self.studio.marks) >= log.MAX_MARKS:
@@ -3167,7 +3170,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 (not self.paper_top <= y < self.paper_bottom-gradients.PREVIEW_HEIGHT or not self.page.contains(x,y))):
             return
         var point = self.page.sample(id,x,y)
-        if self.pixel.gradient.axis.drag(point,Float64(self.page.scale),pen,begin,end,cancel):
+        if self.pixel.gradient.drag(point,Float64(self.page.scale),pen,begin,end,cancel):
             try:
                 self.restart_gradient()
             except error:
@@ -3191,7 +3194,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 return
             if self.pixel.choosing_seed:
                 if point.valid():
-                    self.pixel.gradient.axis.end = point
+                    self.pixel.gradient.handles[].axis.end = point
                 if end:
                     self.pixel.choosing_seed = False
                     if not point.valid():
@@ -4791,7 +4794,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 return
             if id == pixels.FILL and self.pixel.panel:
                 self.pixel.marquee.armed = pixels.NO_MARQUEE
-                self.pixel.gradient.editor[].expanded = False
+                self.pixel.gradient.handles[].editor.expanded = False
                 self.pixel.gradient.kind = gradients.SOLID
                 self.pixel.bucket = not self.pixel.bucket
                 self.pixel.picking = False
@@ -6565,7 +6568,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     return
                 self.pixel_gradient_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
                                     kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
-            elif action and not self.pixel.gradient.axis.dragging() and not self.pixel.job.value()[].dragging_handle():
+            elif action and not self.pixel.gradient.handles[].dragging() and not self.pixel.job.value()[].dragging_handle():
                 try:
                     if self.pixel.job.value()[].filters:
                         ref job = self.pixel.job.value()[]

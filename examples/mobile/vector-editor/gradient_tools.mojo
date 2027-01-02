@@ -4,12 +4,11 @@ from moxi import app_host as h
 from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_gradient import GradientStop, MAX_INNER_STOPS
-from pixel_stops import StopEditor
+from pixel_stops import GradientHandles
 from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
 from moxi.pixel_gradient import STRAIGHT, CURVED, SINE, SPHERE_INCREASING, SPHERE_DECREASING, STEP
 from moxi.pixel_gradient import ENCODED_RGB, LINEAR_RGB, HSV_CCW, HSV_CW
 from moxi.pixel_gradient import EXTEND, REPEAT, REFLECT, GradientRamp
-from moxi_vector.gradient_axis import GradientAxis
 from moxi_vector.ink import InkSample
 from moxi_vector.studio import Studio
 
@@ -59,8 +58,7 @@ struct GradientTool(Movable):
     var transition: Int
     var mix: Int
     var second: UInt32
-    var editor: OwnedPointer[StopEditor]
-    var axis: GradientAxis
+    var handles: OwnedPointer[GradientHandles]
 
     def __init__(out self):
         self.kind = SOLID
@@ -73,8 +71,7 @@ struct GradientTool(Movable):
         self.transition = STRAIGHT
         self.mix = ENCODED_RGB
         self.second = 0xFFFFFFFF
-        self.editor = OwnedPointer(StopEditor())
-        self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
+        self.handles = OwnedPointer(GradientHandles())
 
     def capture(mut self, book: Studio, region: PixelMarquee) raises:
         self.tile = capture_pattern(book,region)
@@ -133,8 +130,20 @@ struct GradientTool(Movable):
             return False
         return True
 
+    def drag(mut self, point: InkSample, scale: Float64, pen: Bool, begin: Bool,
+             end: Bool, cancel: Bool) -> Bool:
+        return self.handles[].drag(point,scale,pen,begin,end,cancel,self.reverse,self.fade)
+
+    def guide_title(self, var title: String) -> String:
+        ref stops = self.handles[].editor
+        if self.handles[].holding_stop():
+            return String("Stop ",stops.selected+1," · ",stops.at(stops.selected),"%")
+        if stops.count and not self.fade:
+            return "Drag dots, ends or line"
+        return title^
+
     def edit_stops(mut self, id: Int32, x: Float32, color: UInt32):
-        ref stops = self.editor[]
+        ref stops = self.handles[].editor
         if id == STOPS:
             stops.expanded = True
         elif not stops.expanded:
@@ -165,7 +174,7 @@ struct GradientTool(Movable):
 
     def stop_controls(self, left: Float32, bottom: Float32, rail: Float32, enabled: Bool,
                       chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        ref stops = self.editor[]
+        ref stops = self.handles[].editor
         var span = (rail+4)/4
         var y = bottom-144
         for i in range(4):
@@ -202,10 +211,11 @@ struct GradientTool(Movable):
         var first = (book.color & 0xFFFFFF00) | UInt32(alpha)
         var last = (first & 0xFFFFFF00) if self.fade else (self.second & 0xFFFFFF00) | UInt32(alpha)
         var stops = List[GradientStop]()
-        if not self.fade and self.editor[].count:
-            stops = self.editor[].stops(self.reverse,alpha)
-        return GradientRamp(self.axis.start.x-Float64(origin.x),self.axis.start.y-Float64(origin.y),
-                            self.axis.end.x-Float64(origin.x),self.axis.end.y-Float64(origin.y),
+        ref axis = self.handles[].axis
+        if not self.fade and self.handles[].editor.count:
+            stops = self.handles[].editor.stops(self.reverse,alpha)
+        return GradientRamp(axis.start.x-Float64(origin.x),axis.start.y-Float64(origin.y),
+                            axis.end.x-Float64(origin.x),axis.end.y-Float64(origin.y),
                             last if self.reverse else first,first if self.reverse else last,
                             shape=self.shape,spread=self.spread,
                             midpoint=self.midpoint,transition=self.transition,
@@ -213,25 +223,30 @@ struct GradientTool(Movable):
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32,
                 foreground: UInt32):
-        var a = x+Float32(self.axis.start.x)*scale
-        var b = y+Float32(self.axis.start.y)*scale
-        var u = x+Float32(self.axis.end.x)*scale
-        var v = y+Float32(self.axis.end.y)*scale
+        ref stops = self.handles[].editor
+        ref axis = self.handles[].axis
+        var a = x+Float32(axis.start.x)*scale
+        var b = y+Float32(axis.start.y)*scale
+        var u = x+Float32(axis.end.x)*scale
+        var v = y+Float32(axis.end.y)*scale
         for i in range(2):
             var width = Float32(3 if i == 0 else 1)
             var color = chrome if i == 0 else paper
             h.line(a,b,u,v,width,color)
         if not self.fade:
-            for i in range(self.editor[].count):
-                var t = Float32(self.editor[].at(i))/100
+            for i in range(stops.count):
+                var t = Float32(stops.at(i))/100
                 if self.reverse:
                     t = 1-t
                 var cx = a+(u-a)*t
                 var cy = b+(v-b)*t
+                if self.handles[].holding_stop() and i == stops.selected:
+                    h.ellipse(cx-11,cy-11,22,22,chrome)
+                    h.ellipse(cx-9,cy-9,18,18,paper)
                 h.ellipse(cx-7,cy-7,14,14,chrome)
                 h.ellipse(cx-6,cy-6,12,12,paper)
-                h.ellipse(cx-4,cy-4,8,8,self.editor[].colors[i] | 255)
-                if not self.editor[].opacity[i]:
+                h.ellipse(cx-4,cy-4,8,8,stops.colors[i] | 255)
+                if not stops.opacity[i]:
                     h.line(cx-5,cy+5,cx+5,cy-5,2,chrome)
         # Square origin, round destination. A slash marks the transparent stop.
         h.rect(a-10,b-10,20,20,2,chrome)
