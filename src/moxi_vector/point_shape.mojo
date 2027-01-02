@@ -1,7 +1,8 @@
 """Change selected tangents or edges without touching the path topology."""
+from std.math import sqrt
 from .anchor_set import AnchorSet, copy_geometry
 from .bezier import BezierKind, BezierPath
-from .reshape import Tangent, shape_node
+from .reshape import PathChange, PathPatch, Tangent, shape_node
 from .studio import Studio, measure_curve
 
 
@@ -13,6 +14,49 @@ struct PointShape(ImplicitlyCopyable, Equatable):
     comptime SYMMETRIC = Self(2)
     comptime LINE = Self(3)
     comptime CURVE = Self(4)
+    comptime AUTO = Self(5)
+
+
+def _auto_node(path: BezierPath, i: Int) -> PathPatch:
+    """Fit the selected end of each incident cubic to the neighboring anchors."""
+    var prev = path.previous_index(i)
+    var patch = PathPatch(PathChange.PAIR,prev,path._knots[prev],path._knots[i])
+    ref k = patch.b
+    var left = path.closed or i > 0
+    var right = path.closed or i+1 < path.count()
+    var b = path._knots[path.next_index(i)]
+    var x = k.x-patch.a.x
+    var y = k.y-patch.a.y
+    var u = b.x-k.x
+    var v = b.y-k.y
+    if left:
+        patch.a.outgoing = BezierKind.CUBIC
+        k.in_x = k.x-x/3
+        k.in_y = k.y-y/3
+    if right:
+        k.outgoing = BezierKind.CUBIC
+        k.out_x = k.x+u/3
+        k.out_y = k.y+v/3
+    if left and right:
+        # Centripetal Catmull-Rom uses sqrt(chord length) as the time
+        # between knots. Scale the shared velocity by each interval / 3.
+        var a_len = sqrt(x*x+y*y)
+        var b_len = sqrt(u*u+v*v)
+        if a_len == 0 or b_len == 0:
+            k.in_x = k.x
+            k.in_y = k.y
+            k.out_x = k.x
+            k.out_y = k.y
+        else:
+            var a_time = sqrt(a_len)
+            var b_time = sqrt(b_len)
+            var dx = (x/a_len+u/b_len)/(3*(a_time+b_time))
+            var dy = (y/a_len+v/b_len)/(3*(a_time+b_time))
+            k.in_x = k.x-dx*a_len*b_time
+            k.in_y = k.y-dy*a_len*b_time
+            k.out_x = k.x+dx*b_len*a_time
+            k.out_y = k.y+dy*b_len*a_time
+    return patch
 
 
 def _convert(mut path: BezierPath, i: Int, j: Int, straight: Bool):
@@ -30,7 +74,7 @@ def _convert(mut path: BezierPath, i: Int, j: Int, straight: Bool):
 
 
 def shape_points(mut draft: AnchorSet, book: Studio, slot: Int, mode: PointShape) raises -> Int:
-    if not PointShape.CORNER.value <= mode.value <= PointShape.CURVE.value:
+    if not PointShape.CORNER.value <= mode.value <= PointShape.AUTO.value:
         raise Error("Unknown handle operation")
     var result = copy_geometry(draft.path)
     if mode == PointShape.LINE or mode == PointShape.CURVE:
@@ -44,7 +88,8 @@ def shape_points(mut draft: AnchorSet, book: Studio, slot: Int, mode: PointShape
         for i in range(result.count()):
             if not draft.chosen[i]:
                 continue
-            var patch = shape_node(draft.path,i,Tangent(mode.value),True)
+            var patch = (_auto_node(draft.path,i) if mode == PointShape.AUTO
+                         else shape_node(draft.path,i,Tangent(mode.value),True))
             var k = patch.b
             if patch.a.outgoing == BezierKind.CUBIC and (result.closed or i):
                 result._knots[patch.index].outgoing = BezierKind.CUBIC
