@@ -85,10 +85,10 @@ def exercise(page, args):
             (args.evidence / f"{name}.svg").write_bytes(data)
         return data
 
-    def reload():
+    def reload(timeout=None):
         expect(page.locator("canvas")).to_have_attribute("aria-busy","false",timeout=30000)
-        page.reload()
-        expect(button("Undo")).to_be_enabled()
+        page.reload(timeout=timeout)
+        expect(button("Undo")).to_be_enabled(timeout=timeout)
 
     def expect_guide(x,y,w,h,minimum):
         # The preview lives on the same canvas as the drawing and disappears on cancel.
@@ -8686,7 +8686,7 @@ def exercise(page, args):
     drag(120,240,250,240)
     expect_red((180,240,210,210),(420,240,164,164))
     capture("placed-4k")
-    reload()
+    reload(timeout=30000)
     check_gradient()
     expect_red((180,240,210,210),(420,240,164,164))
     click("Undo")
@@ -8699,6 +8699,43 @@ def exercise(page, args):
     expect_red((180,240,210,210))
     check_gradient()
     print("Passed detailed 4K image placement, painting, reload and undo")
+
+    # A detailed 4K patch would exceed the single-record limit. Compare the
+    # same sampled edges through preview, replay and both history directions.
+    def paper_edges():
+        page.wait_for_function("""() => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            for (const x of [127,128,191,192,220]) {
+                for (const y of [127,128,140,191,192]) {
+                    const original = [x,(x+2*y)&255,(x-y)&255];
+                    const removed = Math.min(...original);
+                    const bg = [28,136,117];
+                    const actual = ctx.getImageData(x,y+56,1,1).data;
+                    if (actual[3] !== 255 || original.some((v,i) =>
+                        Math.abs(actual[i]-(v-removed+bg[i]*removed/255)) > 1.5)) return false;
+                }
+            }
+            return true;
+        }""",timeout=30000)
+
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(graded_image())
+    expect(button("Pixel brush")).to_be_enabled(timeout=30000)
+    check_gradient()
+    click("Pixel brush","Adjust","To alpha")
+    expect(button("Apply")).to_be_enabled(timeout=30000)
+    paper_edges()
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled(timeout=30000)
+    reload(timeout=30000)
+    paper_edges()
+    click("Undo")
+    check_gradient()
+    expect_red((220,196,220,220))
+    click("Redo")
+    paper_edges()
+    print("Passed detailed 4K color removal, reload, undo and redo")
 
     # Remove scanned paper over a colored vector layer. The soft gray edge
     # becomes half-transparent black, even when the input already has alpha.
