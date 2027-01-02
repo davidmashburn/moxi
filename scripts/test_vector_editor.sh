@@ -123,6 +123,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_removal_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_input_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_history_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_row_recovery_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_lookup_recovery_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_removal_recovery_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_prediction_recovery_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_prediction_check.mojo

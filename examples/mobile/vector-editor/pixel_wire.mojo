@@ -8,7 +8,8 @@ Full opaque placement and snapshot tiles may instead use RGB prediction.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
-from moxi.pixel_adjustment import PixelAdjustment, COLOR_TO_ALPHA
+from moxi.pixel_adjustment import (PixelAdjustment, COLOR_TO_ALPHA, RGB_LOOKUP,
+                                   SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES)
 from moxi.pixel_color_to_alpha import ColorToAlpha
 from moxi.pixel_effects import LayerEffects
 from moxi_vector.effect_recipe import read_recipe, write_recipe
@@ -66,6 +67,10 @@ comptime HEADER = 7
 # ColorToAlpha.apply transform at full coverage, without a selection.
 comptime REMOVE_COLOR_V1 = UInt8(103)
 comptime REMOVAL_BYTES = 8
+# RGB uses one shared table or blue, green, red tables. Keep an explicit
+# count so truncation of a split table cannot become a shared mapping.
+comptime RGB_LOOKUP_V1 = UInt8(105)
+comptime LOOKUP_PREFIX = 4
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
 comptime EFFECT_PREFIX = 3
@@ -346,7 +351,7 @@ def staged(data: List[UInt8]) -> Bool:
     var tag = data[0]
     # Keep small brush strokes on the direct path. No snapshot needed.
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
-            or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == SELECTION_CHANGE
+            or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == RGB_LOOKUP_V1 or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -372,7 +377,7 @@ struct LayerReader(Movable):
     var _apply: Optional[ApplyMask]
     var _paint: Optional[MaskPaint]
     var _mask: Optional[MaskReader]
-    var _removal: Optional[PixelAdjustment]
+    var _adjustment: Optional[PixelAdjustment]
     var _patch: Optional[PixelPatch]
     var _revision: UInt64
     var _turn: Optional[turns.PixelTransform]
@@ -387,7 +392,7 @@ struct LayerReader(Movable):
         self._bake = None
         self._apply = None
         self._mask = None
-        self._removal = None
+        self._adjustment = None
         self._patch = None
         self._revision = book.revision
         self._turn = None
@@ -497,7 +502,19 @@ struct LayerReader(Movable):
             var spec = ColorToAlpha(UInt32(_unsigned(data,3,3)) << 8,Int(data[6]),Int(data[7]))
             ref source = book.planes[book.layers[layer].plane]
             self._patch = PixelPatch(source,free,False)
-            self._removal = PixelAdjustment(self._patch.value().plane,COLOR_TO_ALPHA,0,removal=spec)
+            self._adjustment = PixelAdjustment(self._patch.value().plane,COLOR_TO_ALPHA,0,removal=spec)
+        elif data[0] == RGB_LOOKUP_V1:
+            var size = len(data)-LOOKUP_PREFIX
+            if ((size != SHARED_LOOKUP_BYTES and size != SPLIT_LOOKUP_BYTES)
+                    or Int(data[3])*SHARED_LOOKUP_BYTES != size or book.active
+                    or book.pixel_target >= 0 or not book.pixel_editable(layer)):
+                raise Error("Invalid RGB lookup record or layer")
+            var table = List[UInt8](capacity=size)
+            for i in range(LOOKUP_PREFIX,len(data)):
+                table.append(data[i])
+            ref target = book.layers[layer]
+            self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
+            self._adjustment = PixelAdjustment(self._patch.value().plane,RGB_LOOKUP,0,lookup=table)
         elif data[0] == PATCH:
             if book.active or book.pixel_target >= 0 or not book.pixel_editable(layer):
                 raise Error("Invalid pixel patch target")
@@ -556,14 +573,14 @@ struct LayerReader(Movable):
                 self._paint = _brush(book,layer,stroke,self._data[3] == REVEAL_MASK)
                 return False
             return True
-        if self._removal:
+        if self._adjustment:
             ref patch = self._patch.value()
-            var done = self._removal.value().advance(patch.plane,TILES_PER_BLOCK)
+            var done = self._adjustment.value().advance(patch.plane,TILES_PER_BLOCK)
             var changed = patch.plane.pending_count()
             if changed:
                 patch.seal(changed)
             if done:
-                self._cursor = REMOVAL_BYTES
+                self._cursor = len(self._data)
             return done
         var count = min(TILES_PER_BLOCK,self._remaining)
         if count and self._patch:
@@ -691,8 +708,23 @@ struct PatchWriter(Movable):
         if (len(self._data) != HEADER or self._tile_index or book.pixel_target != Int(self._data[2])):
             raise Error("Expected a fresh pixel writer")
         ref plane = book.planes[book.layers[book.pixel_target].plane]
+        if not plane.pending_count():
+            return
         var removal = preview.finished_removal(plane)
-        if not removal or not plane.pending_count():
+        if not removal:
+            var table = preview.finished_lookup(plane)
+            # Even a one-sample change needs a tile header, one span and
+            # four color bytes. Keep small edits on the ordinary path.
+            var minimum = HEADER+plane.pending_count()*(TILE_HEADER+RUN_HEADER+4)
+            if not len(table) or LOOKUP_PREFIX+len(table) >= minimum:
+                return
+            reserve_span(self._data,LOOKUP_PREFIX+len(table)-HEADER,self._limit)
+            self._data[0] = RGB_LOOKUP_V1
+            self._data[3] = UInt8(len(table)//SHARED_LOOKUP_BYTES)
+            while len(self._data) > LOOKUP_PREFIX:
+                _ = self._data.pop()
+            self._data.extend(table^)
+            self._tile_index = plane.pending_count()
             return
         reserve_span(self._data,REMOVAL_BYTES-HEADER,self._limit)
         var spec = removal.value()
@@ -705,8 +737,8 @@ struct PatchWriter(Movable):
         if len(self._data) < HEADER or book.pixel_target != Int(self._data[2]):
             raise Error("Pixel preview changed")
         ref plane = book.planes[book.layers[book.pixel_target].plane]
-        if self._data[0] == REMOVE_COLOR_V1 and self._tile_index != plane.pending_count():
-            raise Error("Color removal preview changed")
+        if self._data[0] != PATCH and self._tile_index != plane.pending_count():
+            raise Error("Adjustment preview changed")
         for _ in range(tiles):
             if self._tile_index == plane.pending_count():
                 break
