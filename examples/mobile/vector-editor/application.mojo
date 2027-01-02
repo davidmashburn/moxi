@@ -3594,7 +3594,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         try:
             var path = (self.presets[self.preset].response.nib().outline(self.studio.live.points,MAX_PATH_KNOTS) if blob else
                         pencil_path(self.studio.live.points,Float64(self.page.scale),self.studio.smooth,
-                                    closure=self.pencil,shapes=self.sketch_shapes))
+                                    closure=self.pencil,shapes=self.sketch_shapes,
+                                    samples=self.studio.live.samples))
             var filled = blob or (path.closed and self.pencil.mode == PencilMode.SOLID)
             if blob and self.merging() and self.try_merge_blob(path):
                 return True

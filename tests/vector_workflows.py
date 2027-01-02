@@ -12045,6 +12045,46 @@ def exercise(page, args):
     assert export() == twins
     print("Passed Pencil shape correction, opt-in, miss, box, ellipse, mirrored triangles and recovery")
 
+    # Regular edges, opposite winding, noisy samples, seam in the middle of a side.
+    for sides, mode in ((5,"Loop"), (6,"Fill loop"), (7,"Fill loop"), (8,"Loop")):
+        load(LEAF)
+        click("Brushes, Ink","Pencil",mode,"Shapes","Brushes, Pencil")
+        step = (-1 if sides % 2 else 1)*math.tau/sides
+        corners = [(510+124*math.cos(i*step+.3),300+124*math.sin(i*step+.3))
+                   for i in range(sides)]
+        trace = []
+        for i, (x,y) in enumerate(corners):
+            u,v = corners[(i+1)%sides]
+            trace.extend([(x+math.cos(3*i),y+math.sin(3*i)),((x+u)/2,(y+v)/2)])
+        trace = trace[1:]+trace[:2]
+        sketch(trace)
+        shape = export("sketch-regular-"+str(sides))
+        d = paths(shape)[1]
+        assert d.count("L") == sides-1 and d.endswith("Z"), d
+        coords = numbers(d)
+        nodes = list(zip(coords[::2],coords[1::2]))
+        lengths = [math.dist(a,b) for a,b in zip(nodes,nodes[1:]+nodes[:1])]
+        assert max(lengths)-min(lengths) < .01 and min(lengths) > 85
+        if sides == 6:
+            capture("sketch-hexagon")
+            click("Undo")
+            assert export() == sketch_source
+            click("Redo")
+            reload()
+            assert export() == shape
+            load(export(title=EDITABLE))
+            assert export() == shape
+            x,y = nodes[0]
+            click("Edit")
+            page.mouse.click(x,y+56)
+            drag(x,y+56,x+22,y+44)
+            adjusted = numbers(paths(export())[1])
+            check_close(adjusted[2:],coords[2:])
+            assert math.dist(adjusted[:2],coords[:2]) > 20
+            click("Undo")
+            assert export() == shape
+    print("Passed editable regular Pencil polygons, loop and fill with recovery")
+
     # Trace a circular arc without returning to contact. Shapes should keep it open.
     load(LEAF)
     click("Brushes, Ink","Pencil")

@@ -2,7 +2,7 @@
 from std.math import atan2, ceil, cos, sin, sqrt
 from .arcs import EllipticArc, PI
 from .bezier import BezierPath, BezierKnot
-from .ink import InkVertex
+from .ink import InkSample, InkVertex
 from .shapes import ShapeKind, shape_path
 
 comptime MAX_SAMPLES = 4096
@@ -25,7 +25,7 @@ def _farthest(p: List[InkVertex], start: Int) -> Int:
     return index
 
 
-def _peak(p: List[InkVertex], a: Int, b: Int) -> Int:
+def _peak(p: List[InkVertex], a: Int, b: Int, regular: Bool = False) -> Int:
     # Between two opposing extremities, find the largest departure in order.
     var dx = p[b].x-p[a].x
     var dy = p[b].y-p[a].y
@@ -34,6 +34,14 @@ def _peak(p: List[InkVertex], a: Int, b: Int) -> Int:
     for j in range(a+1,b if b > a else b+len(p)):
         var i = j%len(p)
         var cross = abs(dx*(p[i].y-p[a].y)-dy*(p[i].x-p[a].x))
+        if regular:
+            # On a three-side arc the middle edge parallels the chord.
+            # Favor its ends over a noisy sample halfway along that edge.
+            # The slope stays below tan(pi/8) to keep the middle corner
+            # on a four-side arc of an octagon.
+            var along = dx*(p[i].x-p[a].x)+dy*(p[i].y-p[a].y)
+            var norm = dx*dx+dy*dy
+            cross += 0.30*max(0.0,abs(along-0.5*norm)-0.1*norm)
         if cross > best:
             best = cross
             index = i
@@ -92,6 +100,100 @@ def _square_up(mut v: List[InkVertex], tolerance: Float64) -> Bool:
     return True
 
 
+def _regular(p: List[InkVertex], left: Int, right: Int, scale: Float64,
+             tolerance: Float64) raises -> BezierPath:
+    # The two extreme points split a regular 5..8-gon into arcs of at
+    # most four edges. Each half of those arcs has at most one more turn.
+    var quarters: List[Int] = [left,_peak(p,left,right,True),right,_peak(p,right,left,True)]
+    var ids = List[Int](capacity=8)
+    for i in range(4):
+        var a = quarters[i]
+        var b = quarters[(i+1)%4]
+        if a == b:
+            return BezierPath()
+        ids.append(a)
+        if not _edge(p,a,b,p[a],p[b],tolerance):
+            var corner = _peak(p,a,b)
+            if corner == a:
+                return BezierPath()
+            ids.append(corner)
+    var n = len(ids)
+    if n < 5:
+        return BezierPath()
+
+    # Refine each turn against the chord through its two neighbors.
+    # Do this simultaneously, so the choice of first edge has no effect.
+    var corners = List[Int](capacity=n)
+    for i in range(n):
+        var prev = ids[(i+n-1)%n]
+        var corner = _peak(p,prev,ids[(i+1)%n])
+        if corner == prev:
+            return BezierPath()
+        corners.append(corner)
+    ids = corners^
+
+    # Fit translation, rotation and uniform scale to the ordered corners.
+    # Working relative to the first vertex also keeps distant drawings stable.
+    var o = p[ids[0]]
+    var cx = Float64(0)
+    var cy = Float64(0)
+    var area = Float64(0)
+    var first = 0
+    for i in range(n):
+        var q = p[ids[i]]
+        var r = p[ids[(i+1)%n]]
+        cx += q.x-o.x
+        cy += q.y-o.y
+        area += (q.x-o.x)*(r.y-o.y)-(q.y-o.y)*(r.x-o.x)
+        if _distance2(q,p[0]) < _distance2(p[ids[first]],p[0]):
+            first = i
+    cx /= Float64(n)
+    cy /= Float64(n)
+    var step = (2*PI if area > 0 else -2*PI)/Float64(n)
+    var ux = Float64(0)
+    var uy = Float64(0)
+    var v = List[InkVertex](capacity=n)
+    for i in range(n):
+        var c = cos(step*Float64(i))
+        var s = sin(step*Float64(i))
+        v.append(InkVertex(c,s,0))
+        var x = (p[ids[i]].x-o.x)-cx
+        var y = (p[ids[i]].y-o.y)-cy
+        ux += c*x+s*y
+        uy += c*y-s*x
+    ux /= Float64(n)
+    uy /= Float64(n)
+    var side = 2*sqrt(ux*ux+uy*uy)*sin(PI/Float64(n))
+    if side*scale < MIN_SIDE:
+        return BezierPath()
+    # Below an octagon's arc-to-chord deviation, even for very small
+    # circles. Checking the full trace rejects rounded sides and retraces.
+    var t = min(tolerance,0.06*side)
+    for i in range(n):
+        var u = v[i]
+        v[i] = InkVertex(o.x+(cx+ux*u.x-uy*u.y),o.y+(cy+uy*u.x+ux*u.y),0)
+        if _distance2(v[i],p[ids[i]]) > t*t:
+            return BezierPath()
+    # A wobbly circle can put all eight peaks on an octagon while
+    # bowing just inside the per-sample tolerance on every side.
+    var trace_area = Float64(0)
+    for i in range(len(p)):
+        var q = p[i]
+        var r = p[(i+1)%len(p)]
+        trace_area += (q.x-o.x)*(r.y-o.y)-(q.y-o.y)*(r.x-o.x)
+    if abs(trace_area-area) > 0.04*abs(area):
+        return BezierPath()
+    var path = BezierPath()
+    for i in range(n):
+        var j = (first+i)%n
+        var k = (j+1)%n
+        if not _edge(p,ids[j],ids[k],v[j],v[k],t):
+            return BezierPath()
+        path.append_line(v[j].x,v[j].y)
+    path.set_closed(True)
+    return path^
+
+
 def _polygon(p: List[InkVertex], scale: Float64) raises -> BezierPath:
     var a = _farthest(p,0)
     var b = _farthest(p,a)
@@ -108,6 +210,10 @@ def _polygon(p: List[InkVertex], scale: Float64) raises -> BezierPath:
     var n = len(ids)
     if n < 3:
         return BezierPath()
+    if n == 4:
+        var regular = _regular(p,a,b,scale,t)
+        if regular.count():
+            return regular^
     var v = List[InkVertex](capacity=n)
     var shortest = span
     var first = 0
@@ -369,7 +475,8 @@ def _open_arc(p: List[InkVertex], scale: Float64, chord: Float64) raises -> Bezi
     return path^
 
 
-def recognize(points: List[InkVertex], scale: Float64, closed: Bool) raises -> BezierPath:
+def recognize(points: List[InkVertex], scale: Float64, closed: Bool,
+              samples: List[InkSample] = List[InkSample]()) raises -> BezierPath:
     """Recognize only the closure the caller already accepted."""
     var n = len(points)
     if not 2 <= n <= MAX_SAMPLES or not 1e-6 <= scale <= 1e6:
@@ -378,6 +485,19 @@ def recognize(points: List[InkVertex], scale: Float64, closed: Bool) raises -> B
         if not (abs(p.x) <= 1e12 and abs(p.y) <= 1e12):
             return BezierPath()
     if closed:
+        # Local smoothing can soften a sharp turn enough to turn a sparse
+        # hexagon into an oval. Look for regular corners on the actual
+        # stroke first. Keep the filtered fit for all other shapes.
+        if n >= 5 and len(samples) == n:
+            var raw = List[InkVertex](capacity=n)
+            for sample in samples:
+                if not sample.valid():
+                    break
+                raw.append(InkVertex(sample.x,sample.y,0))
+            if len(raw) == n:
+                var regular = _polygon(raw,scale)
+                if regular.count() >= 5:
+                    return regular^
         var path = _polygon(points,scale)
         if path.count():
             return path^

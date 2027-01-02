@@ -1,6 +1,6 @@
 """Bounded conversion on Pencil lift. The caller still owns the live mark."""
 from .sketch_shape import recognize
-from .ink import InkVertex
+from .ink import InkSample, InkVertex
 from .bezier import BezierPath, bezier_fill_valid
 from .fill import fill_valid
 from .smooth import SmoothCursor, SmoothOptions, SmoothState, SMOOTH_MAX_BURST
@@ -73,7 +73,8 @@ def _seal(mut path: BezierPath) -> Bool:
 
 def pencil_path(points: List[InkVertex], scale: Float64, smooth: Float64,
                 work: Int = PENCIL_FIT_WORK,
-                closure: PencilClosure = PencilClosure.disabled(), shapes: Bool = False) raises -> BezierPath:
+                closure: PencilClosure = PencilClosure.disabled(), shapes: Bool = False,
+                samples: List[InkSample] = List[InkSample]()) raises -> BezierPath:
     """One uniform stroke to editable nodes. Empty asks to keep the original.
 
     Tolerance applies to the locally filtered live centerline in screen points.
@@ -90,7 +91,7 @@ def pencil_path(points: List[InkVertex], scale: Float64, smooth: Float64,
     var close = closure.near(points,scale)
     if shapes:
         try:
-            var cleaned = recognize(points,scale,close)
+            var cleaned = recognize(points,scale,close,samples)
             if cleaned.count():
                 return cleaned^
         except:
