@@ -12,6 +12,18 @@ comptime MIDTONES = 1
 comptime HIGHLIGHTS = 2
 
 
+def luma4(raw: SIMD[DType.uint8,16]) -> SIMD[DType.uint32,4]:
+    """Four RGBA pixels. Positive weights sum to 10000, so indices stay in 0...255."""
+    var red = SIMD[DType.uint32,4](0)
+    var green = SIMD[DType.uint32,4](0)
+    var blue = SIMD[DType.uint32,4](0)
+    comptime for p in range(4):
+        red[p] = UInt32(raw[4*p])
+        green[p] = UInt32(raw[4*p+1])
+        blue[p] = UInt32(raw[4*p+2])
+    return (red*2126+green*7152+blue*722+5000)//10000
+
+
 def luma(color: UInt32) -> Int:
     """Rec. 709 weights on encoded RGB, rounded to nearest."""
     return (2126*Int(color >> 24)+7152*Int((color >> 16) & 255)

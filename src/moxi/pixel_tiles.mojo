@@ -1,5 +1,5 @@
 """Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
-from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
+from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone, luma4
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_lasso import MaskRow, MASK_SPAN
 from .pixel_flow import NO_BUILDUP, deposit
@@ -926,7 +926,46 @@ struct PixelPlane(Movable):
         # A hidden or unchanged tile must succeed even at the budget limit.
         var data = before.copy()
         table.apply(data)
-        if before == data:
+        return self._finish_table(key,data^)
+
+    def try_luma_table(mut self, key: Int, ramp: List[UInt32]) raises -> Bool:
+        """Map visible pixels of one untouched tile. Ramp alpha is color strength."""
+        if not self.whole_layer_edit(preserves_alpha=True) or key in self._index:
+            return False
+        if len(ramp) != 256:
+            raise Error("Expected one color per luma value")
+        var data = self._tiles[key][].copy()
+        # Always a full RGBA tile, including zero padding at its edges.
+        comptime assert TILE_BYTES%16 == 0
+        var lut = ramp.unsafe_ptr()
+        for offset in range(0,TILE_BYTES,16):
+            var raw = data.unsafe_ptr().unsafe_load[width=16](offset)
+            var samples = SIMD[DType.uint32,4](0)
+            var result = raw
+            var indices = luma4(raw)
+            # Four bounded indices into the 256-entry ramp. Hidden RGB stays intact.
+            comptime for p in range(4):
+                if raw[4*p+3]:
+                    samples[p] = lut.unsafe_load[width=1](Int(indices[p]))
+            var strength = samples & 255
+            if (strength[0] & strength[1] & strength[2] & strength[3]) == 255:
+                comptime for p in range(4):
+                    comptime for c in range(3):
+                        result[4*p+c] = UInt8((samples[p] >> UInt32(24-8*c)) & 255)
+            else:
+                comptime for c in range(3):
+                    var before = SIMD[DType.uint32,4](0)
+                    comptime for p in range(4):
+                        before[p] = UInt32(raw[4*p+c])
+                    var after = (samples >> UInt32(24-8*c)) & 255
+                    var mixed = (before*(255-strength)+after*strength+127)//255
+                    comptime for p in range(4):
+                        result[4*p+c] = UInt8(mixed[p])
+            data.unsafe_ptr().unsafe_store[width=16](offset,result)
+        return self._finish_table(key,data^)
+
+    def _finish_table(mut self, key: Int, var data: List[UInt8]) raises -> Bool:
+        if self._tiles[key][] == data:
             return True
         if self.payload_bytes()+TILE_BYTES > self._edit_limit:
             self.cancel()

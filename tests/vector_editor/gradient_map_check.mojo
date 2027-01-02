@@ -1,5 +1,5 @@
 """Luma indexing, partial opacity, alpha lock and frozen gradient colors."""
-from moxi.pixel_adjustment import PixelAdjustment, GRADIENT_MAP, GRAYSCALE
+from moxi.pixel_adjustment import PixelAdjustment, GRADIENT_MAP, GRAYSCALE, COLORIZE
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES
 
@@ -15,7 +15,75 @@ def reject(plane: PixelPlane, size: Int, kind: Int = GRADIENT_MAP, amount: Int =
     assert failed
 
 
+def compare_tiles(kind: Int, fade: Bool) raises:
+    var plane = PixelPlane(257,67,40*TILE_BYTES)
+    var colors = List[UInt32]()
+    if kind == GRADIENT_MAP:
+        for i in range(256):
+            colors.append((UInt32(255-i) << 24) | (UInt32(i) << 8)
+                          | 0x403000 | UInt32(i if fade else 255))
+    plane.begin()
+    for y in range(plane.height):
+        for x in range(plane.width):
+            var color = UInt32(x%256)*0x01010100
+            if y:
+                color = (UInt32((x+y)%256) << 24) | (UInt32((3*x+2*y)%256) << 16) | (UInt32(x%256) << 8)
+            plane.put(x,y,color | UInt32((x+7*y)%256 if y else 255))
+    plane.install_initial()
+    plane.begin(alpha_locked=True)
+    var edit = PixelAdjustment(plane,kind,0,ramp=colors)
+    while not edit.advance(plane,3):
+        pass
+    var expected = List[UInt32]()
+    for y in range(plane.height):
+        for x in range(plane.width):
+            var before = plane.sample(x,y,False)
+            var result = plane.sample(x,y)
+            assert (before & 255) == (result & 255)
+            if not (before & 255):
+                assert result == before
+            expected.append(result)
+    plane.cancel()
+
+    # A full selection forces the existing selection-aware row path.
+    plane.begin(selection=PixelMarquee(0,0,257,67,False,False),alpha_locked=True)
+    var rows = PixelAdjustment(plane,kind,0,ramp=colors)
+    while not rows.advance(plane,2):
+        pass
+    for y in range(plane.height):
+        for x in range(plane.width):
+            assert expected[y*plane.width+x] == plane.sample(x,y)
+    plane.cancel()
+
+
+def no_room() raises:
+    var plane = PixelPlane(128,64,2*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x01234500)
+    plane.put(127,63,0xFFFFFFFF)
+    plane.install_initial()
+    var colors = List[UInt32](length=256,fill=0xFFFFFFFF)
+    plane.begin(alpha_locked=True)
+    var same = PixelAdjustment(plane,GRADIENT_MAP,0,ramp=colors)
+    assert same.advance(plane,2) and not plane.pending_count()
+    assert not plane.commit()
+    colors[255] = 0x112233FF
+    plane.begin()
+    var changed = PixelAdjustment(plane,GRADIENT_MAP,0,ramp=colors)
+    var failed = False
+    try:
+        _ = changed.advance(plane,2)
+    except:
+        failed = True
+    assert failed and not plane.pending_count() and plane.payload_bytes() == 2*TILE_BYTES
+    assert plane.sample(127,63) == 0xFFFFFFFF and plane.sample(0,0) == 0x01234500
+
+
 def main() raises:
+    compare_tiles(GRADIENT_MAP,False)
+    compare_tiles(GRADIENT_MAP,True)
+    compare_tiles(COLORIZE,False)
+    no_room()
     var plane = PixelPlane(1_000_000,1_000_000,32*TILE_BYTES)
     reject(plane,0)
     reject(plane,255)

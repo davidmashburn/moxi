@@ -208,9 +208,9 @@ struct PixelAdjustment(Movable):
                 self._curve.append(Int(value))
             return
         if kind == COLORIZE:
-            self._curve = List[Int](capacity=256)
-            for gray in range(256):
-                self._curve.append(Int(colorize.rgb(gray) >> 8))
+            self._ramp.reserve(MAP_SAMPLES)
+            for gray in range(MAP_SAMPLES):
+                self._ramp.append(colorize.rgb(gray) | 255)
             return
         if kind == EQUALIZE:
             self.equalize_strength(amount)
@@ -298,13 +298,12 @@ struct PixelAdjustment(Movable):
             return self.removal.apply(old,weight)
         if self.kind == CLEAR:
             return (old & 0xFFFFFF00) | UInt32(_mix(alpha,self._curve[alpha],weight))
-        if self.kind == GRADIENT_MAP:
+        if self.kind == GRADIENT_MAP or self.kind == COLORIZE:
             # Ramp opacity attenuates the recoloring, never the source alpha.
             var sample = self._ramp[luma(old)]
             return _blend_rgb(old,sample,(weight*Int(sample & 255)+127)//255)
-        if self.kind == MIXER or self.kind == COLORIZE or cross_channel(self.kind):
-            var mixed = (((UInt32(self._curve[luma(old)]) << 8) | UInt32(alpha)) if self.kind == COLORIZE
-                         else self._mix_table.value().apply(old) if self.kind == MIXER
+        if self.kind == MIXER or cross_channel(self.kind):
+            var mixed = (self._mix_table.value().apply(old) if self.kind == MIXER
                          else pixel_color.apply(self.kind,self.amount,old,self.threshold,self.gray_mode,self._light))
             return _blend_rgb(old,mixed,weight)
         var result = UInt32(alpha)
@@ -380,6 +379,8 @@ struct PixelAdjustment(Movable):
             var key = self._keys[self._next]
             self._next += 1
             comptime if not collect:
+                if len(self._ramp) and plane.try_luma_table(key,self._ramp):
+                    continue
                 if ((_rgb_transfer(self.kind) or self.kind == RGB_LOOKUP)
                         and plane.whole_layer_edit(preserves_alpha=True)):
                     if not self._table:

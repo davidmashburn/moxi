@@ -942,6 +942,26 @@ four-byte color. That preserves stop opacity and avoids repeating gradient
 interpolation on another device. Smaller edits and selections use pixel
 patches. Both paths keep the original pixel alpha.
 
+### Recoloring a 4K image
+
+**Gradient Map** and **Colorize** look up colors four pixels at a time
+on unselected layers. Fully opaque ramp samples skip the blend. A
+transparent source pixel keeps its hidden RGB. Selections still use the
+row painter so partial coverage can attenuate the same ramp.
+
+Build `tests/vector_editor/gradient_map_bench.mojo` with
+`mojo build -j 2 -I src -I tests/vector_editor`. The benchmark uses the
+same [4K image](#inverting-a-4k-image) as Invert. These are medians of
+12 paired Apple M4 runs, alternating which binary ran first. They cover
+setup and all eight-tile batches through preview completion. They exclude
+frame scheduling, drawing, Apply and file I/O.
+
+| Operation | Before (`cb079bf9`) | Tile lookup | Extra pixel bytes in both |
+| --- | ---: | ---: | ---: |
+| Gradient Map, opaque | 272.1 ms | 23.4 ms | 33,423,360 |
+| Gradient Map, opacity from 0 to 100% | 351.7 ms | 42.5 ms | 33,423,360 |
+| Colorize | 260.4 ms | 15.7 ms | 33,423,360 |
+
 ### Inverting a 4K image
 
 For edits spanning more than 64 tiles, Ink checks whether the same RGB
