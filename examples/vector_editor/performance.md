@@ -888,6 +888,41 @@ Individual RGB previews ranged from 147 to 374 ms for scalar and 102 to
 227 ms for rows. Timings exclude drawing, UI scheduling, storage I/O
 and replay. iPad performance remains unmeasured.
 
+### Previewing a bitmap gradient
+
+On a blank 1024 × 1024 pixel layer, a horizontal gradient took
+16.5 ms to preview on an Apple M4, down from 56.9 ms. A tile now
+samples each covered column once for a horizontal linear or bilinear
+gradient. Vertical gradients need only one sample per covered row.
+The horizontal case keeps 64 colors (256 bytes) for reuse across the
+tile. Both paths still check each pixel’s selection weight and alpha
+lock. On an unlocked layer, fully opaque paint or a clear destination
+also lets Ink skip the color blend.
+
+| Gradient | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Horizontal | 56.9 | 16.5 |
+| Vertical | 56.1 | 14.8 |
+| Horizontal, reflected HSV | 112.1 | 17.6 |
+| Vertical, reflected HSV | 110.9 | 15.1 |
+| Diagonal | 60.9 | 54.2 |
+| Radial | 52.7 | 52.7 |
+
+The table gives medians of ten paired launches with alternating order
+against `6b8a4d81`. Each process warmed up once per case. The HSV cases
+use four colors, a sine transition and a bilinear gradient. Diagonal
+and radial gradients still sample individual pixels. Their timing
+ranges overlapped across versions. All cases produced 256 pending
+tiles and matching sampled colors.
+
+Run `mojo run -D ASSERT=all -I src tests/vector_editor/pixel_gradient_bench.mojo`
+to print the tile count, color checksum and nanoseconds per preview.
+Timing includes preview allocation and painting in batches of 32
+regions. It excludes display, history, recovery and the sample checks.
+The tests in `pixel_gradient_check.mojo` separately compare every pixel
+of small masked layers with individual paint calls, with and without
+alpha lock. Device frame times remain unmeasured.
+
 ### Resizing a sparse layer
 
 Exact dimensions can shrink a whole layer to a single pixel. For Smooth
