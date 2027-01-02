@@ -484,6 +484,28 @@ def insertion() raises:
     assert parameter(slow.segment(1),Insertion.BOTTOM) == 0.5
 
 
+def half_length() raises:
+    var book = Studio()
+    var p = import_svg_path("M0 0C0 0 0 0 80 0V90H0Z",filled=True)
+    var before = p._knots.copy()
+    book.append_curve(p^,0x445599FF,2,0,filled=True)
+    var d = pts.PointsPanel(book,0,0)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.INSERT)
+    assert pts.control(0,True,pts.INSERT) == pts.MID
+    assert pts.control(1,True,pts.INSERT) == pts.HALF_LENGTH
+    assert pts.control(6,True,pts.INSERT) == pts.NEW_ONLY
+    d.action(book,pts.NEW_ONLY)
+    d.edit.toggle(80,0,1)
+    d.action(book,pts.HALF_LENGTH)
+    assert d.edit.count == 1 and d.edit.path.count() == 5 and d.edit.chosen[1]
+    assert abs(d.edit.path._knots[1].x-40) < 1e-9 and book.curves[0]._knots == before
+    d.action(book,pts.HALF_LENGTH)
+    assert d.message == "No selected edge to split" and d.edit.path.count() == 5
+    d.action(book,pts.RESET)
+    assert not d.edit.changed and d.edit.path._knots == before
+
+
 def selected_corners() raises:
     var book = Studio()
     var path = import_svg_path("M0 0H100V100H0Z M20 20H50V50H20Z",filled=True)
@@ -1022,6 +1044,7 @@ def main() raises:
     sculpting()
     transformations()
     insertion()
+    half_length()
     shaping()
     handle_pulls()
     large(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 100)

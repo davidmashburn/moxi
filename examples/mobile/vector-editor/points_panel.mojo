@@ -42,6 +42,7 @@ comptime AT_RIGHT = 638
 comptime AT_TOP = 639
 comptime AT_BOTTOM = 640
 comptime NEW_ONLY = 641
+comptime HALF_LENGTH = 1495
 comptime HANDLES = 645
 comptime CORNER = 646
 comptime SMOOTH = 647
@@ -62,12 +63,18 @@ comptime WHITE = UInt32(0xFFFFFFFF)
 comptime REGION_LIMIT = 256
 
 
+def inserts_point(id: Int) -> Bool:
+    return MID <= id <= AT_BOTTOM or id == HALF_LENGTH
+
+
 def control(column: Int, upper: Bool, section: Int) -> Int:
     if upper:
         if section == HANDLES:
             return pc.SHOW if column == 6 else CORNER+column
         if section == INSERT:
-            return MID+column
+            if column == 1:
+                return HALF_LENGTH
+            return MID if column == 0 else MID+column-1
         if section == SELECT:
             return GROW+column
         if section == ALIGN:
@@ -131,6 +138,8 @@ def label(id: Int, compact: Bool) -> String:
         return "Insert"
     if id == MID:
         return "Mid" if compact else "Midpoint"
+    if id == HALF_LENGTH:
+        return "Half" if compact else "Half length"
     if id == NEW_ONLY:
         return "New" if compact else "New only"
     if AT_LEFT <= id <= AT_BOTTOM:
@@ -318,11 +327,12 @@ struct PointsPanel(Movable):
                 self.message = "Cannot reshape these points"
         elif id == NEW_ONLY:
             self.new_only = not self.new_only
-        elif MID <= id <= AT_BOTTOM and self.section == INSERT:
+        elif inserts_point(id) and self.section == INSERT:
             try:
-                var count = insert_points(self.edit,book,self.slot,Insertion(id-MID),self.new_only)
+                var mode = Insertion.HALF_LENGTH if id == HALF_LENGTH else Insertion(id-MID)
+                var count = insert_points(self.edit,book,self.slot,mode,self.new_only)
                 if not count:
-                    self.message = "No selected edge to split" if id == MID else "No new extremum on selected edges"
+                    self.message = "No selected edge to split" if id == MID or id == HALF_LENGTH else "No new extremum on selected edges"
                 else:
                     self.message = String("Added ",count," · ",self.edit.count," of ",self.edit.path.count()," selected")
             except:
@@ -567,14 +577,17 @@ struct PointsPanel(Movable):
             turn.controls(self.turning.value(),x,bottom,width,chrome,panel,paper,accent,self.active)
             return
         h.rect(x-8,bottom-54,width+16,114,12,chrome)
-        var tools = 6 if self.section == INSERT else 7
-        for i in range(tools+7):
-            var upper = i < tools
-            var step = (width+4)/Float32(tools if upper else 7)
-            var column = i if upper else i-tools
+        # Fit seven 44-point targets even at 320 wide, borrowing at
+        # most five points from each side of the panel's eight-point inset.
+        var extra = min(Float32(5),max(Float32(0),(314-width)/2))
+        var gap = Float32(1 if width < 332 else 4)
+        var step = (width+2*extra+gap)/7
+        for i in range(14):
+            var upper = i < 7
+            var column = i%7
             var id = control(column,upper,self.section)
             var enabled = not self.active or id == CANCEL
-            if MEAN_X <= id <= BOTH or LEFT <= id <= SPACE_Y or MID <= id <= AT_BOTTOM or id == LINE or id == CURVE:
+            if MEAN_X <= id <= BOTH or LEFT <= id <= SPACE_Y or inserts_point(id) or id == LINE or id == CURVE:
                 enabled = enabled and self.edit.count >= 2
             if id == SPACE_X or id == SPACE_Y:
                 enabled = enabled and self.edit.count >= 3
@@ -594,7 +607,7 @@ struct PointsPanel(Movable):
                 if chosen:
                     caption = "Side" if self.scope == HandleScope.SIDE else "Both"
             var lit = chosen or id == APPLY
-            h.button(Int32(id),x+Float32(column)*step,bottom+8-Float32(54 if upper else 0),step-4,44,
+            h.button(Int32(id),x-extra+Float32(column)*step,bottom+8-Float32(54 if upper else 0),step-gap,44,
                      caption^,"",h.STYLE_TOOL,accent if lit else panel,chrome if lit else paper,
                      14)
             h.control_state(Int32(id),enabled,chosen)
