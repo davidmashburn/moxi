@@ -441,11 +441,35 @@ static unsigned theme_button_bit(int32_t id) {
 }
 #endif
 
+#if MOXI_TEST_VECTOR_EDITOR
+enum { FIRST_BRUSH_KEY = 26, LAST_BRUSH_KEY = 31, BRUSH_BYTES = 34 };
+static uint8_t saved_brush[BRUSH_BYTES];
+static int brush_reads, brush_writes;
+#endif
+
 int32_t moxi_host_preference_read(int32_t key, uint8_t *data, int32_t limit) {
+#if MOXI_TEST_VECTOR_EDITOR
+    if (key >= FIRST_BRUSH_KEY && key <= LAST_BRUSH_KEY) {
+        ++brush_reads;
+        if (key != FIRST_BRUSH_KEY) return -1; // Five slots unavailable.
+        if (!brush_writes) return 0;
+        assert(limit >= BRUSH_BYTES);
+        memcpy(data, saved_brush, BRUSH_BYTES);
+        return BRUSH_BYTES;
+    }
+#endif
     (void)key; (void)data; (void)limit;
     return -1;
 }
 int32_t moxi_host_preference_write(int32_t key, const uint8_t *data, int32_t size) {
+#if MOXI_TEST_VECTOR_EDITOR
+    if (key >= FIRST_BRUSH_KEY && key <= LAST_BRUSH_KEY) {
+        assert(key == FIRST_BRUSH_KEY && size == BRUSH_BYTES);
+        ++brush_writes;
+        memcpy(saved_brush, data, BRUSH_BYTES);
+        return 1;
+    }
+#endif
     (void)key; (void)data; (void)size;
     return 0;
 }
@@ -940,9 +964,23 @@ static void check_speed_brush(void) {
     moxi_app_input(MOXI_APP_ACTION, 104, sqrtf(19.f / 255), 0);
     moxi_app_input(MOXI_APP_ACTION, 1070, 0, 0); // Stroke
     moxi_app_input(MOXI_APP_ACTION, 1483, 1, 0); // Fast Thin
-    moxi_app_input(MOXI_APP_ACTION, 1075, 0, 0); // Done
-    assert(!frame(0));
+    assert(brush_reads == 0 && brush_writes == 0);
     int before = ink_records;
+    moxi_app_input(MOXI_APP_ACTION, 1485, 0, 0); // Presets
+    assert(!frame(0) && !frame(0) && brush_reads == 6);
+    moxi_app_input(MOXI_APP_ACTION, 1492, 0, 0); // Store
+    moxi_app_input(MOXI_APP_ACTION, 1486, 0, 0); // Slot 1
+    assert(!frame(0) && brush_reads == 7 && brush_writes == 1 && ink_records == before);
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && brush_reads == 7 && ink_cursor == before);
+    moxi_app_input(MOXI_APP_ACTION, 115, 0, 0);  // Pixel brush
+    moxi_app_input(MOXI_APP_ACTION, 1070, 0, 0); // Stroke
+    moxi_app_input(MOXI_APP_ACTION, 1485, 0, 0); // Presets
+    assert(!frame(0) && brush_reads == 13);
+    moxi_app_input(MOXI_APP_ACTION, 1486, 0, 0); // Recall 20 px fast-thin pencil
+    moxi_app_input(MOXI_APP_ACTION, 1075, 0, 0); // Done
+    assert(!frame(0) && brush_reads == 14 && ink_records == before);
     MoxiInkSample pen = {.pointer_id=42, .sample_id=1, .phase=MOXI_INK_BEGIN,
         .timestamp=1, .x=80, .y=280, .pressure=1, .flags=MOXI_INK_PENCIL};
     moxi_app_ink_input(&pen);
@@ -963,6 +1001,7 @@ static void check_speed_brush(void) {
     moxi_app_reset();
     expected_speed_tip = 1;
     assert(!frame(0) && !expected_speed_tip && scene_bitmaps == 1 && ink_cursor == ink_records);
+    assert(brush_reads == 14 && brush_writes == 1);
 }
 
 static void check_pixel_zoom(int command, float extent) {

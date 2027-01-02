@@ -211,6 +211,22 @@ keeps the last speed response. Speed leaves opacity, spacing and
 **Min size** alone. Choose **Neutral** to switch it off without
 changing the other stroke settings.
 
+To reuse a pixel brush, choose **Stroke → Presets → Store**, then tap
+one of six slots. Tapping an occupied slot while **Store** is highlighted
+replaces it. To recall a brush, tap its slot with **Store** and **Clear**
+off. To remove one, choose **Clear** and tap its slot.
+
+Presets keep pencil or brush, diameter, hardness, opacity, spacing,
+stabilization, pressure and speed response, tip shape, jitter, fade and
+spray. They leave the current color, texture, sampled stamp and symmetry
+in place. You can use the same presets when painting a layer mask or
+Quick Mask. Recalling one leaves the mask's paint direction unchanged.
+
+These settings stay on this device or in this browser. Clearing local
+app data can remove them. **Undo** applies to artwork and cannot recover
+a replaced or cleared preset. Clear a **Damaged** slot before saving to
+it. Reopen **Presets** to retry **Offline** slots.
+
 Choose **Pixel brush → Stroke** to paint reflected copies on a pixel
 layer or its mask. **Flip X** mirrors left and right, **Flip Y** mirrors
 top and bottom, and **Both** paints four copies. Use the angle slider
