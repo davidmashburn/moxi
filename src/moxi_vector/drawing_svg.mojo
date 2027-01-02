@@ -174,52 +174,52 @@ struct DrawingSvgPhase(Equatable, ImplicitlyCopyable):
 
 
 struct _Base64Writer(Movable):
-    var word: UInt32
+    # One 76-character line encodes exactly 57 bytes. Keep the checksum
+    # current even when the final line is only partially assembled.
+    var raw: List[UInt8]
     var count: Int
     var line: List[UInt8]
     var checksum: UInt64
 
     def __init__(out self):
-        self.word = 0
+        self.raw = List[UInt8](length=57,fill=0)
         self.count = 0
-        self.line = List[UInt8](capacity=76)
+        self.line = List[UInt8](length=77,fill=0)
         self.checksum = _CHECKSUM_SEED
 
-    def _char[S: SvgByteSink](mut self, mut stream: SvgStream[S], byte: UInt8) raises:
-        self.line.append(byte)
-        if len(self.line) == 76:
-            stream._emit(String(from_utf8_lossy=Span(self.line)))
-            stream._emit("\n")
-            self.line.clear()
-
-    def _quartet[S: SvgByteSink](mut self, mut stream: SvgStream[S], count: Int) raises:
-        var alphabet = String(_ALPHABET)
-        var chars = alphabet.as_bytes()
-        self._char(stream,chars[Int((self.word>>18)&63)])
-        self._char(stream,chars[Int((self.word>>12)&63)])
-        self._char(stream,chars[Int((self.word>>6)&63)] if count>1 else UInt8(61))
-        self._char(stream,chars[Int(self.word&63)] if count>2 else UInt8(61))
+    def _flush_line[S: SvgByteSink](mut self, mut stream: SvgStream[S]) raises:
+        var chars = _ALPHABET.as_bytes()
+        var groups = (self.count+2)//3
+        for i in range(self.count,groups*3):
+            self.raw[i] = 0
+        for i in range(groups):
+            var a = self.raw[3*i]
+            var b = self.raw[3*i+1]
+            var c = self.raw[3*i+2]
+            self.line[4*i] = chars[Int(a>>2)]
+            self.line[4*i+1] = chars[Int(((a&3)<<4)|(b>>4))]
+            self.line[4*i+2] = chars[Int(((b&15)<<2)|(c>>6))]
+            self.line[4*i+3] = chars[Int(c&63)]
+        var end = groups*4
+        for i in range(groups*3-self.count):
+            self.line[end-1-i] = 61
+        self.line[end] = 10
+        stream._emit_bytes(self.line[:end+1])
         self.count = 0
-        self.word = 0
 
+    @always_inline
     def put[S: SvgByteSink](mut self, mut stream: SvgStream[S], value: UInt64, count: Int) raises:
         for i in range(count):
-            var byte = UInt32((value>>UInt64(8*i))&255)
+            var byte = UInt8((value>>UInt64(8*i))&255)
             self.checksum = (self.checksum^UInt64(byte))*_CHECKSUM_PRIME
-            self.word = (self.word<<8)|byte
+            self.raw[self.count] = byte
             self.count += 1
-            if self.count == 3:
-                self._quartet(stream,3)
+            if self.count == 57:
+                self._flush_line(stream)
 
     def finish[S: SvgByteSink](mut self, mut stream: SvgStream[S]) raises:
-        if self.count>0:
-            var count = self.count
-            self.word <<= UInt32(8*(3-count))
-            self._quartet(stream,count)
-        if len(self.line)>0:
-            stream._emit(String(from_utf8_lossy=Span(self.line)))
-            stream._emit("\n")
-            self.line.clear()
+        if self.count:
+            self._flush_line(stream)
 
 
 struct BoundaryFrames(Movable):

@@ -105,9 +105,11 @@ struct SvgStream[S: SvgByteSink](Movable):
         self.buffered = 0
 
     def _emit(mut self, value: String) raises:
+        self._emit_bytes(value.as_bytes())
+
+    def _emit_bytes(mut self, bytes: Span[UInt8, _]) raises:
         if self.state == SvgStreamState.FAILED or self.state == SvgStreamState.FINISHED:
             raise Error("SVG stream is not writable")
-        var bytes = value.as_bytes()
         if len(bytes) > self.max_bytes-self.accepted:
             self.exceeded_limit = True
             self.state = SvgStreamState.FAILED
@@ -118,8 +120,9 @@ struct SvgStream[S: SvgByteSink](Movable):
             if self.buffered == len(self.buffer):
                 self.flush()
             var n = min(len(bytes)-offset,len(self.buffer)-self.buffered)
-            for i in range(n):
-                self.buffer[self.buffered+i] = bytes[offset+i]
+            # This span belongs to the caller. Its remaining bytes and
+            # the free tail of the stream buffer both contain at least n.
+            self.buffer[self.buffered:self.buffered+n].copy_from(bytes[offset:offset+n])
             offset += n
             self.buffered += n
             self.max_buffered = max(self.max_buffered,self.buffered)

@@ -349,6 +349,33 @@ The spread-out 999,900-mark stress drawing above has longer coordinates. Its edi
 
 In the original simulator test, Files reported 42 MiB of journal capacity left. **Save a copy without history** opened an 88,097,471-byte drawing with 43.9 MiB left and no available Undo or Redo. The 999,902 marks and the visible page pixels matched. The 90,097,421-byte original remained on disk. This recovered space inside the journal at the cost of a second file.
 
+### Writing the editable model
+
+The writer now takes 57 bytes of drawing data at a time and converts
+them to one 76-character base64 line. It reuses the input and output
+buffers across calls. Text and encoded lines both use bounded span copies
+into the stream. The checksum still covers the original bytes and the
+last line includes only the required padding.
+
+Seven alternating pairs on an M4 Mac compared this writer with
+`15d1e9e4`. Both examples triggered the counting pass. Median producer
+times include counting, writing the editable model and projecting the
+visible artwork. A turn allows up to 32 slices and yields after a slice
+if 2 ms have elapsed.
+
+| Drawing | SVG bytes | Median producer time | Median turns |
+| --- | ---: | ---: | ---: |
+| One 600,000-point stroke | 22,987,220 | 1,071 → 322 ms | 581 → 246 |
+| 800,000 two-point strokes | 224,611,523 | 8,213 → 2,172 ms | 3,921 → 1,425 |
+
+The second example still took 37,502 slices. Its total time ranged
+from 7.43 to 8.50 seconds before and 2.06 to 2.35 seconds after.
+These are back-to-back calls into a counting sink. They exclude
+document construction, frame waits, file I/O and host backpressure.
+Run `tests/vector_editor/drawing_svg_check.mojo` with `--save` in an
+optimized build to repeat the two workloads. The measuring and model
+columns overlap because model encoding also runs during measurement.
+
 ### Compact history-free copies
 
 The same 999,900-mark fixture now saves in **60,099,567 bytes**, down 31.8% from 88,096,767 bytes. That leaves 70.7 MiB under the 128 MiB journal limit. Each two-point mark needs all three Float64 columns. Its 60 bytes include one placement flag and an 11-byte header. Two translation doubles follow the flag only when needed, including for negative zero. The original drawing stays on disk. Allow enough free space for both files. Older versions can stop at the first compact block.

@@ -4,12 +4,13 @@ from std.testing import assert_true, assert_equal
 from std.memory import bitcast
 from std.math import sin
 from std.ffi import external_call
+from std.time import perf_counter_ns
 from std.sys import argv
 from moxi_vector.gradient import Gradient
 from moxi_vector.bezier import BezierPath
 from moxi_vector.studio import PathPaint
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
-from moxi_vector.svg_editable import encode_editable_ink
+from moxi_vector.svg_editable import encode_editable_ink, _base64
 from moxi_vector.ink import InkVertex
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
@@ -27,7 +28,7 @@ from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, Mark, LayerStyle, plain_svg
 from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
 from moxi_vector.same_paint import SamePaintScan
-from moxi_vector.drawing_svg import DrawingSvgSource, DrawingSvgLimits, DrawingSvgEncoder, DrawingSvgDecoder, DrawingSvgProjection, DrawingSvgPhase, DrawingSvgDocument
+from moxi_vector.drawing_svg import _Base64Writer, DrawingSvgSource, DrawingSvgLimits, DrawingSvgEncoder, DrawingSvgDecoder, DrawingSvgProjection, DrawingSvgPhase, DrawingSvgDocument
 
 struct MemorySink(SvgByteSink):
     var text: String
@@ -55,6 +56,30 @@ struct MemorySource(DrawingSvgSource):
             data[i] = bytes[self.position+i]
         self.position += n
         return n
+
+def wrapped_metadata() raises:
+    # Cross every line ending and padding length, even when a single
+    # little-endian field straddles a line or the sink only takes a prefix.
+    var data = List[UInt8]()
+    for n in range(257):
+        var expected = _base64(data,512)
+        var stream = SvgStream[MemorySink](MemorySink(5),max_bytes=max(1,expected.byte_length()),chunk_bytes=64)
+        var writer = _Base64Writer()
+        var offset = 0
+        while offset < n:
+            var count = min(n-offset,8)
+            var word: UInt64 = 0
+            for i in range(count):
+                word |= UInt64(data[offset+i])<<UInt64(i*8)
+            writer.put(stream,word,count)
+            offset += count
+        writer.finish(stream)
+        stream.flush()
+        assert_equal(stream.sink.text,expected)
+        assert_equal(stream.accepted,expected.byte_length())
+        assert_equal(stream.accepted,stream.delivered)
+        data.append(UInt8((n*179+61)&255))
+
 
 def minimal() raises:
     var studio = Studio()
@@ -876,6 +901,45 @@ def failures() raises:
     print("source/sink/revision/hard caps/failure propagation PASS")
 
 
+def save_benchmark(marks: Int, points: Int) raises:
+    var book = Studio()
+    for i in range(marks):
+        var path = List[InkVertex](capacity=points)
+        for k in range(points):
+            path.append(InkVertex(Float64((i+k)%1000),Float64(i%700),4))
+        book.append_mark(Mark(path^,0x456789FF))
+    # Match the editor’s slice and time budgets without host I/O or frame waits.
+    var cap = 256*1024*1024
+    var stream = SvgStream[CountSink](CountSink(),max_bytes=cap)
+    var start = perf_counter_ns()
+    var plan = SizedDrawingSvg(book,1024,768,cap)
+    var count_ns = 0
+    var model_ns = 0
+    var slices = 0
+    var turns = 0
+    var done = False
+    while not done:
+        turns += 1
+        var tick = perf_counter_ns()
+        for _ in range(32):
+            var before = perf_counter_ns()
+            var counting = plan.measuring()
+            var model = plan.encoder.phase == DrawingSvgPhase.MODEL
+            done = plan.advance(stream,book,512,128)
+            slices += 1
+            var now = perf_counter_ns()
+            if counting:
+                count_ns += now-before
+            if model:
+                model_ns += now-before
+            if done or now-tick >= 2_000_000:
+                break
+    var elapsed = perf_counter_ns()-start
+    assert_equal(stream.accepted,stream.sink.bytes)
+    assert_equal(stream.accepted,plan.expected_bytes)
+    print("save",marks,points,stream.accepted,slices,turns,count_ns//1000,model_ns//1000,elapsed//1000)
+
+
 def benchmark(mark_count: Int, points_per_mark: Int, pressure: Bool) raises:
     var studio = Studio()
     for i in range(mark_count):
@@ -967,6 +1031,11 @@ def main() raises:
         var document = reader.take()
         print("loaded",len(document.studio.marks))
         return
+    if len(args)>1 and args[1] == "--save":
+        print("save marks points_per_mark bytes slices turns measuring_us model_us total_us")
+        save_benchmark(1,600000)
+        save_benchmark(800000,2)
+        return
     if len(args)>1 and args[1] == "--bench":
         benchmark(1000,100,False)
         benchmark(1000,100,True)
@@ -974,6 +1043,7 @@ def main() raises:
         benchmark(1,100000,True)
         benchmark(100000,1,False)
         return
+    wrapped_metadata()
     minimal()
     sized_exports()
     translated_selection()
