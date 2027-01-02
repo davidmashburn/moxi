@@ -47,6 +47,9 @@ from moxi_vector.guide_stroke import GuideBrush, GuideStroke
 from moxi_vector.selection_trace import SelectionTrace
 from moxi_vector.pixel_symmetry import PixelSymmetry, CONTINUOUS, MAX_SPACING
 from moxi_vector.symmetry import Mirror
+import pixel_favorites as favorites
+from pixel_preset import PixelPreset, Spray
+import spray_panel as sprays
 import pixel_mirror as mirrors
 import texture_panel
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
@@ -1299,6 +1302,7 @@ struct PixelTools(Movable):
     var rate: Int
     var heal: Optional[OwnedPointer[PixelHeal]]
     var smudge: Optional[OwnedPointer[PixelSmudge]]
+    var favorites: Optional[favorites.Library]
     var mirror: mirrors.PixelMirror
     var tips: Optional[PixelSymmetry]
     var stroke: PixelBrush
@@ -1355,6 +1359,7 @@ struct PixelTools(Movable):
         self.heal = None
         self.smudge = None
         self.stroke = PixelBrush.start(1,0)
+        self.favorites = None
         self.mirror = mirrors.PixelMirror()
         self.tips = None
         self.panel = False
@@ -1365,6 +1370,8 @@ struct PixelTools(Movable):
         self.diameter = 12
 
     def abort(mut self, mut book: Studio):
+        if self.favorites:
+            self.favorites.value().disarm()
         self.tips = None
         if self.quick_drawing:
             self.quick.value()[].cancel_stroke()
@@ -1430,6 +1437,7 @@ struct PixelTools(Movable):
     def close(mut self):
         self.quick = None
         self.quick_drawing = False
+        self.favorites = None
         self.mirror.close()
         self.mask_layer = -1
         self.retouch_id = NO_RETOUCH
@@ -1587,7 +1595,57 @@ struct PixelTools(Movable):
             return self.compact_spacing
         return self.compact_mask and self.marquee.region.active() and not self.marquee.armed
 
+    def brush_preset(self) -> PixelPreset:
+        ref air = self.mirror.air
+        ref nib = self.mirror.nib
+        var spray = (Spray.TIMED if air.mode == sprays.TIMED else
+                     Spray.MOVING if air.mode == sprays.MOVING else Spray.OFF)
+        return PixelPreset(Int(self.diameter),self.pencil,self.hardness,self.alpha,self.spacing,
+                           self.mirror.steady,self.mirror.size,nib.opacity,nib.jitter.amount,
+                           nib.shape,nib.fade.brush,spray,air.flow,air.rate)
+
+    def apply_preset(mut self, brush: PixelPreset):
+        self.diameter = Float64(brush.diameter)
+        self.pencil = brush.pencil
+        self.hardness = brush.hardness
+        self.alpha = brush.alpha
+        self.spacing = brush.spacing
+        self.mirror.steady = brush.steady
+        self.mirror.size = brush.size
+        self.mirror.nib.opacity = brush.opacity
+        self.mirror.nib.jitter.amount = brush.jitter
+        self.mirror.nib.shape = brush.shape
+        self.mirror.nib.fade.brush = brush.fade
+        self.mirror.air.mode = (sprays.TIMED if brush.spray == Spray.TIMED else
+                                sprays.MOVING if brush.spray == Spray.MOVING else sprays.OFF)
+        self.mirror.air.flow = brush.flow
+        self.mirror.air.rate = brush.rate
+
+    def stroke_action(mut self, id: Int32, x: Float32) -> Bool:
+        if self.favorites:
+            if id == favorites.BACK or Int(id) == mirrors.DONE:
+                self.favorites = None
+                if Int(id) == mirrors.DONE:
+                    self.mirror.close()
+                return True
+            if favorites.FIRST <= Int(id) <= favorites.CLEAR:
+                var current = self.brush_preset()
+                var picked = self.favorites.value().action(Int(id),current)
+                if picked:
+                    self.apply_preset(picked.value())
+                    self.favorites = None
+                return True
+            return False
+        if (id == favorites.SHOW and self.mirror.expanded and not self.mirror.nib.expanded
+                and not self.mirror.air.expanded and not self.mirror.pattern.expanded):
+            self.mirror.rays.picking = False
+            self.favorites = favorites.Library()
+            return True
+        return self.mirror.action(id,x)
+
     def panel_height(self) -> Float32:
+        if self.favorites:
+            return Float32(favorites.HEIGHT)
         if self.mirror.nib.expanded:
             return Float32(mirrors.HEIGHT+100)
         if self.mirror.pattern.expanded:
@@ -1649,6 +1707,9 @@ struct PixelTools(Movable):
             return
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if self.favorites:
+            self.favorites.value().controls(left,bottom,rail,Int32(mirrors.DONE),idle,chrome,panel,paper,accent)
+            return
         if self.mirror.expanded:
             self.mirror.controls(left,bottom,rail,idle,self.compact_spacing,
                                  not self.quick and self.mask_layer < 0,chrome,panel,paper,accent)
@@ -1935,6 +1996,7 @@ struct PixelTools(Movable):
         return True
 
     def start_tips(mut self, book: Studio, width: Float32, height: Float32, scale: Float32) raises:
+        self.favorites = None
         var opacity = self.mirror.nib.opacity
         var jitter = self.mirror.nib.jitter.stroke()
         var fade = self.mirror.nib.fade.brush

@@ -4512,7 +4512,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if id == masks.HIDE or id == masks.REVEAL:
                     self.pixel.reveal = id == masks.REVEAL
                     return
-                if self.pixel.mirror.action(id,x):
+                if self.pixel.stroke_action(id,x):
                     return
                 if id != pixels.PENCIL and id != pixels.SPACING and id != pixels.HARDNESS and id != pixels.ALPHA and id != SIZE:
                     return
@@ -4531,7 +4531,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.status = String(error)
                 return
             if (self.pixel.panel and not self.pixel.bucket and not self.pixel.clone.active
-                    and not self.pixel.retouching() and self.pixel.mirror.action(id,x)):
+                    and not self.pixel.retouching() and self.pixel.stroke_action(id,x)):
                 self.pixel.picking = False
                 self.pixel.marquee.armed = pixels.NO_MARQUEE
                 self.status = "Moxi Ink"
@@ -5469,6 +5469,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.frame_selection()
         elif shortcuts.KEY_HAND <= Int(key) <= shortcuts.KEY_ACTUAL and self.can_navigate():
             self.hand.shortcut(self.camera,self.page.scale,key)
+            if self.hand.active:
+                self.pixel.favorites = None
         elif key == shortcuts.KEY_LAYERS:
             self.focused = False
             self.action(LAYERS, 0)

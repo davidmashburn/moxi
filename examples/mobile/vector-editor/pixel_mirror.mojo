@@ -4,6 +4,7 @@ from moxi_vector.pixel_symmetry import MAX_STEADY, SizePressure
 from moxi_vector.ink import SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE
 from moxi_vector.symmetry import Mirror
 from response_panel import speed_setting, speed_label
+import pixel_favorites as favorites
 import spokes
 import tip_panel as tip
 import spray_panel as spray
@@ -165,14 +166,16 @@ struct PixelMirror(ImplicitlyCopyable):
                  accent if textured else panel,chrome if textured else paper,14)
         h.control_state(texture.OPEN,idle,textured)
         var y = bottom-94
-        var cell = (rail+4)/5
+        var cell = (rail+4)/6
         for i in range(Mirror.BOTH.value+1):
             var id = Int32(MODE+i)
             var active = self.mode == Mirror(i)
             h.button(id,left+Float32(i)*cell,y,cell-4,44,label(Mirror(i)),"",h.STYLE_TOOL,
                      accent if active else panel,chrome if active else paper,14)
             h.control_state(id,idle,active)
-        h.button(Int32(DONE),left+4*cell,y,cell-4,44,"Done","",h.STYLE_TOOL,panel,paper,14)
+        h.button(favorites.SHOW,left+4*cell,y,cell-4,44,"Presets","",h.STYLE_TOOL,panel,paper,12)
+        h.control_state(favorites.SHOW,idle,False)
+        h.button(Int32(DONE),left+5*cell,y,cell-4,44,"Done","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(Int32(DONE),idle,False)
         if self.mode == Mirror.OFF:
             h.button(spokes.RADIAL,left,bottom-44,72,44,"Radial","",h.STYLE_TOOL,panel,paper,14)

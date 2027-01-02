@@ -78,6 +78,12 @@ struct Library(Movable):
         for i in range(COUNT):
             self.entries.append(read_entry(i))
 
+    def disarm(mut self):
+        # A viewport resize cancels input but should keep the panel open.
+        if self.mode != Mode.PICK:
+            self.mode = Mode.PICK
+            self.message = TITLE
+
     def action(mut self, id: Int, current: PixelPreset) -> Optional[PixelPreset]:
         if id == STORE or id == CLEAR:
             var choice = Mode.SAVE if id == STORE else Mode.REMOVE
