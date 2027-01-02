@@ -125,7 +125,9 @@ Choose **Open** to keep the ends separate, **Loop** to close a stroke or **Fill 
 
 Turn on **Shapes** beside **Open** to straighten a nearly straight stroke on lift. Choose **Loop** or **Fill loop** and return to the green target to sketch a triangle, rectangle or oval. Try starting midway along a side. A tilted rectangle keeps its angle. An oval gets eight editable curve points. To keep a deliberate wobble, switch Shapes off before drawing.
 
-Ink checks the entire stroke. A bent line, a retraced edge or a loop it cannot recognize goes through ordinary Pencil fitting. Draw larger or zoom in for small shapes. **Shapes** starts off each time you open a drawing. The saved artwork contains only the finished nodes. Use Undo and redraw to try a different fit.
+With **Shapes** on, sketch an open circular arc in either direction and lift. Try a broad arch or a letter C. Ink keeps both ends where you drew them and fits the bend with editable curves. Tap **Edit** and select the arc to pull an anchor or a round handle.
+
+For a good fit, draw about an eighth to five sixths of a circle in one sweep. Leave at least 16 screen points between the ends. Very shallow curves, wide gaps between samples, sharp bends and retraced edges can miss. Ink checks the entire stroke and uses ordinary Pencil fitting when it cannot recognize a shape. Draw larger or zoom in for small shapes. **Shapes** starts off each time you open a drawing. The saved artwork contains only the finished nodes. Use Undo and redraw to try a different fit.
 
 Ink fits up to 4,096 positions. A difficult short stroke can keep its line segments. Dots, longer strokes and failed path publication fall back to ordinary ink, subject to document capacity.
 

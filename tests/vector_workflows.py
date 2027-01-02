@@ -11695,6 +11695,46 @@ def exercise(page, args):
     assert export() == twins
     print("Passed Pencil shape correction, opt-in, miss, box, ellipse, mirrored triangles and recovery")
 
+    # Trace a circular arc without returning to contact. Shapes should keep it open.
+    load(LEAF)
+    click("Brushes, Ink","Pencil")
+    button("Smoothing").fill("0")
+    click("Brushes, Pencil")
+    arc_points = [(round(500+120*math.cos(i*math.pi/36)),round(300+120*math.sin(i*math.pi/36))) for i in range(49)]
+    sketch(arc_points)
+    raw = paths(export())[1]
+    assert raw.count("L") >= 40 and "C" not in raw
+    click("Undo","Brushes, Pencil","Shapes","Brushes, Pencil")
+    sketch(arc_points,True)
+    assert export() == sketch_source
+    sketch(arc_points)
+    arc_svg = export("sketch-arc")
+    arc_path = paths(arc_svg)[1]
+    assert arc_path.count("C") == 6 and "L" not in arc_path and "Z" not in arc_path
+    arc_xy = numbers(arc_path)
+    check_close(arc_xy[:2],arc_points[0])
+    check_close(arc_xy[-2:],arc_points[-1])
+    for j in range(7):
+        x,y = arc_xy[6*j:6*j+2]
+        angle = math.radians(j*40)
+        assert math.hypot(x-500-120*math.cos(angle),y-300-120*math.sin(angle)) < 1
+    click("Undo")
+    assert export() == sketch_source
+    click("Redo")
+    reload()
+    assert export() == arc_svg
+    load(export(title=EDITABLE))
+    assert export() == arc_svg
+    click("Edit")
+    page.mouse.click(620,356)
+    expect(button("Path")).to_be_enabled()
+    capture("sketch-arc-nodes")
+    drag(620,356,650,372)
+    check_close(numbers(paths(export())[1])[:2],[650,316])
+    click("Undo")
+    assert export() == arc_svg
+    print("Passed Pencil arc opt-in, geometry, cancellation, recovery and node editing")
+
     # Close pencil paths only after crossing the target and returning.
     load(LEAF)
     original = export()
