@@ -42,6 +42,24 @@ struct PixelHistogram(Movable):
             return self._bins[input]+self._bins[BINS+input]+self._bins[2*BINS+input]
         return self._bins[(channel-RED)*BINS+input]
 
+    def equalize(self, strength: Int, mut table: List[Int]) raises:
+        """Build the three cumulative transfer curves in packed B, G, R order."""
+        if not self.ready or not 0 <= strength <= 100:
+            raise Error("Expected a complete histogram and a percentage")
+        table.clear()
+        var total = UInt64(0)
+        for i in range(BINS):
+            total += self._bins[i]
+        if not total:
+            return
+        for channel in range(CHANNELS-1,RED-1,-1):
+            var mass = UInt64(0)
+            for i in range(BINS):
+                mass += self.weight(channel,i)
+                # Even 2^40 pixels times 65,025 times 255.5 fits UInt64.
+                var value = Int((mass*255+total//2)//total)
+                table.append((i*(100-strength)+value*strength+50)//100)
+
     def balance(self, mut spec: PixelLevels) -> Bool:
         """Stretch each channel independently, skipping at most 0.05% per tail.
 

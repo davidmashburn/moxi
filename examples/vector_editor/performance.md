@@ -843,7 +843,7 @@ so this works with alpha lock enabled.
 | Whole-layer adjustment | Tables | Record size | Minimum changed tiles |
 | --- | --- | ---: | ---: |
 | Brightness, Contrast, Invert RGB, Exposure, Posterize | One shared | 260 bytes | 19 |
-| Levels, Curves, Kelvin | Blue, green, red | 772 bytes | 55 |
+| Levels, Curves, Kelvin, Equalize | Blue, green, red | 772 bytes | 55 |
 
 The sizes include a four-byte header. A pixel patch needs at least
 seven bytes plus 14 per changed tile. Ink chooses the tables only when

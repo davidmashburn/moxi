@@ -848,7 +848,7 @@ stay neutral.
 
 For large changes to the whole layer, Ink can [save a table of color
 values](performance.md#saving-large-rgb-adjustments) for **Brightness**,
-**Contrast**, **Invert RGB**, **Posterize**, **Exposure**, **Levels**, **Curves** and
+**Contrast**, **Invert RGB**, **Posterize**, **Equalize**, **Exposure**, **Levels**, **Curves** and
 **Kelvin**. This lets a detailed 4K image survive edits that would
 exceed the recovery record limit. Clear the selection first to use
 this option. The change is still one undo step. Use **Effects** if you
@@ -938,6 +938,19 @@ at or above that white point leaves a near-binary result. The preview
 clips to 8-bit sRGB and blends the selection once. **Apply** writes the
 result to the layer, preserving alpha, hidden colors and any separate
 mask. You can undo the edit, but cannot reopen its settings after applying.
+
+To bring out detail in a narrow range of tones, choose **Pixel brush →
+Adjust → Equalize**. Ink measures the selected pixels, then maps each
+red, green and blue value to the fraction of samples at or below it.
+Translucent pixels and feathered edges contribute less. Clear the
+selection to measure the whole layer.
+
+Like [GIMP Equalize](https://docs.gimp.org/3.0/en/gimp-layer-equalize.html),
+this can shift colors. At 100%, a channel with only one value becomes
+255 and a solid fill turns white. Reduce the amount to blend in the
+original colors. Changing the amount reuses the completed scan.
+**Cancel** restores the original. **Apply** writes the selected pixels
+as one undo step and preserves transparency.
 
 Choose **Levels** to set the darkest and lightest input values and their
 output colors. Use **RGB** for a common correction or **Red**, **Green**

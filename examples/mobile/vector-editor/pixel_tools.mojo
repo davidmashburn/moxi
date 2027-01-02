@@ -101,8 +101,10 @@ comptime APPLY_TURN = SCALE+1
 comptime SPACING = 1080
 comptime INLINE_SPACING = 620
 comptime EFFECT = 1100
-comptime FEWER_LEVELS = EFFECT+adjust.COUNT
+# Keep the original Posterize stepper actions stable as the picker grows.
+comptime FEWER_LEVELS = EFFECT+adjust.POSTERIZE+1
 comptime MORE_LEVELS = FEWER_LEVELS+1
+comptime EQUALIZE_ACTION = MORE_LEVELS+1
 comptime DODGE = APPLY_TURN+1
 comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
 comptime NO_ERASE = 1410
@@ -217,6 +219,7 @@ def adjustment_label(kind: Int) -> String:
             else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
             else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES
             else "Exposure" if kind == adjust.EXPOSURE else "Mixer" if kind == adjust.MIXER
+            else "Equalize" if kind == adjust.EQUALIZE
             else "Posterize" if kind == adjust.POSTERIZE
             else "To alpha" if kind == adjust.COLOR_TO_ALPHA else "Kelvin")
 
@@ -658,8 +661,8 @@ struct PixelJob(Movable):
         elif id == STRENGTH and kind != adjust.EXPOSURE and adjust.maximum(kind) > adjust.minimum(kind):
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
-        elif EFFECT <= Int(id) < EFFECT+adjust.COUNT:
-            kind = Int(id)-EFFECT
+        elif EFFECT <= Int(id) < FEWER_LEVELS or id == EQUALIZE_ACTION:
+            kind = adjust.EQUALIZE if id == EQUALIZE_ACTION else Int(id)-EFFECT
             if kind == self.effect.value().kind:
                 return
             if adjust.needs_unlocked_alpha(kind) and book.layers[book.current_layer].style.alpha_locked:
@@ -684,6 +687,8 @@ struct PixelJob(Movable):
         ref plane = book.planes[book.layers[book.pixel_target].plane]
         if kind == adjust.LEVELS and self.effect.value().kind == kind:
             self.effect.value().remap(plane,spec)
+        elif kind == adjust.EQUALIZE and self.effect.value().kind == kind:
+            self.effect.value().equalize_strength(amount)
         else:
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
                                                  temperature=temperature,removal=removal)
@@ -811,7 +816,8 @@ struct PixelJob(Movable):
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
-            comptime assert MORE_LEVELS < matte.WHITE < matte.OPAQUE < texture_panel.OPEN
+            comptime assert adjust.COUNT == adjust.EQUALIZE+1
+            comptime assert EQUALIZE_ACTION < matte.WHITE < matte.OPAQUE < texture_panel.OPEN
             comptime assert texture_panel.COLOR < gradients.SOLID
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
@@ -820,7 +826,7 @@ struct PixelJob(Movable):
             h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
             ref effect = self.effect.value()
             for i in range(adjust.COUNT):
-                var id = Int32(EFFECT+i)
+                var id = Int32(EQUALIZE_ACTION if i == adjust.EQUALIZE else EFFECT+i)
                 var selected = effect.kind == i
                 var row = i//columns
                 var span = (rail+4)/Float32(min(columns,adjust.COUNT-row*columns))

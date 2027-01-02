@@ -2040,9 +2040,25 @@ int main(void) {
     }
     check_pixel_zoom(MOXI_INK_COMMAND_ACTUAL, 64);
     assert(!frame(0) && ink_cursor == 2);
+    const uint8_t original_rgba[] = {210, 20, 120, 128};
+    // This PNG has one color. Each channel occupies the last rank.
+    const uint8_t equalized_rgba[] = {255, 255, 255, 128};
+    const uint8_t half_rank_rgba[] = {233, 138, 188, 128};
+    moxi_app_input(MOXI_APP_ACTION, 115, 0, 0);  // Pixel brush
+    moxi_app_input(MOXI_APP_ACTION, 916, 0, 0);  // Adjust
+    moxi_app_input(MOXI_APP_ACTION, 1119, 0, 0); // Equalize
+    frame(0); // Collect the histogram before mapping the image.
+    check_effect_pixel(equalized_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 918, .5f, 0);
+    check_effect_pixel(half_rank_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 910, 0, 0);  // Cancel
+    check_effect_pixel(original_rgba, 2);
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && ink_cursor == 2);
+
     // The effect slider previews without journaling. Half an inversion
     // yields gray on all three channels and preserves the PNG alpha.
-    const uint8_t original_rgba[] = {210, 20, 120, 128};
     const uint8_t faded_rgba[] = {128, 128, 128, 128};
     moxi_app_input(MOXI_APP_ACTION, 108, 0, 0);  // Layers
     moxi_app_input(MOXI_APP_ACTION, 1280, 0, 0); // Effects

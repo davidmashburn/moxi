@@ -23,7 +23,8 @@ comptime CLEAR = 4
 comptime BLUR = 8
 comptime SHARPEN = 9
 comptime COLOR_TO_ALPHA = TEMPERATURE+1
-comptime COUNT = POSTERIZE+1
+comptime EQUALIZE = POSTERIZE+1
+comptime COUNT = EQUALIZE+1
 
 
 def needs_unlocked_alpha(kind: Int) -> Bool:
@@ -40,7 +41,7 @@ def _separate_curves(kind: Int) -> Bool:
 
 def _rgb_transfer(kind: Int) -> Bool:
     return (kind == BRIGHTNESS or kind == CONTRAST or kind == NEGATIVE or kind == POSTERIZE
-            or kind == EXPOSURE or _separate_curves(kind))
+            or kind == EXPOSURE or kind == EQUALIZE or _separate_curves(kind))
 
 
 def minimum(kind: Int) -> Int:
@@ -155,6 +156,9 @@ struct PixelAdjustment(Movable):
             for value in lookup:
                 self._curve.append(Int(value))
             return
+        if kind == EQUALIZE:
+            self.equalize_strength(amount)
+            return
         if kind == COLOR_TO_ALPHA or cross_channel(kind):
             return
         if kind == MIXER:
@@ -180,6 +184,22 @@ struct PixelAdjustment(Movable):
             if kind == CLEAR:
                 result = (v*(100-amount)+50)//100
             self._curve.append(result)
+
+    def equalize_strength(mut self, amount: Int) raises:
+        """Rebuild against the same source and selection after canceling any writes."""
+        if self.kind != EQUALIZE or not 0 <= amount <= 100:
+            raise Error("Expected Equalize strength in percent")
+        self.amount = amount
+        self._curve.clear()
+        if not amount:
+            self._next = len(self._keys)
+        elif self.histogram.ready:
+            self.histogram.equalize(amount,self._curve)
+            self._next = 0 if len(self._curve) else len(self._keys)
+        else:
+            self.histogram.start()
+            self._next = 0
+            self._identity = True
 
     def _map(mut self, levels: PixelLevels, curves: PixelCurves) raises:
         if not self.histogram.ready:
@@ -264,6 +284,14 @@ struct PixelAdjustment(Movable):
         try:
             if self._window:
                 return self._window.value().advance(plane,self._keys,tiles)
+            if self.kind == EQUALIZE and self.amount and not self.histogram.ready:
+                # Collect first without writing. The next slice maps against
+                # the complete distribution using the same bounded tile list.
+                if not self._advance[True](plane,tiles):
+                    return False
+                self.histogram.ready = True
+                self.equalize_strength(self.amount)
+                return self._next == len(self._keys)
             if per_channel(self.kind) and not self.histogram.ready:
                 self.histogram.ready = self._advance[True](plane,tiles)
                 return self.histogram.ready
