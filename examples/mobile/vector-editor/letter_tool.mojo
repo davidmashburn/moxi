@@ -15,6 +15,7 @@ comptime SIZE = 448
 comptime TRACK = 449
 comptime ALIGN = 450
 comptime LAST = ALIGN+2
+comptime KERN = 1498
 comptime MIN_SIZE = 8
 comptime MAX_SIZE = 320
 
@@ -27,6 +28,8 @@ struct LetterTool(Movable):
     var error: String
     var size: Int
     var tracking: Int
+    var kerning: Bool
+    var saved_kerning: Bool
     var anchor: Baseline
     var line: Lettering
 
@@ -38,6 +41,8 @@ struct LetterTool(Movable):
         self.error = String()
         self.size = 96
         self.tracking = 0
+        self.kerning = False
+        self.saved_kerning = False
         self.anchor = Baseline.START
         self.line = Lettering()
 
@@ -52,7 +57,7 @@ struct LetterTool(Movable):
                 self.error = "Use Latin letters or common punctuation"
                 return
         try:
-            self.line = lettering(self.value,self.tracking)
+            self.line = lettering(self.value,self.tracking,self.kerning)
         except:
             self.error = "Enter some visible letters"
 
@@ -71,14 +76,19 @@ struct LetterTool(Movable):
         if self.editing:
             if id == CANCEL:
                 self.value = self.saved
+                self.kerning = self.saved_kerning
                 self.refresh()
                 self.editing = False
+            elif id == KERN:
+                self.kerning = not self.kerning
+                self.refresh()
             elif id == ACCEPT and self.line.path.count():
                 self.selected = True
                 self.editing = False
             return
         if id == TYPE or id == EDIT:
             self.saved = self.value
+            self.saved_kerning = self.kerning
             self.error = String()
             self.editing = True
         elif id == SHAPES:
@@ -107,9 +117,12 @@ struct LetterTool(Movable):
         else:
             h.text(8,left,top+48,rail,44,self.error if self.error else String("Up to 64 characters · Latin alphabet"),
                    14,color=paper,align=h.ALIGN_CENTER)
-        var step = (rail+4)/2
+        var step = (rail+4)/3
         h.button(CANCEL,left,top+102,step-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
-        h.button(ACCEPT,left+step,top+102,step-4,44,"Use outlines","",h.STYLE_TOOL,accent,chrome,14)
+        h.button(KERN,left+step,top+102,step-4,44,"Kerning","",h.STYLE_TOOL,
+                 accent if self.kerning else panel,chrome if self.kerning else paper,14)
+        h.control_state(KERN,True,self.kerning)
+        h.button(ACCEPT,left+2*step,top+102,step-4,44,"Use outlines","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(ACCEPT,ready,False)
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
