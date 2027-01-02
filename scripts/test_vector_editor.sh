@@ -120,6 +120,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_exposure_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_input_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_history_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_row_recovery_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_prediction_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_rows_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/mixer_recipe_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/tone_recipe_check.mojo
