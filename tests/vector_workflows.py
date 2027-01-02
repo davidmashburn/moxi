@@ -8662,19 +8662,20 @@ def exercise(page, args):
         return (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
                 +png_chunk(b"IDAT",payload+compressor.flush())+png_chunk(b"IEND"))
 
-    def check_gradient():
+    def check_gradient(inverted=False):
         # Inspect channels on both sides of tile seams, away from the stroke.
-        page.wait_for_function("""() => {
+        page.wait_for_function("""inverted => {
+            const byte = v => (v & 255) ^ (inverted ? 255 : 0);
             const ctx = document.querySelector('canvas').getContext('2d');
             for (const x of [447,448,895,896]) {
                 for (const y of [191,192,383,384]) {
                     const [r,g,b,a] = ctx.getImageData(x,y+56,1,1).data;
-                    if (r !== (x & 255) || g !== ((x+2*y) & 255)
-                        || b !== ((x-y) & 255) || a !== 255) return false;
+                    if (r !== byte(x) || g !== byte(x+2*y)
+                        || b !== byte(x-y) || a !== 255) return false;
                 }
             }
             return true;
-        }""")
+        }""",arg=inverted,timeout=30000)
 
     load(PAIR)
     click("Layers, layer 1")
@@ -8699,6 +8700,26 @@ def exercise(page, args):
     expect_red((180,240,210,210))
     check_gradient()
     print("Passed detailed 4K image placement, painting, reload and undo")
+
+    # A full-color inversion would also exceed the patch limit. The
+    # recovery record needs only the 256 values shared by R, G and B.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(graded_image())
+    expect(button("Pixel brush")).to_be_enabled(timeout=30000)
+    check_gradient()
+    click("Pixel brush","Adjust","Invert RGB")
+    expect(button("Apply")).to_be_enabled(timeout=30000)
+    check_gradient(inverted=True)
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled(timeout=30000)
+    reload(timeout=30000)
+    check_gradient(inverted=True)
+    click("Undo")
+    check_gradient()
+    click("Redo")
+    check_gradient(inverted=True)
+    print("Passed detailed 4K RGB inversion, reload, undo and redo")
 
     # A detailed 4K patch would exceed the single-record limit. Compare the
     # same sampled edges through preview, replay and both history directions.
