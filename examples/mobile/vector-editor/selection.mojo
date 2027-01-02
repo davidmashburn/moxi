@@ -218,6 +218,7 @@ struct Selection(Movable):
         h.path_paint(OUTLINE, 0, OUTLINE, 2, 0.8)
 
 
+comptime INVERT = 209
 comptime REPLACE = 210
 comptime ADD = 211
 comptime SUBTRACT = 212
@@ -228,14 +229,17 @@ comptime CLEAR = 214
 def controls(mode: Combine, has_result: Bool, scanning: Bool, matching: Bool,
              x: Float32, bottom: Float32, width: Float32, idle: Bool,
              chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-    var step = (width+4)/Float32(7 if has_result else 6)
+    var step = (width+4)/Float32(8 if has_result else 7)
     var y = bottom-Float32(100 if has_result else 46)
     h.rect(x-8,y-6,width+16,58,12,chrome)
     h.button(stamp_ui.SHOW,x+width+4-step,y,step-4,44,"Stamps",icons.STAR if step < 68 else "",
              h.STYLE_TOOL,panel,paper,14)
     h.control_state(stamp_ui.SHOW,idle and not scanning,False)
+    h.button(INVERT,x+5*step,y,step-4,44,"Invert" if step >= 54 else "Inv","",
+             h.STYLE_TOOL,panel,paper,14)
+    h.control_state(INVERT,idle and not scanning,False)
     if has_result:
-        h.button(palette_ui.SHOW,x+5*step,y,step-4,44,"Palette" if step >= 65 else "RGB","",
+        h.button(palette_ui.SHOW,x+6*step,y,step-4,44,"Palette" if step >= 65 else "RGB","",
                  h.STYLE_TOOL,panel,paper,14)
         h.control_state(palette_ui.SHOW,idle and not scanning,False)
     for i in range(5):
@@ -255,6 +259,14 @@ def controls(mode: Combine, has_result: Bool, scanning: Bool, matching: Bool,
             title = "Cancel" if scanning else "Clear"
             enabled = (enabled and has_result) or scanning
         var active = i == mode.value
-        h.button(Int32(id),x+Float32(i)*step,y,step-4,44,title,"",h.STYLE_TOOL,
+        var icon = String("")
+        if step < 58:
+            if id == ADD:
+                icon = icons.INCREASE
+            elif id == SUBTRACT:
+                icon = icons.DECREASE
+            elif id == CLEAR or (id == ALL and matching):
+                icon = icons.CANCEL
+        h.button(Int32(id),x+Float32(i)*step,y,step-4,44,title,icon,h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
         h.control_state(Int32(id),enabled,active)

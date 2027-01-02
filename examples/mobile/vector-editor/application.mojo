@@ -1288,7 +1288,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             # The final mark or selection can still be in progress after
             # the last layer slot has been visited.
             var percent = min(99, scan.position*100//max(1,scan.total_count))
-            title = String("Selecting " if scan.whole_layer else "Matching ", percent, "%")
+            var task = String("Selecting " if scan.whole_layer else "Matching ")
+            title = String("Inverting " if scan.inverting() else task, percent, "%")
         elif self.tracing:
             title = "Fitting Pen copy…"
         elif self.pixel.job:
@@ -3763,7 +3764,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
         # Input is modal until publication. Reset/open replaces the entire App,
         # so no scan survives a document change, even at the same revision.
         try:
-            if not self.matching.value().advance_frame(self.studio, self.layer_epoch):
+            ref scan = self.matching.value()
+            if scan.inverting():
+                if not scan.advance(self.studio, self.layer_epoch, prior=self.selection.result.slots):
+                    return
+            elif not scan.advance_frame(self.studio, self.layer_epoch):
                 return
             var result = self.matching.value().take_result(self.studio, self.layer_epoch)
             var box = not self.matching.value().whole_layer or self.selection.rectangular
@@ -4876,7 +4881,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                               (self.paper_top+self.paper_bottom)/2)
                 self.stamps = OwnedPointer(stamp_ui.StampPanel(self.stamp_slot,center.x,center.y,Float64(self.page.scale)))
             return
-        if choose.REPLACE <= Int(id) <= choose.CLEAR:
+        if choose.INVERT <= Int(id) <= choose.CLEAR:
             if not self.selection.enabled:
                 return
             if id == choose.CLEAR:
@@ -4886,9 +4891,14 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.selection.clear()
                 self.selection_color = 0
             elif not self.selection.pending and not self.selection.merging:
-                if id == choose.ALL:
+                if id == choose.ALL or id == choose.INVERT:
                     try:
-                        self.matching = SamePaintScan(self.studio,0,self.layer_epoch,whole_layer=True)
+                        if id == choose.INVERT:
+                            self.matching = SamePaintScan.inverse(
+                                self.studio, self.selection.result.slots, self.layer_epoch
+                            )
+                        else:
+                            self.matching = SamePaintScan(self.studio,0,self.layer_epoch,whole_layer=True)
                     except:
                         self.status = "Cannot select this layer"
                 else:

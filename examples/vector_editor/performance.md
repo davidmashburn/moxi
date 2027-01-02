@@ -246,6 +246,30 @@ The published results still reserve 65,536 bytes for the strokes and
 callback for Select All on a million dots took 3.42 ms with reuse.
 These measurements do not include physical iPad input or frame timing.
 
+### Inverting a selection
+
+Invert walks the current layer and the sorted selection together. It skips
+selected marks before reading their geometry. Each remaining selected slot
+reduces the maximum possible result by one. This keeps a small result at
+the front of the layer from reserving space for every object behind it.
+The original selection stays available until publication or cancellation.
+
+The million-dot fixture in `same_paint_check.mojo --million` excludes a
+contiguous tail. These are medians of 12 runs on an M4 Mac with
+`-O3 -D ASSERT=all`. Each case took eight callbacks. The byte counts cover
+the new slot list only, sampled after each callback. They exclude the
+existing selection, the document and allocator overhead.
+
+| Selected before | Selected after | New slot bytes | Median scan |
+| ---: | ---: | ---: | ---: |
+| 1,000,000 | 0 | 0 | 11.88 ms |
+| 995,903 | 4,097 | 32,776 | 11.90 ms |
+| 500,000 | 500,000 | 4,000,000 | 17.01 ms |
+| 1 | 999,999 | 7,999,992 | 19.65 ms |
+
+The longest individual callback took 13.67 ms. These timings exclude
+redraw and do not establish an iPad frame rate.
+
 ### Memory and time on a million-object layer
 
 The older scan reserved 8,000,000 bytes for indices even for a single match. The table compares that scan with the new one on the same M4 Mac in nine alternating pairs on December 29. Build `examples/vector_editor/same_paint_check.mojo` with `-O3 -D ASSERT=all -I src` and run with `--million`. The first ten cases share a layer of one million single-sample marks. The last uses 65,536 bordered three-stop gradients. Times cover allocation through publication, excluding scene setup, display scheduling and rendering. The slowest column gives the largest individual callback observed across the nine runs. Slot bytes are reserved capacity after publication on a 64-bit host.
