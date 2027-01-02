@@ -42,6 +42,9 @@ struct GradientAxis(ImplicitlyCopyable):
     def dragging(self) -> Bool:
         return self._grip != _IDLE
 
+    def can_begin(self, pen: Bool) -> Bool:
+        return not self.dragging() or (pen and not self._pen)
+
     def cancel(mut self):
         if self.dragging():
             self.start = self._a
@@ -71,10 +74,9 @@ struct GradientAxis(ImplicitlyCopyable):
         if begin:
             if cancel or not point.valid() or not scale > 0:
                 return False
-            if self.dragging():
-                if self._pen or not pen:
-                    return False
-                self.cancel()
+            if not self.can_begin(pen):
+                return False
+            self.cancel()
             self._anchor = point
             self._pen = pen
             self._a = self.start

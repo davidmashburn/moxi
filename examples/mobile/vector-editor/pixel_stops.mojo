@@ -1,4 +1,6 @@
 """Interior colors for the pixel gradient tool, in the original handle order."""
+from moxi_vector.gradient_axis import GradientAxis
+from moxi_vector.ink import InkSample
 from moxi.pixel_gradient import GradientStop, MAX_INNER_STOPS
 
 
@@ -70,3 +72,97 @@ struct StopEditor(ImplicitlyCopyable):
             var a = UInt32((alpha*Int(self.opacity[i])+50)//100)
             result.append(GradientStop(position,(self.colors[i] & 0xFFFFFF00) | a))
         return result^
+
+
+struct GradientHandles(ImplicitlyCopyable):
+    """Arbitrate the guide and interior dots before either changes the preview."""
+    var axis: GradientAxis
+    var editor: StopEditor
+    var _anchor: InkSample
+    var _pen: Bool
+    var _previous: Int
+    var _original: Int
+
+    def __init__(out self):
+        self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
+        self.editor = StopEditor()
+        self._anchor = self.axis.start
+        self._pen = False
+        self._previous = 0
+        self._original = 0
+
+    def holding_stop(self) -> Bool:
+        # An interior position is always in [1,99].
+        return self._original != 0
+
+    def dragging(self) -> Bool:
+        return self.holding_stop() or self.axis.dragging()
+
+    def cancel(mut self):
+        if self.holding_stop():
+            self.editor.move(self._original)
+            self.editor.selected = self._previous
+            self._original = 0
+        self.axis.cancel()
+
+    def _pick(self, point: InkSample, scale: Float64, reverse: Bool) -> Int:
+        ref a = self.axis.start
+        ref b = self.axis.end
+        var dx = b.x-a.x
+        var dy = b.y-a.y
+        var x = point.x-a.x
+        var y = point.y-a.y
+        # The closest handle wins. Keep a band beside the dots where
+        # a drag can still move a densely populated guide as a whole.
+        var radius = 14/scale
+        var best = min(radius*radius,x*x+y*y,(x-dx)*(x-dx)+(y-dy)*(y-dy))
+        var hit = -1
+        for i in range(self.editor.count):
+            var t = Float64(self.editor.at(i))/100
+            if reverse:
+                t = 1-t
+            var u = x-dx*t
+            var v = y-dy*t
+            var dist = u*u+v*v
+            if dist < best:
+                hit = i
+                best = dist
+        return hit
+
+    def drag(mut self, point: InkSample, scale: Float64, pen: Bool, begin: Bool,
+             end: Bool, cancel: Bool, reverse: Bool = False, fade: Bool = False) -> Bool:
+        if begin:
+            if cancel or not point.valid() or not scale > 0:
+                return False
+            if self.holding_stop() and (self._pen or not pen):
+                return False
+            if not self.axis.can_begin(pen):
+                return False
+            self.cancel()
+            if not fade and self.editor.count:
+                var hit = self._pick(point,scale,reverse)
+                if hit >= 0:
+                    self._anchor = point
+                    self._pen = pen
+                    self._previous = self.editor.selected
+                    self._original = self.editor.at(hit)
+                    self.editor.selected = hit
+        if not self.holding_stop():
+            return self.axis.drag(point,scale,pen,begin,end,cancel)
+        if self._pen != pen or self._anchor.id != point.id:
+            return False
+        var dx = self.axis.end.x-self.axis.start.x
+        var dy = self.axis.end.y-self.axis.start.y
+        var size = dx*dx+dy*dy
+        if cancel or not point.valid() or size < 1e-12:
+            self.cancel()
+            return False
+        var dot = dx*(point.x-self._anchor.x)+dy*(point.y-self._anchor.y)
+        var delta = dot/size * Float64(-100 if reverse else 100)
+        var percent = min(Float64(100),max(Float64(0),Float64(self._original)+delta))
+        self.editor.move(Int(percent+0.5))
+        if not end:
+            return False
+        var changed = self.editor.at(self.editor.selected) != self._original
+        self._original = 0
+        return changed

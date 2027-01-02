@@ -1,9 +1,63 @@
 """Interval edits, relative opacity and reversal in the portable gradient editor."""
 from moxi.pixel_gradient import GradientRamp, LINEAR, MAX_INNER_STOPS
-from pixel_stops import StopEditor
+from moxi_vector.ink import InkSample
+from pixel_stops import GradientHandles, StopEditor
+
+
+def handles():
+    var tool = GradientHandles()
+    tool.axis.end = InkSample(0,100,0)
+    tool.editor.add(0xEE0000FF)
+    tool.editor.add(0xDD9900FF)
+    # Keep the offset of a grab near the dot and ignore perpendicular
+    # motion. Other touch ids cannot release or cancel the drag.
+    assert not tool.drag(InkSample(1,54,4),2,False,True,False,False)
+    assert tool.holding_stop() and tool.editor.selected == 0
+    assert not tool.drag(InkSample(1,75,25),2,False,False,False,False)
+    assert tool.editor.at(0) == 71
+    assert not tool.drag(InkSample(2,0,0),2,False,False,True,True)
+    assert tool.drag(InkSample(1,99,25),2,False,False,True,False)
+    assert tool.editor.at(0) == 74 and not tool.dragging()
+    assert not tool.drag(InkSample(1,75,0),1,False,True,False,False)
+    assert not tool.drag(InkSample(1,95,0),1,False,False,False,False)
+    assert tool.editor.at(1) == 95
+    # Pen takeover rolls back touch edits before re-testing the axis.
+    assert not tool.drag(InkSample(1,100,0),1,True,True,False,False)
+    assert tool.editor.at(1) == 75 and tool.editor.selected == 0
+    assert not tool.drag(InkSample(1,75,0),1,False,True,False,False)
+    assert tool.drag(InkSample(1,200,0),1,True,False,True,False)
+    assert tool.axis.end.x == 200
+    assert not tool.drag(InkSample(1,200,0),1,False,True,False,False)
+    assert not tool.drag(InkSample(1,40,0),1,False,False,False,False)
+    assert not tool.drag(InkSample(1,50,0),1,True,True,False,False,True)
+    assert tool.holding_stop() and tool.axis.end.x == 200
+    assert not tool.drag(InkSample(1,10,0),1,True,False,False,False,True)
+    assert tool.editor.at(1) == 95
+    assert not tool.drag(InkSample(1,0,0),1,True,False,True,True,True)
+    assert tool.editor.at(1) == 75 and not tool.dragging()
+    assert not tool.drag(InkSample(3,50,0),1,True,True,False,False,True)
+    assert tool.drag(InkSample(3,0,0),1,True,False,True,False,True)
+    assert tool.editor.at(1) == 99
+    for fade in [False,True]:
+        var offset = Float64(0 if fade else 16)
+        assert not tool.drag(InkSample(1,148,offset),1,False,True,False,False,False,fade)
+        assert not tool.holding_stop()
+        assert tool.drag(InkSample(1,168,offset),1,False,False,True,False,False,fade)
+        assert tool.axis.start.x == 20
+        tool.axis.start.x = 0
+        tool.axis.end.x = 200
+    tool.axis.end = InkSample(0,30,40)
+    assert not tool.drag(InkSample(1,22.2,29.6),1,True,True,False,False)
+    assert tool.drag(InkSample(1,17.2,20.85),1,True,False,True,False)
+    assert tool.editor.at(0) == 54
+    assert not tool.drag(InkSample(1,16.2,21.6),1,True,True,True,False)
+    assert not tool.drag(InkSample(1,16.2,21.6),1,True,True,False,False)
+    assert not tool.drag(InkSample(1,1e13,20),1,True,False,True,False)
+    assert tool.editor.at(0) == 54 and not tool.dragging()
 
 
 def main() raises:
+    handles()
     var editor = StopEditor()
     editor.remove()
     editor.move(100)
