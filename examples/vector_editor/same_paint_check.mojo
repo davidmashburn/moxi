@@ -322,8 +322,9 @@ def rectangle(mut doc: Studio, color: UInt32, border: UInt32 = 0,
     doc.append_curve(p^,color,width,0,False,True,border,ramp)
 
 
-def verify_slots(doc: Studio, slot: Int, attr: Attribute, want: List[Int], tolerance: Int = 0) raises:
-    var scan = SamePaintScan.from_slot(doc,slot,attr,GENERATION,tolerance=tolerance)
+def verify_slots(doc: Studio, slot: Int, attr: Attribute, want: List[Int], tolerance: Int = 0,
+                 weight_steps: Int = 0) raises:
+    var scan = SamePaintScan.from_slot(doc,slot,attr,GENERATION,tolerance=tolerance,weight_steps=weight_steps)
     while not scan.advance(doc,GENERATION,2,3):
         pass
     var got = scan.take_result(doc,GENERATION)
@@ -369,6 +370,26 @@ def attributes() raises:
     verify_slots(doc,0,Attribute.STROKE,[0,1,2,3,5,6])
     verify_slots(doc,6,Attribute.STROKE,[0,1,2,3,5,6])
     verify_slots(doc,0,Attribute.WEIGHT,[0,1,2,5])
+    verify_slots(doc,0,Attribute.WEIGHT,[0,1,2,5],255,7)
+    verify_slots(doc,0,Attribute.WEIGHT,[0,1,2,3,5],weight_steps=8)
+    verify_slots(doc,3,Attribute.WEIGHT,[0,1,2,3,5],weight_steps=8)
+    verify_slots(doc,5,Attribute.WEIGHT,[0,1,2,3,5],weight_steps=256)
+    for limit in [-1,1,257]:
+        var rejected = False
+        var attr = Attribute.RGB if limit == 1 else Attribute.WEIGHT
+        try:
+            _ = SamePaintScan.from_slot(doc,0,attr,GENERATION,weight_steps=limit)
+        except:
+            rejected = True
+        assert_true(rejected)
+    var widths = SamePaintScan.from_slot(doc,0,Attribute.WEIGHT,GENERATION,weight_steps=8)
+    assert_true(not widths.advance(doc,GENERATION,1,1))
+    var stale = False
+    try:
+        _ = widths.advance(doc,GENERATION+1)
+    except:
+        stale = True
+    assert_true(stale and widths.state == SamePaintState.FAILED)
     verify_slots(doc,0,Attribute.KIND,[0,1,2,3,4,5,8])
     verify_slots(doc,0,Attribute.OPACITY,[0,1,3,4,5,7,8])
     verify_slots(doc,0,Attribute.PAINT,[0,1])

@@ -7,7 +7,7 @@ No partial selection is published. Existing selection can remain visible.
 from std.sys import size_of
 from std.math import isfinite
 from moxi_vector.studio import Studio, LayerStyle
-from moxi_vector.paint_match import Attribute, PaintReference, MAX_TOLERANCE
+from moxi_vector.paint_match import Attribute, PaintReference, MAX_TOLERANCE, MAX_WEIGHT_STEPS, WEIGHT_STEP
 from moxi_vector.visibility import InkBounds
 from moxi_vector.fill import FILL_MAX_POINTS
 from moxi_vector.lasso import LassoSelection, LASSO_MAX_RESULTS
@@ -42,6 +42,7 @@ struct SamePaintScan(Movable):
     var _excluded: Int
     var _attribute: Attribute
     var _tolerance: Int
+    var _weight_tolerance: Float64
     var _reference: PaintReference
     var _generation: UInt64
     var _revision: UInt64
@@ -82,6 +83,7 @@ struct SamePaintScan(Movable):
         self._excluded = 0
         self._attribute = Attribute.RGB
         self._tolerance = 0
+        self._weight_tolerance = 0
         self._reference = PaintReference(rgb)
         self._generation = document_generation
         self._revision = studio.revision
@@ -121,7 +123,10 @@ struct SamePaintScan(Movable):
 
     @staticmethod
     def from_slot(studio: Studio, slot: Int, attr: Attribute, document_generation: UInt64,
-                  max_results: Int = LASSO_MAX_RESULTS, tolerance: Int = 0) raises -> Self:
+                  max_results: Int = LASSO_MAX_RESULTS, tolerance: Int = 0,
+                  weight_steps: Int = 0) raises -> Self:
+        if not 0 <= weight_steps <= MAX_WEIGHT_STEPS or (weight_steps != 0 and attr != Attribute.WEIGHT):
+            raise Error("Invalid stroke weight tolerance")
         if not 0 <= tolerance <= MAX_TOLERANCE:
             raise Error("Invalid selection tolerance")
         if not studio.can_touch(slot):
@@ -132,6 +137,7 @@ struct SamePaintScan(Movable):
         var scan = Self(studio,reference.primary,document_generation,max_results)
         scan._attribute = attr
         scan._tolerance = tolerance
+        scan._weight_tolerance = Float64(weight_steps)*WEIGHT_STEP
         scan._reference = reference
         return scan^
 
@@ -279,7 +285,7 @@ struct SamePaintScan(Movable):
                 if (
                     not studio.can_touch(slot)
                     or (not self.whole_layer and not self._reference.matches(
-                        studio, slot, self._attribute, self._tolerance
+                        studio, slot, self._attribute, self._tolerance, self._weight_tolerance
                     ))
                 ):
                     continue

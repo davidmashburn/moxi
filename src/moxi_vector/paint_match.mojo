@@ -53,6 +53,8 @@ def gradient(book: Studio, mark: Mark) -> Gradient:
 
 
 comptime MAX_TOLERANCE = 255
+comptime WEIGHT_STEP = Float64(0.25)
+comptime MAX_WEIGHT_STEPS = 256
 
 
 def _within_rgb(a: UInt32, b: UInt32, tolerance: Int) -> Bool:
@@ -122,7 +124,8 @@ struct PaintReference(ImplicitlyCopyable):
         return True
 
     @always_inline
-    def matches(self, book: Studio, slot: Int, attr: Attribute, tolerance: Int = 0) -> Bool:
+    def matches(self, book: Studio, slot: Int, attr: Attribute, tolerance: Int = 0,
+                weight_tolerance: Float64 = 0) -> Bool:
         ref m = book.marks[slot]
         if attr == Attribute.RGB:
             return _within_rgb(self.primary, m.color, tolerance)
@@ -134,7 +137,8 @@ struct PaintReference(ImplicitlyCopyable):
             var stroke = stroke_color(book,m)
             return (not m.filled or stroke != 0) and _within_rgb(self.stroke, stroke, tolerance)
         if attr == Attribute.WEIGHT:
-            return self.width == weight(book,m)
+            var other = weight(book,m)
+            return self.width > 0 and other > 0 and abs(self.width-other) <= weight_tolerance
         if attr == Attribute.FILL:
             return (m.filled and _within_rgb(self.primary, m.color, tolerance)
                     and self.same_ramp(book, m, tolerance))
