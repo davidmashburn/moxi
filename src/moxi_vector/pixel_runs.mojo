@@ -7,6 +7,7 @@ The caller owns the envelope, tile budget and publication transaction.
 from std.collections import Dict, List
 from std.utils import StaticTuple
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE
+from .pixel_prediction import predict_rgb, restore_rgb
 from .wire import append_unsigned as _put, read_unsigned as _unsigned
 
 
@@ -26,6 +27,8 @@ comptime SAMPLES = TILE_SIDE*TILE_SIDE
 comptime _ROW_SPANS = 1 << 15
 comptime _HEIGHT_SHIFT = 7
 comptime _WIDTH_MASK = (1 << _HEIGHT_SHIFT)-1
+# A reserved count, without the row flag. Never valid in a live patch.
+comptime PREDICTED_RGB = 1 << 14
 
 
 def set_field(mut data: List[UInt8], offset: Int, value: Int, count: Int) raises:
@@ -210,8 +213,39 @@ def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
     return runs != 0
 
 
+struct SnapshotWriter(Movable):
+    """Compare two bounded candidates before charging the record limit."""
+    var spans: List[UInt8]
+    var prediction: List[UInt8]
+    var colors: List[UInt32]
+
+    def __init__(out self):
+        self.spans = List[UInt8]()
+        self.prediction = List[UInt8]()
+        self.colors = List[UInt32](length=TILE_SIDE,fill=0)
+
+    def write(mut self, plane: PixelPlane, key: Int, mut data: List[UInt8], limit: Int) raises:
+        # At worst one four-byte literal and one header per sample.
+        comptime ceiling = TILE_HEADER+SAMPLES*(RUN_HEADER+4)
+        self.spans.clear()
+        if not write_tile(plane,key,self.spans,self.colors,ceiling,True,recovery=True,repeat_rows=True):
+            raise Error("Empty stored tile")
+        var room = min(limit-len(data),len(self.spans)-1)-TILE_HEADER
+        if predict_rgb(plane,key,self.prediction,room):
+            reserve_span(data,TILE_HEADER+len(self.prediction),limit)
+            for i in range(4):
+                data.append(self.spans[i])
+            _put(data,PREDICTED_RGB,2)
+            for byte in self.prediction:
+                data.append(byte)
+        else:
+            reserve_span(data,len(self.spans),limit)
+            for byte in self.spans:
+                data.append(byte)
+
+
 def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int,
-               recovery: Bool = False) raises -> Int:
+               recovery: Bool = False, snapshot: Bool = False) raises -> Int:
     """Decode into an unpublished edit. The caller cancels on any error."""
     comptime assert TILE_SIDE == 64
     if count < 0 or not 0 <= start <= len(data):
@@ -231,10 +265,14 @@ def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int,
         var tall = False
         cursor += TILE_HEADER
         var key = tx+ty*(MAX_SIDE//TILE_SIDE)
-        if (not plane.contains(tx*TILE_SIDE,ty*TILE_SIDE) or key in seen
-                or not 1 <= runs <= SAMPLES):
+        if not plane.contains(tx*TILE_SIDE,ty*TILE_SIDE) or key in seen:
             raise Error("Invalid or repeated pixel tile")
         seen[key] = True
+        if recovery and snapshot and not spans and runs == PREDICTED_RGB:
+            cursor = restore_rgb(plane,tx*TILE_SIDE,ty*TILE_SIDE,data,cursor)
+            continue
+        if not 1 <= runs <= SAMPLES:
+            raise Error("Invalid pixel run count")
         var end = 0
         for _ in range(runs):
             if cursor+RUN_HEADER > len(data):

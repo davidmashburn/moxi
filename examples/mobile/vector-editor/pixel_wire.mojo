@@ -4,6 +4,7 @@ Each changed tile stores sorted non-overlapping spans in row-major order.
 Two high bits in the sample count select literal RGBA, a shared alpha,
 one repeated color or shared RGB. Older readers reject either shared mode
 as an oversized run. All integers use little endian encoding.
+Full opaque placement and snapshot tiles may instead use RGB prediction.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
@@ -13,7 +14,7 @@ from moxi.pixel_channel import ChannelRef
 from moxi.pixel_mask_paint import MaskPaint
 from moxi.pixel_mask import LayerMask
 from moxi_vector.mask_runs import MASK_HEADER, MaskWriter, MaskReader, header
-from moxi_vector.pixel_runs import TILE_HEADER, RUN_HEADER, SAMPLES, write_tile, read_tiles, reserve_span, set_field
+from moxi_vector.pixel_runs import SnapshotWriter, TILE_HEADER, RUN_HEADER, SAMPLES, write_tile, read_tiles, reserve_span, set_field
 from moxi_vector.saved_selections import SELECTION_SLOTS
 from moxi_vector.pixel_table import SLOT_BYTES, append_selection, read_selection
 from moxi_vector.pixel_table import LOCK_ALPHA, SRGB8_V1, ORIGIN_BYTES, append_origin, read_origin
@@ -549,7 +550,7 @@ struct LayerReader(Movable):
             ref plane = self._plane.value()
             if self._data[0] == PLACE:
                 plane.begin()
-                self._cursor = read_tiles(plane,self._data,count,self._cursor,recovery=True)
+                self._cursor = read_tiles(plane,self._data,count,self._cursor,recovery=True,snapshot=True)
                 # Also rejects tiles repeated across batch boundaries.
                 plane.install_initial()
             else:
@@ -692,7 +693,7 @@ def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
 
 
 def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
-    if read_tiles(plane,data,count,HEADER,recovery=True) != len(data):
+    if read_tiles(plane,data,count,HEADER,recovery=True,snapshot=data[0] == SNAPSHOT) != len(data):
         raise Error("Trailing pixel data")
 
 
@@ -706,10 +707,9 @@ def snapshot(plane: PixelPlane, layer: Int, keys: List[Int], first: Int) raises 
     data.append(SRGB8_V1)
     data.append(UInt8(layer))
     _put(data,UInt64(stop-first),4)
-    var colors = List[UInt32](length=TILE_SIDE,fill=0)
+    var writer = SnapshotWriter()
     for i in range(first,stop):
-        if not write_tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True,recovery=True,repeat_rows=True):
-            raise Error("Empty stored tile")
+        writer.write(plane,keys[i],data,MAX_RECORD_BYTES)
     return data^
 
 
@@ -739,11 +739,10 @@ def place(plane: PixelPlane, layer: Int, limit: Int = MAX_RECORD_BYTES) raises -
     var data = create(layer,plane.width,plane.height)
     data[0] = PLACE
     _put(data,UInt64(plane.tile_count()),4)
-    var colors = List[UInt32](length=TILE_SIDE,fill=0)
+    var writer = SnapshotWriter()
     var keys = plane.stored_keys()
     for key in keys:
-        if not write_tile(plane,key,data,colors,limit,True,recovery=True,repeat_rows=True):
-            raise Error("Empty image tile")
+        writer.write(plane,key,data,limit)
     return data^
 
 

@@ -1,0 +1,136 @@
+"""Recovery-only prediction, admission at final size, and rollback at a batch boundary."""
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES
+from moxi_vector.archive import encode_archive
+from moxi_vector.pixel_runs import PREDICTED_RGB, TILE_HEADER, read_tiles, write_tile
+from moxi_vector.studio import Studio
+from moxi_vector.wire import read_unsigned
+from recovery import Recovery
+import pixel_wire
+
+
+comptime BATCH = pixel_wire.TILES_PER_BLOCK
+comptime WIDTH = (BATCH+1)*64
+comptime START = pixel_wire.PLACE_HEADER
+
+
+def refuse_patch(data: List[UInt8], recovery: Bool) raises:
+    var plane = PixelPlane(WIDTH,64,TILE_BYTES)
+    plane.begin()
+    var failed = False
+    try:
+        _ = read_tiles(plane,data,1,START,recovery=recovery)
+    except:
+        failed = True
+    plane.cancel()
+    assert failed
+
+
+def fail_last(mut cold: Recovery, mut book: Studio, data: List[UInt8], last: Int) raises:
+    var revision = book.revision
+    var cursor = book.cursor
+    for i in range(6):
+        var bad = data.copy()
+        if i == 0:
+            bad[last+4] |= 1
+        elif i == 1:
+            bad[last+5] |= 128
+        elif i == 2:
+            bad[last+TILE_HEADER] = 9
+        elif i == 3:
+            for j in range(4):
+                bad[last+j] = bad[START+j]
+        elif i == 4:
+            _ = bad.pop()
+        else:
+            bad.append(0)
+        var failed = False
+        try:
+            cold.apply(book,bad^)
+        except:
+            failed = True
+        assert failed and not cold.pixel_reader and book.can_redo()
+        assert book.revision == revision and book.cursor == cursor
+        assert len(book.layers) == 1 and not book.has_pixels()
+
+
+def mixed() raises:
+    var source = PixelPlane(128,64,2*TILE_BYTES)
+    source.begin()
+    var seed = 1
+    for y in range(64):
+        for x in range(64):
+            seed = (1664525*seed+1013904223) & 0xFFFFFFFF
+            source.put(x,y,UInt32(seed | 255))
+            source.put(x+64,y,UInt32(((x+y)*0x01010100) | 255))
+    source.install_initial()
+    var legacy = List[UInt8]()
+    var colors = List[UInt32](length=64,fill=0)
+    assert write_tile(source,0,legacy,colors,32774,True,recovery=True,repeat_rows=True)
+    var keys = List[Int]()
+    keys.append(0)
+    keys.append(1)
+    var block = pixel_wire.snapshot(source,1,keys,0)
+    for i in range(len(legacy)):
+        assert block[pixel_wire.HEADER+i] == legacy[i]
+    assert Int(read_unsigned(block,pixel_wire.HEADER+len(legacy)+4,2)) == PREDICTED_RGB
+    var restored = PixelPlane(128,64,2*TILE_BYTES)
+    assert pixel_wire.load_snapshot(restored,1,2,block) == 0
+    for y in range(64):
+        for x in range(128):
+            assert source.sample(x,y) == restored.sample(x,y)
+
+
+def main() raises:
+    mixed()
+    var source = PixelPlane(WIDTH,64,(BATCH+1)*TILE_BYTES)
+    source.begin()
+    for y in range(64):
+        for x in range(WIDTH):
+            source.put(x,y,UInt32((((x+2*y) & 255)*0x01010100) | 255))
+    source.install_initial()
+    var data = pixel_wire.place(source,1)
+    assert Int(read_unsigned(data,START+4,2)) == PREDICTED_RGB
+    var failed = False
+    try:
+        _ = pixel_wire.place(source,1,len(data)-1)
+    except:
+        failed = True
+    assert failed and pixel_wire.place(source,1,len(data)) == data
+    refuse_patch(data,False)
+    refuse_patch(data,True)
+    var copy = PixelPlane(WIDTH,64,(BATCH+1)*TILE_BYTES)
+    copy.begin()
+    var last = read_tiles(copy,data,BATCH,START,recovery=True,snapshot=True)
+    copy.cancel()
+    assert Int(read_unsigned(data,last+4,2)) == PREDICTED_RGB
+
+    var keys = source.stored_keys()
+    var first = pixel_wire.snapshot(source,1,keys,0)
+    var second = pixel_wire.snapshot(source,1,keys,BATCH)
+    assert pixel_wire.load_snapshot(copy,1,BATCH+1,first) == 1
+    var short = second.copy()
+    _ = short.pop()
+    failed = False
+    try:
+        _ = pixel_wire.load_snapshot(copy,1,1,short)
+    except:
+        failed = True
+    assert failed and copy.tile_count() == BATCH
+    assert pixel_wire.load_snapshot(copy,1,1,second) == 0
+
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,Float64(WIDTH),64))
+    cold.apply(book,pixel_wire.create(1,64,64))
+    book.undo()
+    fail_last(cold,book,data,last)
+    cold.apply(book,data^)
+    for y in range(64):
+        for x in range(WIDTH):
+            assert source.sample(x,y) == book.planes[0].sample(x,y)
+            assert source.sample(x,y) == copy.sample(x,y)
+    book.undo()
+    assert not book.has_pixels()
+    book.redo()
+    assert book.planes[0].sample(WIDTH-1,63) == source.sample(WIDTH-1,63)
+    print("Predicted RGB passed mixed recovery, exact-fit placement and late rejection")
