@@ -374,7 +374,8 @@ struct PaintVisibility(Movable):
         self._generation += 1
 
     def finish_exchange(mut self, cycles: List[Int32]):
-        # Rebuild each touched block once, even if the permutation is dense.
+        # Dense permutations benefit from one linear walk. A few distant
+        # swaps should cost at most one block rebuild per moved mark.
         var low = len(self._boxes)
         var high = -1
         for item in cycles:
@@ -384,8 +385,19 @@ struct PaintVisibility(Movable):
                 high = max(high,pos)
                 self._all = self._all.union(self._boxes[pos])
         if self.use_blocks and high >= low:
-            for block in range(low//32,high//32+1):
-                self._rebuild_block(block)
+            var first = low//VISIBILITY_BLOCK
+            var stop = high//VISIBILITY_BLOCK+1
+            if len(cycles) < stop-first:
+                var previous = -1
+                for item in cycles:
+                    var pos = -1-Int(item) if item < 0 else Int(item)
+                    var block = pos//VISIBILITY_BLOCK
+                    if pos < len(self._boxes) and block != previous:
+                        self._rebuild_block(block)
+                        previous = block
+            else:
+                for block in range(first,stop):
+                    self._rebuild_block(block)
         self._generation += 1
 
     def update(mut self, position: Int, bounds: InkBounds) -> Bool:

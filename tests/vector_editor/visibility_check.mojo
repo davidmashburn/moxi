@@ -312,6 +312,47 @@ def page_box(i: Int) -> InkBounds:
     return InkBounds(x,-0.1,x+0.125,1.25)
 
 
+def distant_exchanges(blocks: Bool) raises:
+    var index = PaintVisibility(use_blocks=blocks)
+    var n = 4*BOUNDS_PAGE
+    for i in range(n):
+        assert_true(index.append(page_box(i)))
+    var retained = index.retained_bytes()
+    var before = index.generation()
+    var cycles: List[Int32] = [1,Int32(-n),3,Int32(-2*BOUNDS_PAGE-2)]
+    var targets: List[Int] = [1,n-1,3,2*BOUNDS_PAGE+1]
+    var carry = InkBounds.uncullable()
+    for turn in range(2):
+        for i in range(0,len(targets),2):
+            index.exchange_box(targets[i],carry)
+            index.exchange_box(targets[i+1],carry)
+            index.exchange_box(targets[i],carry)
+        index.finish_exchange(cycles)
+        assert_equal(index.generation(),before+UInt64(turn+1))
+        for i in range(len(targets)):
+            var pos = targets[i]
+            var view = page_box(targets[i^1] if turn == 0 else pos)
+            assert_true(index.cached_bounds(pos) == view)
+            var cursor = VisibilityCursor(index,view,n)
+            assert_equal(cursor.next(index),pos)
+            assert_equal(cursor.next(index),-1)
+            assert_equal(index.previous_candidate(n,view),pos)
+            assert_equal(index.previous_candidate(pos,view),-1)
+    # Rotate an uncached source into a complete page in the cached prefix.
+    index.truncate(n-1)
+    index.exchange_box(1,carry)
+    index.exchange_box(n-1,carry)
+    index.exchange_box(1,carry)
+    cycles = [1,Int32(-n)]
+    index.finish_exchange(cycles)
+    var far = page_box(n+1000)
+    var cursor = VisibilityCursor(index,far,n)
+    assert_equal(cursor.next(index),1)
+    assert_equal(cursor.next(index),n-1)
+    assert_equal(index.previous_candidate(n-1,far),1)
+    assert_equal(index.retained_bytes(),retained)
+
+
 def page_contracts(blocks: Bool) raises:
     var index = PaintVisibility(use_blocks=blocks)
     var n = 3*BOUNDS_PAGE+13
@@ -537,6 +578,8 @@ def main() raises:
     assert_equal(full.retained_bytes(),held)
     assert_true(full.append(page_box(BOUNDS_PAGE-1),held+size_of[InkBounds]()))
     assert_equal(full.retained_bytes(),held+size_of[InkBounds]())
+    distant_exchanges(False)
+    distant_exchanges(True)
     page_contracts(False)
     page_contracts(True)
     var args = argv()
