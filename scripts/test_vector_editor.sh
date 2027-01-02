@@ -171,6 +171,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/guide_stroke_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_fade_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/fade_stroke_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_jitter_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_preset_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_symmetry_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_stamp_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/stamp_color_check.mojo
