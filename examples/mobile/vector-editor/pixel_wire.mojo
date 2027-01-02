@@ -9,7 +9,7 @@ Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
 from moxi.pixel_adjustment import (PixelAdjustment, COLOR_TO_ALPHA, COLORIZE, RGB_LOOKUP,
-                                   SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES)
+                                   SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES, GRADIENT_MAP, MAP_SAMPLES)
 from moxi.pixel_threshold import ThresholdOptions
 from moxi.pixel_color import GRAYSCALE, THRESHOLD, GrayMode
 from moxi.pixel_colorize import PixelColorize
@@ -83,6 +83,11 @@ comptime MONOCHROME_V1 = UInt8(107)
 comptime MONOCHROME_BYTES = 7
 comptime GRAY_MIX = UInt8(1)
 comptime BINARY_RANGE = UInt8(2)
+# Rounded encoded luma indexes frozen RGBA samples in increasing order.
+# Alpha scales the color blend. Pixel alpha never changes.
+comptime GRADIENT_MAP_V1 = UInt8(108)
+comptime MAP_PREFIX = 3
+comptime MAP_BYTES = MAP_PREFIX+4*MAP_SAMPLES
 comptime LOOKUP_PREFIX = 4
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
@@ -365,7 +370,8 @@ def staged(data: List[UInt8]) -> Bool:
     # Keep small brush strokes on the direct path. No snapshot needed.
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
             or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == RGB_LOOKUP_V1
-            or tag == COLORIZE_V1 or tag == MONOCHROME_V1 or tag == SELECTION_CHANGE
+            or tag == COLORIZE_V1 or tag == MONOCHROME_V1 or tag == GRADIENT_MAP_V1
+            or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -540,6 +546,16 @@ struct LayerReader(Movable):
             ref target = book.layers[layer]
             self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
             self._adjustment = PixelAdjustment(self._patch.value().plane,COLORIZE,0,colorize=tint)
+        elif data[0] == GRADIENT_MAP_V1:
+            if (len(data) != MAP_BYTES or book.active or book.pixel_target >= 0
+                    or not book.pixel_editable(layer)):
+                raise Error("Invalid gradient map record or layer")
+            var samples = List[UInt32](capacity=MAP_SAMPLES)
+            for i in range(MAP_SAMPLES):
+                samples.append(UInt32(_unsigned(data,MAP_PREFIX+4*i,4)))
+            ref target = book.layers[layer]
+            self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
+            self._adjustment = PixelAdjustment(self._patch.value().plane,GRADIENT_MAP,0,ramp=samples)
         elif data[0] == RGB_LOOKUP_V1:
             var size = len(data)-LOOKUP_PREFIX
             if ((size != SHARED_LOOKUP_BYTES and size != SPLIT_LOOKUP_BYTES)
@@ -767,10 +783,24 @@ struct PatchWriter(Movable):
             return
         var removal = preview.finished_removal(plane)
         if not removal:
-            var table = preview.finished_lookup(plane)
             # Even a one-sample change needs a tile header, one span and
             # four color bytes. Keep small edits on the ordinary path.
             var minimum = HEADER+plane.pending_count()*(TILE_HEADER+RUN_HEADER+4)
+            if preview.kind == GRADIENT_MAP:
+                if MAP_BYTES >= minimum:
+                    return
+                var samples = preview.finished_map(plane)
+                if not len(samples):
+                    return
+                reserve_span(self._data,MAP_BYTES-HEADER,self._limit)
+                self._data[0] = GRADIENT_MAP_V1
+                while len(self._data) > MAP_PREFIX:
+                    _ = self._data.pop()
+                for color in samples:
+                    _put(self._data,UInt64(color),4)
+                self._tile_index = plane.pending_count()
+                return
+            var table = preview.finished_lookup(plane)
             if not len(table) or LOOKUP_PREFIX+len(table) >= minimum:
                 return
             reserve_span(self._data,LOOKUP_PREFIX+len(table)-HEADER,self._limit)

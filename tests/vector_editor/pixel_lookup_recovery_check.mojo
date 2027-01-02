@@ -1,5 +1,5 @@
 """Bounded replay of RGB tables, monochrome and Colorize, with exact patch fallback."""
-from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, LEVELS, COLORIZE, GRAYSCALE, THRESHOLD
+from moxi.pixel_adjustment import GRADIENT_MAP, PixelAdjustment, NEGATIVE, LEVELS, COLORIZE, GRAYSCALE, THRESHOLD
 from moxi.pixel_color import GrayMode
 from moxi.pixel_threshold import ThresholdOptions, VALUE
 from moxi.pixel_colorize import PixelColorize
@@ -12,7 +12,7 @@ from recovery import Recovery
 import pixel_wire
 
 
-comptime TILES = 56
+comptime TILES = 80
 comptime WIDTH = TILE_SIDE*(TILES-1)+3
 
 
@@ -213,12 +213,102 @@ def point_edit(kind: Int, options: ThresholdOptions = ThresholdOptions(),
     assert book.planes[0].sample(0,0) == edge and book.planes[0].sample(1,0) == first
 
 
+def map_cutoff(count: Int) raises:
+    var book = Studio()
+    var cold = Recovery()
+    var source = PixelPlane(count*TILE_SIDE,1,count*TILE_BYTES)
+    source.begin()
+    for i in range(count):
+        source.put(i*TILE_SIDE,0,0x80A0C0FF)
+    source.install_initial()
+    cold.apply(book,encode_archive(book,Float64(source.width),1))
+    cold.apply(book,pixel_wire.place(source,1))
+    book.begin_pixels(1)
+    var edit = PixelAdjustment(book.planes[0],GRADIENT_MAP,0,
+                               ramp=List[UInt32](length=256,fill=0xABCD00FF))
+    assert edit.advance(book.planes[0],count)
+    var writer = pixel_wire.PatchWriter(book,1027)
+    writer.prefer_command(book,edit)
+    assert writer.advance(book,count)
+    var data = writer.finish(book)
+    if count == 72:
+        assert data[0] == pixel_wire.PATCH and len(data) == 1015
+    else:
+        assert data[0] == 108 and len(data) == 1027
+    book.cancel_pixels()
+    cold.apply(book,data^)
+    assert book.planes[0].sample((count-1)*TILE_SIDE,0) == 0xABCD00FF
+
+
+def gradient_map() raises:
+    var book = Studio()
+    var cold = Recovery()
+    var source = start_layer(book,cold)
+    var ramp = List[UInt32]()
+    for i in range(256):
+        ramp.append(UInt32(0xDB005480) | UInt32(i) << 16)
+    var edit = PixelAdjustment(book.planes[0],GRADIENT_MAP,0,ramp=ramp)
+    assert edit.advance(book.planes[0],TILES)
+    var first = book.planes[0].sample(0,0)
+    var second = book.planes[0].sample(0,1)
+    assert first != 0x80A0C0FF and second != 0x60708080
+    var failed = False
+    try:
+        var short = pixel_wire.PatchWriter(book,1026)
+        short.prefer_command(book,edit)
+    except:
+        failed = True
+    assert failed
+    var writer = pixel_wire.PatchWriter(book,1027)
+    writer.prefer_command(book,edit)
+    var data = writer.finish(book)
+    assert len(data) == 1027 and data[0] == 108 and data[1] == 1 and data[2] == 1
+    for i in range(256):
+        var p = 3+4*i
+        assert data[p] == 128 and data[p+1] == 84 and Int(data[p+2]) == i and data[p+3] == 219
+    assert book.commit_pixels()
+    book.undo()
+    for i in range(4):
+        var bad = data.copy()
+        if i == 0:
+            _ = bad.pop()
+        elif i == 1:
+            bad.append(0)
+        elif i == 2:
+            bad[1] = 0
+        else:
+            bad[2] = 0
+        rejects(book,cold,bad^)
+    replay_at_limit(book,cold,data^)
+    for x in range(WIDTH):
+        assert book.planes[0].sample(x,0) == first
+        assert book.planes[0].sample(x,1) == second
+        assert book.planes[0].sample(x,2) == 0xFEFEFE00
+    book.undo()
+    book.pixel_budget += TILES*TILE_BYTES
+    book.begin_pixels(1,PixelMarquee(0.5,0,WIDTH,3,False,False))
+    var partial = PixelAdjustment(book.planes[0],GRADIENT_MAP,0,ramp=ramp)
+    assert partial.advance(book.planes[0],TILES)
+    var selected = pixel_wire.PatchWriter(book)
+    selected.prefer_command(book,partial)
+    assert selected.advance(book,TILES)
+    var patch = selected.finish(book)
+    var edge = book.planes[0].sample(0,0)
+    assert patch[0] == pixel_wire.PATCH and edge != first and edge != 0x80A0C0FF
+    book.cancel_pixels()
+    cold.apply(book,patch^)
+    assert book.planes[0].sample(0,0) == edge and book.planes[0].sample(1,0) == first
+
+
 def main() raises:
     run(False)
     run(True)
+    map_cutoff(72)
+    map_cutoff(73)
+    gradient_map()
     point_edit(COLORIZE)
     for i in range(GrayMode.COUNT):
         point_edit(GRAYSCALE,gray=GrayMode(i))
     point_edit(THRESHOLD)
     point_edit(THRESHOLD,ThresholdOptions(191,VALUE))
-    print("Monochrome, Colorize, shared and split RGB lookup replay, truncation, lock, budget, redo and feathered fallback passed")
+    print("Gradient map, Monochrome, Colorize, shared and split RGB lookup replay, truncation, lock, budget, redo and feathered fallback passed")

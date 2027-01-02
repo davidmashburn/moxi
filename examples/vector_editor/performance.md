@@ -935,6 +935,13 @@ and the channel to test. The default is luma with an upper endpoint
 of 255. A selection still needs a pixel patch, even if it reaches
 every tile.
 
+For **Gradient Map** across 73 or more changed tiles without a selection,
+Ink stores a 1,027-byte command. Three bytes identify the operation,
+pixel format and layer. Each of the 256 brightness values then gets one
+four-byte color. That preserves stop opacity and avoids repeating gradient
+interpolation on another device. Smaller edits and selections use pixel
+patches. Both paths keep the original pixel alpha.
+
 ### Inverting a 4K image
 
 For edits spanning more than 64 tiles, Ink checks whether the same RGB
