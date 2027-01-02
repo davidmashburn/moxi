@@ -815,7 +815,9 @@ original colors back.
 
 To tint part of the image, make a selection and choose **Pixel brush →
 Adjust → Colorize**. **Apply** changes pixels inside the selection and
-preserves alpha. Both versions start from the same gray as **Grayscale**
+preserves alpha. With no selection, even a 4K tint uses just [seven bytes
+in the recovery journal](performance.md#saving-large-rgb-adjustments).
+Both versions start from the same gray as **Grayscale**
 and use it as HSL lightness. Ink weights encoded RGB, so the result
 can differ from [GIMP Colorize](https://docs.gimp.org/3.0/en/gimp-tool-colorize.html).
 

@@ -1,5 +1,6 @@
-"""Check bounded replay of both RGB table formats and exact patch fallback."""
-from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, LEVELS
+"""Bounded replay of RGB tables and Colorize, with exact patch fallback."""
+from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, LEVELS, COLORIZE
+from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, TILE_SIDE
 from moxi.pixel_marquee import PixelMarquee
@@ -26,7 +27,7 @@ def rejects(mut book: Studio, mut cold: Recovery, var data: List[UInt8]) raises:
     assert book.pixel_bytes() == size and book.planes[0].sample(0,0) == 0x80A0C0FF
 
 
-def run(split: Bool) raises:
+def start_layer(mut book: Studio, mut cold: Recovery) raises -> PixelPlane:
     var source = PixelPlane(WIDTH,3,TILES*TILE_BYTES)
     source.begin()
     for x in range(WIDTH):
@@ -34,12 +35,29 @@ def run(split: Bool) raises:
         source.put(x,1,0x60708080)
         source.put(x,2,0xFEFEFE00)
     source.install_initial()
-    var book = Studio()
-    var cold = Recovery()
     cold.apply(book,encode_archive(book,WIDTH,3))
     cold.apply(book,pixel_wire.place(source,1))
     book.layers[1].style.alpha_locked = True
     book.begin_pixels(1)
+    return source^
+
+
+def replay_at_limit(mut book: Studio, mut cold: Recovery, var data: List[UInt8]) raises:
+    book.pixel_budget = book.pixel_bytes()+(TILES-1)*TILE_BYTES
+    rejects(book,cold,data.copy())
+    book.pixel_budget += TILE_BYTES
+    cold.start_record(book,data^)
+    for i in range(TILES//pixel_wire.TILES_PER_BLOCK-1):
+        assert not cold.resume_pixels(book)
+        assert book.can_redo() and book.planes[0].sample(i*TILE_SIDE,0) == 0x80A0C0FF
+    assert cold.resume_pixels(book)
+    assert not book.can_redo()
+
+
+def run(split: Bool) raises:
+    var book = Studio()
+    var cold = Recovery()
+    var source = start_layer(book,cold)
     var levels = PixelLevels()
     levels.red = LevelRange(0,255,100,255,0)
     var edit = PixelAdjustment(book.planes[0],LEVELS if split else NEGATIVE,0 if split else 100,levels=levels)
@@ -81,15 +99,7 @@ def run(split: Bool) raises:
             for j in range(4,len(bad)):
                 bad[j] = UInt8((j-4)%256)
         rejects(book,cold,bad^)
-    book.pixel_budget = book.pixel_bytes()+(TILES-1)*TILE_BYTES
-    rejects(book,cold,data.copy())
-    book.pixel_budget += TILE_BYTES
-    cold.start_record(book,data^)
-    for i in range(TILES//pixel_wire.TILES_PER_BLOCK-1):
-        assert not cold.resume_pixels(book)
-        assert book.can_redo() and book.planes[0].sample(i*TILE_SIDE,0) == 0x80A0C0FF
-    assert cold.resume_pixels(book)
-    assert not book.can_redo()
+    replay_at_limit(book,cold,data^)
     var invert = UInt32(0xFF000000) if split else UInt32(0xFFFFFF00)
     for x in range(WIDTH):
         for y in range(3):
@@ -118,7 +128,67 @@ def run(split: Bool) raises:
     assert book.planes[0].sample(1,1) == 0x9F8F7F80
 
 
+def colorize() raises:
+    var book = Studio()
+    var cold = Recovery()
+    _ = start_layer(book,cold)
+    var tint = PixelColorize(360,100,-25)
+    var edit = PixelAdjustment(book.planes[0],COLORIZE,0,colorize=tint)
+    assert not edit.advance(book.planes[0],1)
+    assert not edit.finished_colorize(book.planes[0])
+    assert edit.advance(book.planes[0],TILES)
+    assert edit.finished_colorize(book.planes[0]).value() == tint
+    var first = book.planes[0].sample(0,0)
+    var second = book.planes[0].sample(0,1)
+    assert first == 0xEA0000FF and second == 0xA5000080
+    var writer = pixel_wire.PatchWriter(book,7)
+    writer.prefer_command(book,edit)
+    var data = writer.finish(book)
+    assert len(data) == 7 and data[0] == 106 and data[1] == 1 and data[2] == 1
+    assert data[3] == 104 and data[4] == 1 and data[5] == 100 and data[6] == 75
+    assert book.commit_pixels()
+    assert not edit.finished_colorize(book.planes[0])
+    book.undo()
+    for i in range(7):
+        var bad = data.copy()
+        if i == 0:
+            _ = bad.pop()
+        elif i == 1:
+            bad.append(0)
+        elif i == 2:
+            bad[1] = 0
+        elif i == 3:
+            bad[2] = 0
+        elif i == 4:
+            bad[3] += 1
+        elif i == 5:
+            bad[5] += 1
+        else:
+            bad[6] = 201
+        rejects(book,cold,bad^)
+    replay_at_limit(book,cold,data^)
+    for x in range(WIDTH):
+        assert book.planes[0].sample(x,0) == first
+        assert book.planes[0].sample(x,1) == second
+        assert book.planes[0].sample(x,2) == 0xFEFEFE00
+    book.undo()
+    book.pixel_budget += TILES*TILE_BYTES
+    book.begin_pixels(1,PixelMarquee(0.5,0,WIDTH,3,False,False))
+    var partial = PixelAdjustment(book.planes[0],COLORIZE,0,colorize=tint)
+    assert partial.advance(book.planes[0],TILES) and not partial.finished_colorize(book.planes[0])
+    var selected = pixel_wire.PatchWriter(book)
+    selected.prefer_command(book,partial)
+    assert selected.advance(book,TILES)
+    var patch = selected.finish(book)
+    var edge = book.planes[0].sample(0,0)
+    assert patch[0] == pixel_wire.PATCH and edge != first and edge != 0x80A0C0FF
+    book.cancel_pixels()
+    cold.apply(book,patch^)
+    assert book.planes[0].sample(0,0) == edge and book.planes[0].sample(1,0) == first
+
+
 def main() raises:
     run(False)
     run(True)
-    print("Shared and split RGB lookup replay, truncation, lock, budget, redo and feathered fallback passed")
+    colorize()
+    print("Colorize, shared and split RGB lookup replay, truncation, lock, budget, redo and feathered fallback passed")

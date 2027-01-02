@@ -8,8 +8,9 @@ Full opaque placement and snapshot tiles may instead use RGB prediction.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
-from moxi.pixel_adjustment import (PixelAdjustment, COLOR_TO_ALPHA, RGB_LOOKUP,
+from moxi.pixel_adjustment import (PixelAdjustment, COLOR_TO_ALPHA, COLORIZE, RGB_LOOKUP,
                                    SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES)
+from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_color_to_alpha import ColorToAlpha
 from moxi.pixel_effects import LayerEffects
 from moxi_vector.effect_recipe import read_recipe, write_recipe
@@ -70,6 +71,10 @@ comptime REMOVAL_BYTES = 8
 # RGB uses one shared table or blue, green, red tables. Keep an explicit
 # count so truncation of a split table cannot become a shared mapping.
 comptime RGB_LOOKUP_V1 = UInt8(105)
+# Encoded Rec. 709 luma followed by the V1 integer HSL tint ramp.
+# Two hue bytes, one saturation byte and one biased lightness byte.
+comptime COLORIZE_V1 = UInt8(106)
+comptime COLORIZE_BYTES = 7
 comptime LOOKUP_PREFIX = 4
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
@@ -351,7 +356,8 @@ def staged(data: List[UInt8]) -> Bool:
     var tag = data[0]
     # Keep small brush strokes on the direct path. No snapshot needed.
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
-            or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == RGB_LOOKUP_V1 or tag == SELECTION_CHANGE
+            or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == RGB_LOOKUP_V1
+            or tag == COLORIZE_V1 or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -503,6 +509,14 @@ struct LayerReader(Movable):
             ref source = book.planes[book.layers[layer].plane]
             self._patch = PixelPatch(source,free,False)
             self._adjustment = PixelAdjustment(self._patch.value().plane,COLOR_TO_ALPHA,0,removal=spec)
+        elif data[0] == COLORIZE_V1:
+            if (len(data) != COLORIZE_BYTES or book.active or book.pixel_target >= 0
+                    or not book.pixel_editable(layer)):
+                raise Error("Invalid colorize record or layer")
+            var tint = PixelColorize(Int(_unsigned(data,3,2)),Int(data[5]),Int(data[6])-100)
+            ref target = book.layers[layer]
+            self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
+            self._adjustment = PixelAdjustment(self._patch.value().plane,COLORIZE,0,colorize=tint)
         elif data[0] == RGB_LOOKUP_V1:
             var size = len(data)-LOOKUP_PREFIX
             if ((size != SHARED_LOOKUP_BYTES and size != SPLIT_LOOKUP_BYTES)
@@ -709,6 +723,15 @@ struct PatchWriter(Movable):
             raise Error("Expected a fresh pixel writer")
         ref plane = book.planes[book.layers[book.pixel_target].plane]
         if not plane.pending_count():
+            return
+        var tint = preview.finished_colorize(plane)
+        if tint:
+            comptime assert COLORIZE_BYTES == HEADER
+            self._data[0] = COLORIZE_V1
+            set_field(self._data,3,tint.value().hue,2)
+            self._data[5] = UInt8(tint.value().saturation)
+            self._data[6] = UInt8(tint.value().lightness+100)
+            self._tile_index = plane.pending_count()
             return
         var removal = preview.finished_removal(plane)
         if not removal:

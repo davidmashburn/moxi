@@ -855,6 +855,13 @@ table count and length before applying any values, stages the changes
 privately and publishes one undo step. Compact records save journal
 space. The pixel budget still has to cover the before and after tiles.
 
+**Colorize** uses a seven-byte command for the entire layer. Three
+bytes identify the operation, pixel format and layer. Four more store
+hue, saturation and lightness. Ink builds a 256-color ramp using integer
+math and looks up each pixel by its rounded Rec. 709 luma. A selection
+still requires a pixel patch. Both paths preserve alpha, including
+hidden RGB in transparent pixels, and need space for undo.
+
 ### Removing a paper color from a 4K scan
 
 A whole-layer **To alpha** edit stores an eight-byte recovery command.
