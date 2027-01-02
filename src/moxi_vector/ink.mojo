@@ -59,6 +59,16 @@ def pressure_response(pressure: Float64, midpoint: Int) -> Float64:
     return a/(a+(1-p)*Float64(100-midpoint))
 
 
+def speed_scale(distance: Float64, dt: Float64, speed: Float64) -> Float64:
+    """Scale travel above minimum width using screen points and seconds."""
+    if speed == 0 or dt <= 0 or not (isfinite(dt) and isfinite(distance)):
+        return 1
+    # Half response at 600 pt/s. Avoid dividing by a tiny time interval.
+    var fast = distance/(distance+600*dt)
+    var attenuation = speed*fast if speed > 0 else -speed*(1-fast)
+    return 1-attenuation
+
+
 struct InkBrush(ImplicitlyCopyable):
     var width: Float64
     var min_width: Float64
@@ -116,11 +126,7 @@ struct InkBrush(ImplicitlyCopyable):
             distance += sqrt((p.x-a.x)**2+(p.y-a.y)**2)
         if p.time < b.time:
             distance += sqrt((b.x-p.x)**2+(b.y-p.y)**2)
-        distance *= self.scale
-        # Half response at 600 pt/s. Compute without dividing by a tiny dt.
-        var fast = distance/(distance+600*dt)
-        var attenuation = self.speed*fast if self.speed > 0 else -self.speed*(1-fast)
-        return self.min_width+(width-self.min_width)*(1-attenuation)
+        return self.min_width+(width-self.min_width)*speed_scale(distance*self.scale,dt,self.speed)
 
 
 @fieldwise_init

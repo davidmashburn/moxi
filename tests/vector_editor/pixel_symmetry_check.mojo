@@ -8,7 +8,7 @@ from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.symmetry import Mirror, MAX_SPOKES
 from moxi_vector.pixel_symmetry import PixelSymmetry, SizePressure, OpacityPressure
 from moxi_vector.airbrush import Airbrush
-from moxi_vector.ink import SOFT_PRESSURE, FIRM_PRESSURE, LINEAR_PRESSURE
+from moxi_vector.ink import InkBrush, InkSample, speed_scale, SOFT_PRESSURE, FIRM_PRESSURE, LINEAR_PRESSURE
 
 
 def grid() raises:
@@ -306,6 +306,27 @@ def steady_ramp() raises:
     plane.cancel()
 
 
+def speed_response() raises:
+    for invalid in [Float64(-1.01),Float64(1.01),Float64("nan"),Float64("inf")]:
+        assert not SizePressure(speed=invalid).valid()
+    for dt in [Float64(0),Float64(-1),Float64("inf"),Float64("nan")]:
+        assert speed_scale(30,dt,-1) == 1
+    assert speed_scale(150,0.25,1) == 0.5
+    assert speed_scale(150,0.25,-0.5) == 0.75
+    assert speed_scale(150,0.25,0) == 1
+    # Same pressure curve, minimum fraction and screen velocity as ink.
+    var a = InkSample(1,0,0,1,1)
+    for speed in [Float64(-1),Float64(-0.25),Float64(0.5),Float64(1)]:
+        var pen = InkBrush(16,4,speed=speed,scale=2,midpoint=SOFT_PRESSURE)
+        var size = SizePressure(SOFT_PRESSURE,25,speed)
+        assert size.valid() and size.active() and SizePressure(speed=speed).active()
+        for dx in [Float64(0),Float64(15),Float64(75),Float64(750)]:
+            var b = InkSample(2,dx,0,0.5,1.25)
+            var factor = speed_scale(dx*2,0.25,speed)
+            assert abs(size.size(0.5,factor)*16-pen.response(a,b,b)) < 1e-12
+            assert size.size(0,factor) == 0.25
+
+
 def size_response() raises:
     var ink = PixelBrush.start(16,0xFF,pencil=True)
     var plane = PixelPlane(192,64,16*TILE_BYTES)
@@ -464,6 +485,7 @@ def opacity_response() raises:
 
 
 def main() raises:
+    speed_response()
     opacity_response()
     textured_tips()
     size_response()

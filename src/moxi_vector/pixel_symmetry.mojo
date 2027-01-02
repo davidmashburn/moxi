@@ -26,20 +26,24 @@ struct SizePressure(ImplicitlyCopyable):
     """Map raw pressure to a fraction of the configured pixel diameter."""
     var midpoint: Int
     var minimum: Int
+    var speed: Float64
 
-    def __init__(out self, midpoint: Int = LINEAR_PRESSURE, minimum: Int = 0):
+    def __init__(out self, midpoint: Int = LINEAR_PRESSURE, minimum: Int = 0,
+                 speed: Float64 = 0):
         self.midpoint = midpoint
         self.minimum = minimum
+        self.speed = speed
 
     def active(self) -> Bool:
-        return self.midpoint != LINEAR_PRESSURE or self.minimum != 0
+        return self.midpoint != LINEAR_PRESSURE or self.minimum != 0 or self.speed != 0
 
     def valid(self) -> Bool:
-        return MIN_MIDPOINT <= self.midpoint <= MAX_MIDPOINT and 0 <= self.minimum <= 100
+        return (MIN_MIDPOINT <= self.midpoint <= MAX_MIDPOINT
+                and 0 <= self.minimum <= 100 and abs(self.speed) <= 1)
 
-    def size(self, pressure: Float64) -> Float64:
+    def size(self, pressure: Float64, response: Float64 = 1) -> Float64:
         var base = Float64(self.minimum)/100
-        return base+(1-base)*pressure_response(pressure,self.midpoint)
+        return base+(1-base)*pressure_response(pressure,self.midpoint)*response
 
 
 struct OpacityPressure(ImplicitlyCopyable):
