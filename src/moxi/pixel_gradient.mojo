@@ -1,4 +1,4 @@
-"""Incremental two-stop gradients on sparse pixel layers."""
+"""Incremental multi-stop gradients on sparse pixel layers."""
 from std.math import atan2, floor, log, pi, pow, sin, sqrt
 from std.memory import ArcPointer
 from .hue import hue_rgb, hue_sector
@@ -33,6 +33,11 @@ comptime REFLECT = 2
 # Limit total search work even for enormous, entirely unchanged previews.
 # A binary tree over 4,096 contiguous tiles needs 8,191 nodes.
 comptime MAX_REGIONS = 65536
+
+
+def _tolerance(scale: Float64) -> Float64:
+    comptime epsilon = 2.220446049250313e-16
+    return min(1e-7,4*epsilon*max(1.0,abs(scale)))
 
 
 def _reduce_periods(value: Float64, length: Float64) -> Float64:
@@ -93,12 +98,35 @@ struct _HueRamp(ImplicitlyCopyable):
         return hue_rgb(self.h+self.dh*t,value-chroma,chroma)
 
 
+comptime MAX_INNER_STOPS = 8
+
+
+@fieldwise_init
+struct GradientStop(ImplicitlyCopyable):
+    """An interior stop in whole percent, with straight RGBA8 color."""
+    var percent: Int
+    var rgba: UInt32
+
+
+@fieldwise_init
+struct _Interval(ImplicitlyCopyable):
+    var left: Int
+    var right: Int
+    var first: UInt32
+    var last: UInt32
+    var hue: Optional[_HueRamp]
+
+
 struct GradientRamp(ImplicitlyCopyable):
     """Straight sRGB and alpha, sampled at pixel centers.
 
     Colors interpolate in encoded sRGB by default. Linear RGB and
     directional HSV use the same opacity curve. In HSV, equal hues
     take a full turn and achromatic stops have hue zero.
+
+    Optional interior stops must be in strictly increasing order.
+    Each interval uses the same transition, midpoint and color space.
+    Spread folds the entire ramp before interval selection.
 
     Coordinates are in layer space. For a single-color fade, use RGB
     mixing with equal RGB stops and make one alpha zero. To reverse
@@ -112,6 +140,8 @@ struct GradientRamp(ImplicitlyCopyable):
     var spread: Int
     var _light: Optional[ArcPointer[LinearSRGB]]
     var _hue: Optional[_HueRamp]
+    var _intervals: Optional[ArcPointer[List[_Interval]]]
+    var _inner_alpha: UInt32
     var _midpoint: Float64
     var _transition: Int
     var _exponent: Float64
@@ -128,7 +158,8 @@ struct GradientRamp(ImplicitlyCopyable):
     def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
                  first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND,
                  midpoint: Int = 50, linear_light: Bool = False,
-                 transition: Int = STRAIGHT, mix: Int = ENCODED_RGB) raises:
+                 transition: Int = STRAIGHT, mix: Int = ENCODED_RGB,
+                 stops: List[GradientStop] = List[GradientStop]()) raises:
         if not 1 <= midpoint <= 99:
             raise Error("Gradient midpoint must be from 1 to 99 percent")
         self._midpoint = Float64(midpoint)/100
@@ -159,10 +190,33 @@ struct GradientRamp(ImplicitlyCopyable):
             raise Error("Choose one gradient color space")
         self._hue = None
         self._light = None
-        if mix == HSV_CCW or mix == HSV_CW:
+        self._intervals = None
+        self._inner_alpha = 0
+        var hue = mix == HSV_CCW or mix == HSV_CW
+        var varied = (first >> 8) != (last >> 8)
+        if len(stops):
+            if len(stops) > MAX_INNER_STOPS:
+                raise Error("Too many interior gradient stops")
+            var parts = List[_Interval](capacity=len(stops)+1)
+            var previous = GradientStop(0,first)
+            for i in range(len(stops)+1):
+                var stop = GradientStop(100,last)
+                if i < len(stops):
+                    stop = stops[i]
+                    if not previous.percent < stop.percent < 100:
+                        raise Error("Gradient stops must increase between 0 and 100 percent")
+                    self._inner_alpha |= stop.rgba & 255
+                    varied = varied or (first >> 8) != (stop.rgba >> 8)
+                var arc = Optional[_HueRamp]()
+                if hue:
+                    arc = _HueRamp(previous.rgba,stop.rgba,mix == HSV_CW)
+                parts.append(_Interval(previous.percent,stop.percent,previous.rgba,stop.rgba,arc))
+                previous = stop
+            self._intervals = Optional(ArcPointer(parts^))
+        elif hue:
             self._hue = _HueRamp(first,last,mix == HSV_CW)
-        elif (linear_light or mix == LINEAR_RGB) and (first >> 8) != (last >> 8):
-            # One table shared by ramp copies. Single-color fades need none.
+        if (linear_light or mix == LINEAR_RGB) and varied:
+            # One table shared by ramp copies and all intervals.
             self._light = Optional(ArcPointer(LinearSRGB()))
 
     def sample(self, x: Int, y: Int) -> UInt32:
@@ -225,17 +279,37 @@ struct GradientRamp(ImplicitlyCopyable):
             return self.first
         elif t >= 1:
             return self.last
+        if not self._intervals:
+            return self._mix(t,unfolded,self.first,self.last,self._hue)
+        ref parts = self._intervals.value()[]
+        var percent = t*100
+        var index = 0
+        while index+1 < len(parts) and percent > Float64(parts[index].right):
+            index += 1
+        ref part = parts[index]
+        # Snap nominal stop coordinates before applying a steep curve.
+        # A small projection error can otherwise visibly change a stop.
+        var width = Float64(part.right-part.left)
+        var local = (percent-Float64(part.left))/width
+        var scale = max(1.0,abs(unfolded))*100/width
+        var tolerance = _tolerance(scale)
+        if local <= tolerance:
+            return part.first
+        if local >= 1-tolerance:
+            return part.last
+        return self._mix(local,scale,part.first,part.last,part.hue)
+
+    def _mix(self, var t: Float64, unfolded: Float64, first: UInt32, last: UInt32,
+             hue: Optional[_HueRamp]) -> UInt32:
         # Shape both opacity and color after folding the repeat. A step
         # picks an exact endpoint, even when mixing in linear light.
         # Rounding error depends on the coordinate before folding (e.g.
         # 300.09). Limit the correction for subpixel periods far away.
-        if self._transition != STRAIGHT:
-            comptime epsilon = 2.220446049250313e-16
-            var tolerance = min(1e-7,4*epsilon*max(1.0,abs(unfolded)))
-            if abs(t-self._midpoint) <= tolerance:
+        if self._transition != STRAIGHT or self._intervals:
+            if abs(t-self._midpoint) <= _tolerance(unfolded):
                 t = self._midpoint
         if self._transition == STEP:
-            return self.first if t < self._midpoint else self.last
+            return first if t < self._midpoint else last
         if self._transition == CURVED:
             t = 0.5 if t == self._midpoint else pow(t,self._exponent)
         else:
@@ -251,22 +325,22 @@ struct GradientRamp(ImplicitlyCopyable):
             elif self._transition == SPHERE_DECREASING:
                 t = 1-sqrt((1-t)*(1+t))
         var color = UInt32(0)
-        if self._light or self._hue:
-            var alpha = Float64(self.first & 255)
-            color = UInt32(alpha+(Float64(self.last & 255)-alpha)*t+0.5)
-            if self._hue:
-                return color | self._hue.value().rgb(t)
+        if self._light or hue:
+            var alpha = Float64(first & 255)
+            color = UInt32(alpha+(Float64(last & 255)-alpha)*t+0.5)
+            if hue:
+                return color | hue.value().rgb(t)
             ref table = self._light.value()[]
             comptime for channel in range(1,4):
                 var shift = UInt32(channel*8)
-                var a = table.decode(Int((self.first >> shift) & 255))
-                var b = table.decode(Int((self.last >> shift) & 255))
+                var a = table.decode(Int((first >> shift) & 255))
+                var b = table.decode(Int((last >> shift) & 255))
                 color |= UInt32(table.encode(a+(b-a)*t)) << shift
             return color
         comptime for channel in range(4):
             var shift = UInt32(channel*8)
-            var a = Float64((self.first >> shift) & 255)
-            var b = Float64((self.last >> shift) & 255)
+            var a = Float64((first >> shift) & 255)
+            var b = Float64((last >> shift) & 255)
             color |= UInt32(a+(b-a)*t+0.5) << shift
         return color
 
@@ -292,7 +366,8 @@ struct GradientRamp(ImplicitlyCopyable):
         if self._shape == BILINEAR:
             # A box straddling the axis can be opaque even if every corner is clear.
             return not (self.last & 255) and (low >= self._length2 or high <= -self._length2)
-        return high <= 0 if not (self.first & 255) else low >= self._length2
+        return ((not (self.first & 255) and high <= 0)
+                or (not (self.last & 255) and low >= self._length2))
 
 
 struct PixelGradient(Movable):
@@ -316,7 +391,7 @@ struct PixelGradient(Movable):
         self._stack = List[TileBounds]()
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
         self._visited = 0
-        if (ramp.first | ramp.last) & 255:
+        if (ramp.first | ramp.last | ramp._inner_alpha) & 255:
             if plane._alpha_locked:
                 self._keys = plane.stored_keys()
             else:

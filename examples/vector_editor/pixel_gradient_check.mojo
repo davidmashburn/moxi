@@ -8,6 +8,7 @@ from moxi.pixel_marquee import PixelMarquee, SUBTRACT, ADD
 from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
 from moxi.pixel_gradient import STRAIGHT, CURVED, SINE, SPHERE_INCREASING, SPHERE_DECREASING, STEP
 from moxi.pixel_gradient import ENCODED_RGB, LINEAR_RGB, HSV_CCW, HSV_CW
+from moxi.pixel_gradient import GradientStop, MAX_INNER_STOPS
 from moxi.pixel_gradient import GradientRamp, PixelGradient, EXTEND, REPEAT, REFLECT
 
 
@@ -258,6 +259,68 @@ def hue() raises:
     assert legacy.sample(1,0) == 0xBC00BCFF
 
 
+def interior() raises:
+    var red = UInt32(0xFF0000FF)
+    var blue = UInt32(0x0000FF3F)
+    var clear = UInt32(0x00000000)
+    var stops: List[GradientStop] = [GradientStop(20,red),GradientStop(60,blue)]
+    for invalid in [0,20,19,100]:
+        var failed = False
+        try:
+            _ = GradientRamp(0,0,1,0,0,0,shape=LINEAR,
+                             stops=[GradientStop(20,red),GradientStop(invalid,blue)])
+        except:
+            failed = True
+        assert failed
+    var many = List[GradientStop]()
+    for i in range(MAX_INNER_STOPS):
+        many.append(GradientStop(i+1,red+UInt32(i)))
+    var full = GradientRamp(0.5,0,100.5,0,clear,clear,shape=LINEAR,stops=many)
+    many.append(GradientStop(90,blue))
+    for i in range(MAX_INNER_STOPS):
+        assert full.sample(i+1,0) == many[i].rgba
+    var refused = False
+    try:
+        _ = GradientRamp(0,0,1,0,0,0,shape=LINEAR,stops=many)
+    except:
+        refused = True
+    assert refused
+    for space in [ENCODED_RGB,LINEAR_RGB,HSV_CCW,HSV_CW]:
+        for mode in range(STRAIGHT,STEP+1):
+            var ramp = GradientRamp(0.5,0,100.5,0,clear,clear,shape=LINEAR,mix=space,
+                                    stops=stops,transition=mode,midpoint=25,spread=REFLECT)
+            var segment = GradientRamp(20.5,0,60.5,0,red,blue,shape=LINEAR,
+                                       mix=space,transition=mode,midpoint=25)
+            for x in [20,30,60]:
+                var value = segment.sample(x,0)
+                assert ramp.sample(x,0) == value and ramp.sample(-x,0) == value
+                assert ramp.sample(200-x,0) == value
+    # Exact boundaries remain stops even for a one-percent interval
+    # and a power curve with a near-vertical tangent.
+    var narrow: List[GradientStop] = [GradientStop(28,red),GradientStop(29,blue)]
+    var curve = GradientRamp(0.5,0,100.5,0,0,0,shape=LINEAR,stops=narrow,
+                             transition=CURVED,midpoint=1,spread=REPEAT)
+    assert curve.sample(1028,0) == red and curve.sample(-971,0) == blue
+    var step = GradientRamp(0.5,0,10000.5,0,0,0,shape=LINEAR,stops=narrow,
+                            transition=STEP,midpoint=37,spread=REPEAT)
+    for base in [-1000000,0,1000000]:
+        assert step.sample(base+2836,0) == red and step.sample(base+2837,0) == blue
+    var gray = GradientRamp(0.5,0,100.5,0,clear,clear,shape=RADIAL,
+                            stops=[GradientStop(50,0xFFFFFFFF)],mix=LINEAR_RGB)
+    assert gray.sample(25,0) == 0xBCBCBC80
+    # Neither transparent tail contributes. The visible interior must
+    # still be scheduled and fit a small region budget on a huge layer.
+    var plane = PixelPlane(MAX_SIDE,1,4*TILE_BYTES)
+    plane.begin()
+    var ramp = GradientRamp(524288.5,0,524352.5,0,clear,clear,shape=LINEAR,
+                            stops=[GradientStop(50,red)])
+    var job = PixelGradient(plane,ramp)
+    assert job.advance(plane,128) and plane.pending_count() == 1
+    assert plane.sample(524320,0) == red and plane.sample(524288,0) == clear
+    assert plane.commit() and plane.undo() and plane.sample(524320,0) == clear
+    assert plane.redo() and plane.sample(524320,0) == red
+
+
 def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_light: Bool = False,
             transition: Int = STRAIGHT, mix: Int = ENCODED_RGB) raises:
     var a = PixelPlane(133,71,16*TILE_BYTES)
@@ -350,6 +413,7 @@ def main() raises:
     midpoints()
     distant_repeats()
     transitions()
+    interior()
     hue()
     light()
     for locked in [False,True]:
