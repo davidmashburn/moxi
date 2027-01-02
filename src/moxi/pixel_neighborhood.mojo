@@ -37,9 +37,10 @@ def _kernel_v1(radius: Int) -> List[Int32]:
         512, 504, 481, 445, 399, 347, 292, 239, 189, 145, 108, 78, 54, 37, 24, 15, 10,
     ]
     var base = (radius-1)*(radius+2)//2
-    var kernel = List[Int32](capacity=2*radius+1)
-    for i in range(-radius,radius+1):
-        kernel.append(weights[base+abs(i)])
+    # Store just the taps from the left edge through the center.
+    var kernel = List[Int32](capacity=radius+1)
+    for i in range(radius+1):
+        kernel.append(weights[base+radius-i])
     return kernel^
 
 
@@ -50,30 +51,46 @@ struct _Gaussian(Movable):
     var horizontal: List[ColorSum]
 
     def __init__(out self, radius: Int):
-        # sigma = (radius+1)/3. At most 33*512*255² per horizontal
-        # channel fits in Int32. The second pass needs Int64.
         self.kernel = _kernel_v1(radius)
-        self.mass = 0
-        for w in self.kernel:
-            self.mass += Int(w)
+        self.mass = Int(self.kernel[radius])
+        for i in range(radius):
+            self.mass += 2*Int(self.kernel[i])
+        # Even two complete horizontal sums fit before widening for
+        # the vertical multiply. The fixed table peaks at radius 16.
+        assert 2*self.mass*255*255 < 1 << 31
         self.mass *= self.mass
         self.horizontal = List[ColorSum](length=TILE_SIDE*(TILE_SIDE+2*radius),fill=ColorSum(0))
 
     def prepare(mut self, pixels: List[UInt32], mut row: List[ColorSum],
                 stride: Int, width: Int, height: Int):
-        for j in range(height+len(self.kernel)-1):
+        # Opposite taps have identical weights. Add each pair before
+        # multiplying, retaining full precision between the two passes.
+        var r = len(self.kernel)-1
+        assert stride == width+2*r and stride <= len(row)
+        var weights = self.kernel.unsafe_ptr()
+        for j in range(height+2*r):
             for i in range(stride):
                 row[i] = weighted(pixels[j*stride+i])
+            # The rightmost tap is width-1+2*r. No list resizes here.
+            var samples = row.unsafe_ptr()
             for i in range(width):
-                var total = ColorSum(0)
-                for k in range(len(self.kernel)):
-                    total += row[i+k]*self.kernel[k]
+                var total = samples[unsafe_offset=i+r]*weights.unsafe_load(r)
+                for k in range(r):
+                    var pair = samples[unsafe_offset=i+k]+samples[unsafe_offset=i+2*r-k]
+                    total += pair*weights.unsafe_load(k)
                 self.horizontal[j*width+i] = total
 
     def sample(self, index: Int, width: Int) -> _WideSum:
-        var total = _WideSum(0)
-        for k in range(len(self.kernel)):
-            total += self.horizontal[index+k*width].cast[DType.int64]()*Int64(self.kernel[k])
+        var r = len(self.kernel)-1
+        assert 0 <= index and width > 0 and index+2*r*width < len(self.horizontal)
+        # Both taps stay between index and index+2*r*width, inclusive.
+        var samples = self.horizontal.unsafe_ptr()
+        var weights = self.kernel.unsafe_ptr()
+        var total = samples[unsafe_offset=index+r*width].cast[DType.int64]()*Int64(weights.unsafe_load(r))
+        for k in range(r):
+            var upper = samples[unsafe_offset=index+k*width]
+            var lower = samples[unsafe_offset=index+(2*r-k)*width]
+            total += (upper+lower).cast[DType.int64]()*Int64(weights.unsafe_load(k))
         return total
 
 

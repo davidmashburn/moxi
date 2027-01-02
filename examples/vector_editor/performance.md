@@ -1110,6 +1110,27 @@ blur the ranges were 582–662 ms before and 309–416 ms after.
 | Gaussian blur, 4 px | 1,065 → 749 | 1,146 → 778 |
 | Gaussian blur, 16 px | 2,972 → 2,572 | 3,005 → 2,597 |
 
+### Pairing Gaussian samples
+
+Opposite pixels have the same Gaussian weight. Each pass now adds them
+before multiplying. The vertical pass widens the pair to 64 bits before
+multiplication, with no intermediate rounding. Each radius therefore
+uses the same integer weights and normalization as existing saved edits.
+
+A second set of six alternating pairs used the same 4K benchmark on the
+M4 Mac, starting with the four-pixel row conversion in `871a029e`.
+All 48 output checksums and changed tile counts matched. Gaussian blur
+finished sooner in all 24 comparisons. The table gives median milliseconds.
+
+| Radius | Opaque, before → paired | Varying alpha, before → paired |
+| --- | ---: | ---: |
+| 4 px | 911 → 484 | 947 → 458 |
+| 16 px | 3,146 → 923 | 3,163 → 900 |
+
+The other two filters do not use this kernel. Their medians ranged from
+7% faster to 11% slower in this run. Compare times within each set of
+pairs because machine load varied between measurements.
+
 ### Recoloring a 4K image
 
 **Gradient Map** and **Colorize** look up colors four pixels at a time
