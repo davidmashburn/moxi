@@ -305,9 +305,11 @@ The panel shows grips for up to 64 selected anchors. It skips straight edges and
 
 To straighten the top of an arch while leaving its sides curved, select both ends and choose **Line**. **Curve** gives a straight segment handles one third of the way in from each end. The segment stays straight until you pull a handle. Both commands act only where two selected points share an edge, including the closing edge of a hole. Use Undo to recover the original bend after applying Line.
 
-To give a curve more points to pull, select both ends of each segment and choose **Align → Insert**. **Half length** (**Half** on narrow screens) puts a point halfway along each selected segment. Leave **New only** off and tap twice to divide each segment into four equal lengths.
+To give a curve more points to pull, select both ends of each segment and choose **Align → Insert**. **Half length** (**Half** on narrow screens) puts a point halfway along each selected segment. Use **More parts** and **Fewer parts** to choose between 2 and 32 equal lengths per segment. These buttons change the count without adding points. For thirds, tap **More parts** once, then **3 parts**. On a narrow screen, tap **+ part** and then **÷ 3**. Each selected segment gets two new anchors, even when the segments have different lengths.
 
-**Midpoint** (**Mid**) splits at Bézier parameter 0.5. The two commands agree on lines. On a curve with uneven handles, **Midpoint** can put the new point much closer to one end. Both commands preserve the curve and skip segments with no length.
+**New only** selects just the added anchors. For example, divide the top of a rectangle into thirds with **New only** on. Tap **Align → Move** and lift both new anchors together to make a flat roof with sloping sides. **Reset** restores the original path and returns the count to two.
+
+**Midpoint** (**Mid**) splits at Bézier parameter 0.5. With two parts, the two commands agree on lines. On a curve with uneven handles, **Midpoint** can put the new point much closer to one end. Both commands preserve the curve and skip segments with no length. The parts count only affects the equal-length command.
 
 **Top**, **Bottom**, **Left** and **Right** insert at the furthest bend of each selected segment in that direction. A bend must reach past both ends. Ink skips straight edges for these four commands.
 
