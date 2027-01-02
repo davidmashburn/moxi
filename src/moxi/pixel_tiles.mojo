@@ -54,9 +54,11 @@ struct _Change(Movable):
 comptime _Tile = ArcPointer[List[UInt8]]
 
 
-# For local strokes, bound both compaction work at pen-up and the amount
-# copied on undo. Large edits continue to exchange whole tile pointers.
+# Limit both pen-up work and the number of tiles reconstructed on undo.
+# For longer strokes only pack tiles with up to four rows' worth of changes.
 comptime _COMPACT_TILES = 64
+comptime _SPARSE_TILES = 256
+comptime _SPARSE_PIXELS = 4*TILE_SIDE
 comptime _DELTA_LIMIT = TILE_BYTES//4
 
 
@@ -234,18 +236,27 @@ def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> Tuple[UInt
     return mask, present.reduce_or(), absent.reduce_or()
 
 
-def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]:
+def _difference(
+    old: List[UInt8], new: List[UInt8], rows: UInt64, sparse: Bool
+) -> List[UInt8]:
     """Pack changed pixels only. Empty means keep the full version."""
     var masks = StaticTuple[UInt64,TILE_SIDE](0)
     var shared = UInt64(0)
     var components = UInt32(0)
     var missing = UInt32(0)
+    var remaining = _SPARSE_PIXELS
     var size = 0
     var pending = rows
     while pending:
         var row = Int(count_trailing_zeros(pending))
         pending &= pending-1
         var mask, used, absent = _changed_pixels(old,new,row*TILE_SIDE*4)
+        if sparse:
+            # Count actual changes. The live preview may touch extra rows
+            # which a journal replay skips entirely.
+            remaining -= Int(pop_count(mask))
+            if remaining < 0:
+                return List[UInt8]()
         var uniform = (used & absent) == 0
         components |= used
         missing |= absent
@@ -1235,7 +1246,9 @@ struct PixelPlane(Movable):
             swap(incoming,change.data)
             if len(incoming[]):
                 if pack and len(change.data[]):
-                    var delta = _difference(change.data[],incoming[],change.rows)
+                    var delta = _difference(
+                        change.data[],incoming[],change.rows,len(changes) > _COMPACT_TILES
+                    )
                     if len(delta):
                         self._buffers -= 1
                         self._delta_bytes += len(delta)
@@ -1282,7 +1295,7 @@ struct PixelPlane(Movable):
         # Keep the first edit on a history-free base as a pointer swap:
         # undo can restore the original shared tiles of a duplicate. Decide
         # on the target here so staged replay and live edits agree.
-        self._exchange(changes,from_preview,pack=self._cursor > 0 and len(changes) <= _COMPACT_TILES)
+        self._exchange(changes,from_preview,pack=self._cursor > 0 and len(changes) <= _SPARSE_TILES)
         self._history.append(changes^)
         self._cursor += 1
 

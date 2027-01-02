@@ -868,14 +868,14 @@ def check_component_history() raises:
 
 
 def check_history_cutoffs() raises:
-    for tiles in range(64,66):
+    for tiles in [64,65,256,257]:
         var plane = PixelPlane(tiles*64,64,2*tiles*TILE_BYTES)
         for step in range(2):
             plane.begin()
             for tile in range(tiles):
                 plane.put(tile*64,0,UInt32(step+1))
             assert plane.commit()
-        var version = 7 if tiles == 64 else TILE_BYTES
+        var version = 7 if tiles <= 256 else TILE_BYTES
         assert plane.payload_bytes() == tiles*(TILE_BYTES+version)
         assert plane.undo() and plane.sample((tiles-1)*64,0) == 1
         assert plane.redo() and plane.sample((tiles-1)*64,0) == 2
@@ -914,7 +914,7 @@ def measure() raises:
     for _ in range(100):
         assert plane.undo() and plane.redo()
     var pair = (perf_counter_ns()-start)//100
-    assert plane.payload_bytes() == 512*TILE_BYTES
+    assert plane.payload_bytes() == 256*(TILE_BYTES+7)
     print("256 tiles, ns: first",sparse,"repaint",edit,"undo+redo",pair,
           "payload",plane.payload_bytes())
 
