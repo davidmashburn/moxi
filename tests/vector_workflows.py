@@ -801,6 +801,41 @@ def exercise(page, args):
     assert export()==before
     print("Passed batch insertion, curve extrema, midpoint sculpt, closed seams, reset, undo, replay and phone")
 
+    # Fit automatic tangents to all four corners, including the seam.
+    load(SVG+b'<path fill="#a85028" d="M180 180H420V420H180Z"/></svg>')
+    box = export()
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points","Clear","Align","Handles")
+    expect(button("Auto")).to_be_disabled()
+    page.mouse.click(180,236)
+    click("Auto")
+    expect_guide(213,189,14,14,40)
+    click("Auto")
+    expect(page.get_by_text("No handle changed",exact=True)).to_be_visible()
+    click("Handles")
+    expect(button("Transform")).to_be_enabled()
+    click("Reset")
+    expect(button("Apply")).to_be_disabled()
+    click("All","Align","Handles","Auto","Cancel","Done")
+    assert export()==box
+    page.mouse.click(180,236)
+    click("Path","Points","All","Align","Handles","Auto")
+    expect_guide(133,429,14,14,40)
+    capture("points-auto")
+    click("Apply","Done")
+    fitted = export("points-auto")
+    check_close(numbers(paths(fitted)[0]),[180,180,220,140,380,140,420,180,
+                460,220,460,380,420,420,380,460,220,460,180,420,140,380,140,220,180,180])
+    reload()
+    assert export()==fitted
+    click("Undo")
+    assert export()==box
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export()==fitted
+    print("Passed automatic handle preview, reset, cancel, apply, undo, replay and editable")
+
     # Convert selected tangents, including the edge back to the first node.
     frame = SVG+b'<path fill="#125e98" d="M180 180H540V450H180Z"/></svg>'
     load(frame)

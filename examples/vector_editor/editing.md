@@ -299,7 +299,11 @@ Only corners between two straight segments qualify. Open ends and points on a st
 
 For handle alignment, choose **Align → Handles** (**Nodes** on a phone). **Smooth** lines up each selected point’s two handles, preserving their individual lengths where possible. **Symmetric** (**Equal**) makes both the same length. **Corner** retracts them. These commands reshape the current drawing once. They do not constrain future handle drags.
 
-Drag a round grip to pull a handle. The last button on the top row cycles through three ways to move them. **Single** pulls one grip. **Side** turns and stretches the incoming handles together if you grab an incoming handle, or the outgoing ones if you grab an outgoing handle. **Both** applies the same rotation and length ratio to both sides. Each point stays in place. Try this on a row of waves to steepen every crest together.
+Choose **Auto** to replace uneven or misdirected handles. Ink fits a tangent through each selected anchor using the distance and direction to its neighbors on the same contour. On an open end, the handle points one third of the way to the next anchor. At a reversal or a repeated point, the handles retract. Try **All → Align → Handles → Auto** on a polygon to curve every edge while keeping the corners’ positions. Drag any grip to refine the result, then choose **Apply**. **Reset** discards all pending point edits.
+
+To switch from fitting handles to transforming the selection, tap **Handles** again, then **Transform** (**Nodes**, then **Turn** on a phone).
+
+Drag a round grip to pull a handle. The button labeled **Single** cycles through three ways to move them. **Single** pulls one grip. **Side** turns and stretches the incoming handles together if you grab an incoming handle, or the outgoing ones if you grab an outgoing handle. **Both** applies the same rotation and length ratio to both sides. Each point stays in place. Try this on a row of waves to steepen every crest together.
 
 The panel shows grips for up to 64 selected anchors. It skips straight edges and handles shorter than ten screen pixels. Zoom in or select fewer points to reach a short or hidden grip. A square takes priority over a grip at the same location. **Side** and **Both** affect the entire selection, including grips omitted from the preview.
 
