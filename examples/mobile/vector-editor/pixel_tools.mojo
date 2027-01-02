@@ -89,6 +89,7 @@ comptime INVERT = 914
 comptime DESELECT = 915
 comptime ADJUST = 916
 comptime APPLY_ADJUST = 917
+comptime GAUSSIAN = 1572
 comptime STRENGTH = 918
 comptime FEATHER = 919
 comptime MAX_FEATHER = 64
@@ -620,7 +621,7 @@ struct PixelJob(Movable):
                           "Mixer · ",level_tools.name(self.level_channel)," output")
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
-                      adjustment_label(effect.kind)," ",
+                      "Gaussian blur" if effect.gaussian else adjustment_label(effect.kind)," ",
                       String(gray.name(effect.gray_mode)," ",effect.amount,"%") if effect.kind == adjust.GRAYSCALE else
                       cutoff.summary(effect.amount,effect.threshold) if effect.kind == adjust.THRESHOLD else
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
@@ -742,6 +743,7 @@ struct PixelJob(Movable):
         var mixer = PixelMixer()
         var temperature = PixelTemperature()
         var removal = ColorToAlpha()
+        var gaussian = False
         var method = GrayMode.LUMA
         var threshold = ThresholdOptions()
         var colorize = PixelColorize()
@@ -792,10 +794,14 @@ struct PixelJob(Movable):
             if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
+        elif kind == adjust.BLUR and id == GAUSSIAN:
+            amount = self.effect.value().amount
+            gaussian = not self.effect.value().gaussian
         elif kind == adjust.POSTERIZE and (id == FEWER_LEVELS or id == MORE_LEVELS):
             var count = self.effect.value().amount+(1 if id == MORE_LEVELS else -1)
             amount = min(adjust.maximum(kind),max(adjust.minimum(kind),count))
         elif id == STRENGTH and kind != adjust.EXPOSURE and adjust.maximum(kind) > adjust.minimum(kind):
+            gaussian = self.effect.value().gaussian
             method = self.effect.value().gray_mode
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
@@ -816,6 +822,7 @@ struct PixelJob(Movable):
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
+                and gaussian == self.effect.value().gaussian
                 and method == self.effect.value().gray_mode
                 and threshold == self.effect.value().threshold
                 and colorize == self.effect.value().colorize
@@ -832,7 +839,7 @@ struct PixelJob(Movable):
         else:
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
                                                  temperature=temperature,removal=removal,colorize=colorize,
-                                                 threshold=threshold,gray_mode=method)
+                                                 threshold=threshold,gray_mode=method,gaussian=gaussian)
 
     def reading_input(self) -> Bool:
         return self.filters and self.filters.value().reading()
@@ -1029,7 +1036,11 @@ struct PixelJob(Movable):
             var inset = Float32(130 if poster else 66)
             comptime assert cutoff.LAST < gray.OPEN
             var end = Float32(48 if poster else 84 if effect.kind == adjust.THRESHOLD else
-                              104 if effect.kind == adjust.GRAYSCALE else 0)
+                              104 if effect.kind == adjust.GRAYSCALE or effect.kind == adjust.BLUR else 0)
+            if effect.kind == adjust.BLUR:
+                h.button(GAUSSIAN,left+rail-100,bottom-44,100,44,"Gaussian","",h.STYLE_TOOL,
+                         accent if effect.gaussian else panel,chrome if effect.gaussian else paper,14)
+                h.control_state(GAUSSIAN,not self.writer,effect.gaussian)
             if effect.kind == adjust.GRAYSCALE:
                 h.button(gray.OPEN,left+rail-100,bottom-44,100,44,"Method","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(gray.OPEN,not self.writer,False)

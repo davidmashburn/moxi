@@ -967,8 +967,14 @@ whole layer. Ink can then [save the settings](performance.md#removing-a-paper-co
 in the recovery log. Selected edits save changed pixels and can hit
 the record size limit.
 
-**Blur** averages a square neighborhood up to 16 pixels in each direction.
-It softens the outline too, unless alpha is locked. **Sharpen** raises
+In **Pixel brush → Adjust → Blur**, choose a radius up to 16 image pixels.
+By default every pixel in the square has equal weight. Turn on **Gaussian**
+to give nearby pixels more weight and soften the transition toward the edge.
+Try 4 px on a high-contrast edge and switch **Gaussian** off and on to compare
+at the same radius. Zoom changes the view while the radius stays in image
+pixels. Both modes soften the outline unless alpha is locked.
+
+**Sharpen** raises
 local contrast by adding up to 200% of the difference from a 5×5 average.
 It preserves alpha. Both sample the active layer across selection edges
 and change only the selected area. They weight colors by opacity and

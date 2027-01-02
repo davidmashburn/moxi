@@ -128,6 +128,7 @@ struct PixelAdjustment(Movable):
     var levels: PixelLevels
     var histogram: PixelHistogram
     var _identity: Bool
+    var gaussian: Bool
     var _window: Optional[BoxFilter]
     var _ramp: List[UInt32]
     var _curve: List[Int]
@@ -146,7 +147,7 @@ struct PixelAdjustment(Movable):
                  colorize: PixelColorize = PixelColorize(),
                  threshold: ThresholdOptions = ThresholdOptions(),
                  gray_mode: GrayMode = GrayMode.LUMA,
-                 ramp: List[UInt32] = List[UInt32]()) raises:
+                 ramp: List[UInt32] = List[UInt32](), gaussian: Bool = False) raises:
         comptime assert COLORIZE == EQUALIZE+1
         comptime assert POSTERIZE == COLOR_TO_ALPHA+1
         if len(ramp) != (MAP_SAMPLES if kind == GRADIENT_MAP else 0):
@@ -177,6 +178,9 @@ struct PixelAdjustment(Movable):
         self._light = None
         if gray_mode == GrayMode.LUMINANCE and amount:
             self._light = Optional(ArcPointer(LinearSRGB()))
+        if gaussian and kind != BLUR:
+            raise Error("Gaussian requires blur")
+        self.gaussian = gaussian
         self.gray_mode = gray_mode
         self.threshold = threshold
         self.colorize = colorize
@@ -233,7 +237,7 @@ struct PixelAdjustment(Movable):
             return
         if kind == BLUR or kind == SHARPEN:
             if amount:
-                self._window = BoxFilter(amount,0) if kind == BLUR else BoxFilter(SHARPEN_RADIUS,amount)
+                self._window = BoxFilter(amount,0,gaussian) if kind == BLUR else BoxFilter(SHARPEN_RADIUS,amount)
             else:
                 self._next = len(self._keys)
             return

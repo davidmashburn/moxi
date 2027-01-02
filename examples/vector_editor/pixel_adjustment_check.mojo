@@ -1,3 +1,4 @@
+from std.math import exp
 from std.collections import List
 from moxi.pixel_adjustment import PixelAdjustment, BRIGHTNESS, CONTRAST, GRAYSCALE, NEGATIVE, CLEAR
 from moxi.pixel_histogram import PixelHistogram, OPAQUE
@@ -134,21 +135,28 @@ def sparse() raises:
     assert plane.sample(0,0) == 0xFFFFFFBF
 
 
-def reference(plane: PixelPlane, x: Int, y: Int, kind: Int, amount: Int, locked: Bool) raises -> UInt32:
+def reference(plane: PixelPlane, x: Int, y: Int, kind: Int, amount: Int, locked: Bool,
+              gaussian: Bool = False) raises -> UInt32:
     # Direct square scan of committed samples, independent of the rolling window.
     var radius = amount if kind == adjust.BLUR else 2
     var alpha = 0
     var sums = List[Int](length=3,fill=0)
+    var count = 0
     for j in range(y-radius,y+radius+1):
         for i in range(x-radius,x+radius+1):
             var sample = plane.sample(min(plane.width-1,max(0,i)),min(plane.height-1,max(0,j)),False)
-            var a = Int(sample & 255)
+            var factor = 1
+            if gaussian:
+                var denom = Float64((radius+1)*(radius+1))
+                factor = Int(0.5+512*exp(-4.5*Float64((x-i)*(x-i))/denom))
+                factor *= Int(0.5+512*exp(-4.5*Float64((y-j)*(y-j))/denom))
+            count += factor
+            var a = Int(sample & 255)*factor
             alpha += a
             for c in range(3):
                 sums[c] += a*Int((sample >> UInt32(8*c+8)) & 255)
     var original = plane.sample(x,y,False)
     var before = Int(original & 255)
-    var count = (2*radius+1)*(2*radius+1)
     var after = (alpha+count//2)//count if kind == adjust.BLUR and not locked else before
     var weight = Int(plane.paint_coverage(x,y))
     var src = weight*after
@@ -194,6 +202,27 @@ def neighborhoods() raises:
                             for x in [0,1,44,52,59,63,64,65,79,80,115,127,128,130]:
                                 assert plane.sample(x,y) == reference(plane,x,y,kind,amount,locked)
                     plane.cancel()
+    # Compare separable Gaussian passes with the direct two-dimensional
+    # kernel, including clamped corners, sparse tiles and partial coverage.
+    for r in range(1,17):
+        for locked in [False,True]:
+            for selection in [PixelMarquee.all(),PixelMarquee(51,51,70,68,True,True,4)]:
+                plane.begin(alpha_locked=locked,selection=selection)
+                var blur = PixelAdjustment(plane,adjust.BLUR,r,gaussian=True)
+                var steps = 0
+                while not blur.advance(plane,1):
+                    steps += 1
+                    assert steps < 12
+                for y in [0,1,52,61,63,64,67,68]:
+                    for x in [0,1,52,60,63,64,65,68,127,128,130]:
+                        assert plane.sample(x,y) == reference(plane,x,y,adjust.BLUR,r,locked,True)
+                plane.cancel()
+    var refused = False
+    try:
+        _ = PixelAdjustment(plane,adjust.SHARPEN,100,gaussian=True)
+    except:
+        refused = True
+    assert refused
     # Selection may lie entirely in a missing tile next to the source.
     plane.begin(selection=PixelMarquee(64,55,65,56,False,False))
     var bleed = PixelAdjustment(plane,adjust.BLUR,1)

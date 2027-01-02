@@ -1,4 +1,4 @@
-"""Shared alpha-weighted box kernels for layer adjustments and local strokes."""
+"""Shared alpha-weighted kernels for layer adjustments and local strokes."""
 
 comptime FOCUS_RADIUS = 2
 # Even the largest window sums at most 33*33*255*255 per channel.
@@ -11,13 +11,13 @@ def weighted(color: UInt32) -> ColorSum:
                     Int32((color >> 8) & 255)*a,a)
 
 
-def filter_color(old: UInt32, total: ColorSum, count: Int, weight: Int,
-                 locked: Bool, sharpen: Int) -> UInt32:
+def filter_color[dtype: DType](old: UInt32, total: SIMD[dtype,4], count: Int, weight: Int,
+                               locked: Bool, sharpen: Int) -> UInt32:
     var alpha = Int(old & 255)
-    var mass = Int(total[3])
+    var mass = Int64(total[3])
     if not weight or not mass or (not alpha and (locked or sharpen)):
         return old
-    var target = alpha if locked or sharpen else (mass+count//2)//count
+    var target = alpha if locked or sharpen else Int((mass+Int64(count//2))//Int64(count))
     var divisor = alpha*(255-weight)+target*weight
     var result = UInt32((divisor+127)//255)
     if not result:
@@ -25,7 +25,7 @@ def filter_color(old: UInt32, total: ColorSum, count: Int, weight: Int,
     comptime for c in range(3):
         var shift = UInt32(24-8*c)
         var before = Int((old >> shift) & 255)
-        var mean = (Int(total[c])+mass//2)//mass
+        var mean = Int((Int64(total[c])+mass//2)//mass)
         var after = mean
         if sharpen:
             after = min(255,max(0,(before*100+(before-mean)*sharpen+50)//100))
