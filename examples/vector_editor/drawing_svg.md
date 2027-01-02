@@ -96,7 +96,7 @@ gaps can split one layer into several images. A single image is limited to
 8192 pixels per side and 16,777,216 pixels in total. When continuous art
 must split at this limit, viewers may interpolate along image edges.
 Use the drawing library or editable SVG to keep off-page pixels, hidden layers and exact
-pixel values. [Open artwork](svg_import.md) reads natural-size embedded PNGs
+pixel values. [Open artwork](svg_import.md) reads embedded PNGs at their fitted size
 within the ordinary import limits. The vector-only `read_ordinary` entry
 point continues to reject image elements.
 

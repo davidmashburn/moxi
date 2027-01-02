@@ -32,12 +32,27 @@ the same 32 MiB input cap. The exception to the 4 KiB attribute cap applies
 only to the embedded image reference. Use one `href` or XLink `href` with
 the exact prefix `data:image/png;base64,`. The reader streams standard padded
 Base64 with optional XML whitespace directly into the [PNG decoder](../../src/moxi/png.mojo).
-It charges every image against a shared 64 MiB decoded limit, rounding
-both dimensions up to multiples of 64 pixels at four bytes per pixel.
-Transparent areas count too. Callers can lower this cap with `max_decoded_bytes`.
 
-Supply explicit width and height matching the PNG dimensions. The combined
-placement must be an integer translation at unit scale. An image can have
+Set both `width` and `height` on the [image](https://www.w3.org/TR/SVG2/embedded.html#ImageElement).
+Ink centers it at the largest size that fits while keeping its proportions.
+Use [`preserveAspectRatio`](https://www.w3.org/TR/SVG2/coords.html#PreserveAspectRatioAttribute)
+with any of the nine alignments and optional `meet`, or use `none` to stretch
+to fill both dimensions. Ink then applies the combined image and group
+transform. Only positive, axis-aligned scaling and translation are supported.
+The resulting origin and dimensions must fall within 1e-9 of whole pixels.
+For example, a 2 × 1 PNG in a 100 × 100 box starts 25 units below its top.
+A group scale of 2 produces a 200 × 100 layer with a 50-pixel top gap.
+
+Ink keeps the decoded pixels when the final dimensions match. Otherwise it
+resamples once with **Smooth**, using area averages to shrink and bilinear
+interpolation to enlarge. The original PNG is not retained in the layer.
+The shared 64 MiB decode budget counts the source, plus a destination if
+resized. Round each dimension up to a multiple of 64 at four bytes per pixel,
+including transparent areas. When one axis grows and the other shrinks, the
+charge is at least the area of the wider width times the taller height at
+the same byte rate. Callers can lower this cap with `max_decoded_bytes`.
+
+An image can have
 whole-percent opacity from 1 to 100 or occupy a group with its own opacity
 and blend mode. A clipped image or an isolated group containing several
 objects cannot be represented and fails the import. Images in definitions,

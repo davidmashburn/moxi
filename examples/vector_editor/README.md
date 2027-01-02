@@ -909,10 +909,12 @@ the page and removes color under fully transparent pixels. A layer with
 large gaps or oversized artwork can contain several embedded images.
 Other editors can change the paths and move the images independently.
 
-**Open artwork** reads natural-size PNG images embedded in a supported SVG.
-Each becomes an editable pixel layer. Select that layer in **Layers** to paint.
-Ink refuses linked files, scaled or rotated images and compositions that need
-several objects to share one opacity or blend group. See the [SVG limits](svg_import.md).
+**Open artwork** turns each embedded PNG in a supported SVG into a pixel
+layer. Select it in **Layers** to paint. If the SVG scales the image, Ink
+uses **Smooth** to make pixels at the displayed size. Keep the source file
+if you need the original resolution. Ink accepts images that land on whole
+pixels after fitting and scaling. Linked files, rotation, clipping and shared
+opacity groups have [import limits](svg_import.md).
 
 Use **Save editable SVG** to keep the original strokes and pixel layers together.
 Reopen it in Ink to keep painting anywhere in the original layer, even outside

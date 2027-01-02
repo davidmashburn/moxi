@@ -45,6 +45,8 @@ def main() raises:
                    String("skewX(20)"),String("translate(0 .25)"),String("translate(1e10)")]:
         reject("4","2","none",matrix)
     reject("9","4","default")
+    assert fit("4.0000000005","2","none") == ImagePlacement(-3,5,4,2)
+    reject("4.000000002","2","none")
     reject("8.25","2","none")
     reject("1048577","2","none")
     reject("1e-12","1","none")
