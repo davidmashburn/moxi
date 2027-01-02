@@ -8700,6 +8700,68 @@ def exercise(page, args):
     check_gradient()
     print("Passed detailed 4K image placement, painting, reload and undo")
 
+    # Remove scanned paper over a colored vector layer. The soft gray edge
+    # becomes half-transparent black, even when the input already has alpha.
+    load(PAIR)
+    click("Layers, layer 1")
+    bands = (bytes.fromhex("FFFFFFFF")*128+bytes.fromhex("808080FF")*32
+             +bytes.fromhex("000000FF")*32+bytes.fromhex("D24E39FF")*32
+             +bytes.fromhex("80808080")*32+bytes(4)*768)
+    paper_png = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",1024,652,8,6,0,0,0))
+                 +png_chunk(b"IDAT",zlib.compress((b"\0"+bands)*652))+png_chunk(b"IEND"))
+    place_png(paper_png)
+    original_paper = [(112,240,255,255),(144,240,128,128),(176,240,0,0),
+                      (208,240,210,210),(236,240,77,79)]
+    no_paper = [(112,240,28,28),(144,240,13,15),(176,240,0,0),(236,240,20,22)]
+    expect_red(*original_paper)
+    click("Red","Pixel brush","Adjust","To alpha")
+    expect_red(*no_paper)
+    click("Black")
+    expect_red((112,240,255,255),(176,240,28,28))
+    click("Ink color")
+    expect_red((208,240,28,28),(176,240,0,0))
+    click("White")
+    expect_red(*no_paper)
+    slider("Transparent range",0.75)
+    expect_red((144,240,28,28),(176,240,0,0))
+    click("Reset")
+    slider("Opaque range",0.25)
+    expect_red((144,240,128,128),(112,240,28,28))
+    click("Cancel")
+    expect_red(*original_paper)
+    reload()
+    expect_red(*original_paper)
+    click("Pixel brush","Adjust","To alpha")
+    expect_red(*no_paper)
+    expect(page.get_by_text("Preview · To alpha 0–255",exact=True)).to_be_visible()
+    capture("color-to-alpha")
+    page.set_viewport_size(dict(width=375,height=740))
+    expect(button("Apply")).to_be_in_viewport()
+    expect(button("Ink color")).to_be_in_viewport()
+    capture("color-to-alpha-compact")
+    click("Apply")
+    expect(button("Apply")).to_be_hidden()
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(button("Adjust")).to_be_enabled()
+    reload()
+    expect_red(*no_paper)
+    page.wait_for_function("""() => {
+        const ctx = document.querySelector('canvas').getContext('2d');
+        const samples = [[112,28,136,117],[144,14,68,59],[176,0,0,0],[236,21,102,88]];
+        return samples.every(([x,r,g,b]) => {
+            const actual = ctx.getImageData(x,240,1,1).data;
+            return [r,g,b,255].every((v,i) => Math.abs(v-actual[i]) <= 1);
+        });
+    }""")
+    click("Undo")
+    expect_red(*original_paper)
+    click("Redo")
+    expect_red(*no_paper)
+    click("Layers, layer 2","Lock alpha","Layers, layer 2","Pixel brush","Adjust")
+    expect(button("To alpha")).to_be_disabled()
+    click("Cancel","Pixel brush")
+    print("Passed color removal, thresholds, cancel, alpha lock and layer history")
+
     # The editable file keeps the entire original plane and alpha lock,
     # including when no visible image is available to reconstruct it.
     load(editable)
