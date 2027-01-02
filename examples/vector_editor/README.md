@@ -199,6 +199,18 @@ to protect thin strokes or set it to 100% for a fixed diameter. The
 pencil rounds to whole pixels. Pixel brushes, masks and erasers share
 these settings. Vector brushes keep their own pressure controls.
 
+Use **Brush speed response** in **Stroke** to change diameter as you
+move. Slide right for **Fast · Thin** or left for **Fast · Bold**.
+At full strength, a 20 px pencil with full pressure and zero minimum
+draws a 4 px or 16 px line at 2,400 screen points per second. At 600
+points per second both directions give 10 px. Zoom changes how much
+of the page you cross at that speed.
+
+The first tap uses pressure alone. A stationary lift or held spray
+keeps the last speed response. Speed leaves opacity, spacing and
+**Min size** alone. Choose **Neutral** to switch it off without
+changing the other stroke settings.
+
 Choose **Pixel brush → Stroke** to paint reflected copies on a pixel
 layer or its mask. **Flip X** mirrors left and right, **Flip Y** mirrors
 top and bottom, and **Both** paints four copies. Use the angle slider

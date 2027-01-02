@@ -560,6 +560,7 @@ void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, u
 #if MOXI_TEST_VECTOR_EDITOR
 static int zoom_fields;
 static const uint8_t *expected_effect_pixel;
+static int expected_speed_tip;
 static float expected_tile_extent;
 #endif
 void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
@@ -572,6 +573,16 @@ void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
     if (expected_effect_pixel) {
         assert(byte_count >= 4 && !memcmp(pixels, expected_effect_pixel, 4));
         expected_effect_pixel = NULL;
+    }
+    if (expected_speed_tip) {
+        // The first contact is 20 px wide. At 2400 pt/s, Fast Thin
+        // leaves a four-pixel pencil line, including after a paused lift.
+        assert(pixel_width == 64 && pixel_height == 64 && left == 64 && top == 246);
+        for (int row = 0; row < 64; ++row) {
+            assert(pixels[(row * 64 + 16) * 4 + 3] == (row >= 24 && row < 44 ? 255 : 0));
+            assert(pixels[(row * 64 + 48) * 4 + 3] == (row >= 32 && row < 36 ? 255 : 0));
+        }
+        expected_speed_tip = 0;
     }
     if (expected_tile_extent) {
         const int step = expected_tile_extent >= 32 ? 1 : (int)(32 / expected_tile_extent);
@@ -916,6 +927,42 @@ static void near(float a, float b) { assert(fabsf(a-b) < 0.0001f); }
 static void check_effect_pixel(const uint8_t *rgba, int records) {
     expected_effect_pixel = rgba;
     assert(!frame(0) && scene_bitmaps == 1 && !expected_effect_pixel && ink_records == records);
+}
+
+static void check_speed_brush(void) {
+    ink_cursor = ink_records = 0;
+    moxi_app_reset();
+    assert(!frame(0));
+    moxi_app_input(MOXI_APP_ACTION, 108, 0, 0);  // Layers
+    moxi_app_input(MOXI_APP_ACTION, 900, 0, 0);  // + Pixels
+    moxi_app_input(MOXI_APP_ACTION, 115, 0, 0);  // Pixel brush
+    moxi_app_input(MOXI_APP_ACTION, 920, 0, 0);  // Pencil
+    moxi_app_input(MOXI_APP_ACTION, 104, sqrtf(19.f / 255), 0);
+    moxi_app_input(MOXI_APP_ACTION, 1070, 0, 0); // Stroke
+    moxi_app_input(MOXI_APP_ACTION, 1483, 1, 0); // Fast Thin
+    moxi_app_input(MOXI_APP_ACTION, 1075, 0, 0); // Done
+    assert(!frame(0));
+    int before = ink_records;
+    MoxiInkSample pen = {.pointer_id=42, .sample_id=1, .phase=MOXI_INK_BEGIN,
+        .timestamp=1, .x=80, .y=280, .pressure=1, .flags=MOXI_INK_PENCIL};
+    moxi_app_ink_input(&pen);
+    pen.phase = MOXI_INK_UPDATE;
+    for (int i = 1; i <= 2; ++i) {
+        ++pen.sample_id;
+        pen.x = 80 + 18 * i;
+        pen.timestamp = 1 + .0075 * i;
+        moxi_app_ink_input(&pen);
+    }
+    ++pen.sample_id;
+    pen.phase = MOXI_INK_END;
+    pen.timestamp = 2;
+    moxi_app_ink_input(&pen);
+    expected_speed_tip = 1;
+    assert(!frame(0) && !expected_speed_tip && scene_bitmaps == 1 && ink_records == before + 1);
+    ink_cursor = 0;
+    moxi_app_reset();
+    expected_speed_tip = 1;
+    assert(!frame(0) && !expected_speed_tip && scene_bitmaps == 1 && ink_cursor == ink_records);
 }
 
 static void check_pixel_zoom(int command, float extent) {
@@ -1984,6 +2031,7 @@ int main(void) {
     check_effect_pixel(original_rgba, 4);
     moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);  // Undo placement
     assert(!frame(0) && ink_records == 5 && ink_journal[4][0] == 1);
+    check_speed_brush();
     ink_cursor = ink_records = 0;
     const char *ordinary = "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
         "<path fill='#E69D23' transform='translate(100 100)' d='M0 0 q60 60 110 0 l-25 35 Z'/>";
