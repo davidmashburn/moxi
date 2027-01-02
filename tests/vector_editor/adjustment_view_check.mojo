@@ -5,6 +5,8 @@ from moxi.pixel_marquee import PixelMarquee
 from moxi_vector.studio import PixelOrigin
 from moxi_vector.visibility import InkBounds
 import compare_tools as compare
+import level_tools
+from moxi.pixel_levels import LevelPoint
 import navigation as nav
 from pixel_tools import PixelJob, MAX_BATCHES, ADJUST_TILES, OFFSCREEN_BATCHES
 
@@ -74,7 +76,33 @@ def directions():
     assert view.view() == compare.SplitView.full()
 
 
+def picking():
+    var picker = level_tools.LevelPicker()
+    assert picker.mode == LevelPoint.BLACK
+    assert not picker.released(1,nav.PEN,False,True,False,False)
+    assert not picker.released(1,nav.PEN,True,False,True,False)
+    assert not picker.released(1,nav.PEN,True,True,False,False)
+    assert not picker.released(1,nav.TOUCH,True,True,False,False)
+    assert not picker.released(1,nav.MOUSE,True,False,False,True)
+    assert not picker.released(1,nav.TOUCH,True,False,True,False)
+    assert not picker.released(2,nav.PEN,True,False,True,False)
+    assert picker.released(1,nav.PEN,True,False,True,False)
+    assert not picker.released(1,nav.PEN,True,False,True,False)
+    assert not picker.released(2,nav.TOUCH,True,True,False,False)
+    assert not picker.released(2,nav.MOUSE,False,False,False,True)
+    assert not picker.released(2,nav.TOUCH,True,False,True,False)
+    assert not picker.released(3,nav.MOUSE,True,True,False,False)
+    picker.choose(level_tools.POINT+2)
+    assert picker.mode == LevelPoint.WHITE
+    assert not picker.released(3,nav.MOUSE,True,False,True,False)
+    assert not picker.released(3,nav.MOUSE,True,True,False,False)
+    assert not picker.released(3,nav.MOUSE,False,False,True,False)
+    assert picker.released(4,nav.TOUCH,True,True,True,False)
+    print("Passed Levels contact ownership, outside releases, cancellation and reselection")
+
+
 def main() raises:
+    picking()
     divider()
     directions()
     var plane = PixelPlane(WIDTH,1,2*TILES*TILE_BYTES)

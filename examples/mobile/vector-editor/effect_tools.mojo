@@ -9,7 +9,7 @@ from moxi.pixel_effects import (LayerEffects, PixelEffect, PixelEffects, MAX_EFF
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER, POSTERIZE, COLORIZE)
 from curve_tools import CurvePanel
 from moxi.pixel_curves import PixelCurves
-from moxi.pixel_levels import PixelLevels, RGB, RED
+from moxi.pixel_levels import PixelLevels, LevelPoint, RGB, RED
 from moxi.pixel_mixer import PixelMixer
 import mixer_tools
 from moxi_vector.effect_input import EffectInput
@@ -163,6 +163,20 @@ struct EffectPanel(Movable):
         if journal.admit(len(record)):
             book.set_effects(self.layer,self.draft,self.revision)
             journal.write(record^)
+
+    def picking_levels(self) raises -> Bool:
+        return self.editing and self.input and self.draft.recipe().get(self.index).kind == LEVELS
+
+    def pick_level(mut self, book: Studio, point: LevelPoint, x: Int, y: Int) raises -> Bool:
+        var stack = self.draft.recipe()
+        var item = stack.get(self.index)
+        var spec = item.levels()
+        if not spec.pick(point,self.input.value().sample(book,x,y)):
+            return False
+        stack.replace(self.index,PixelEffect(spec,enabled=item.enabled,opacity=item.opacity,mode=item.mode))
+        self.original = False
+        self.draft = LayerEffects(stack)
+        return True
 
     def edit_curve(mut self, spec: PixelCurves) raises:
         var stack = self.draft.recipe()

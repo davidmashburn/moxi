@@ -1046,6 +1046,21 @@ are ignored. **RGB** counts all three components together. The height
 scale is logarithmic so small peaks stay visible. Curves shows the same
 distribution behind the graph.
 
+Use **Pick** to set all three color channels from the canvas. Choose
+**Black** for a shadow, **White** for a highlight or **Gray** for a
+neutral midtone, then tap the reference pixel. Like the all-channel
+[Levels eyedroppers in GIMP](https://docs.gimp.org/3.0/en/gimp-tool-levels.html),
+each pick sets red, green and blue separately. Gray adjusts each gamma
+to aim for 128 before output scaling and the shared RGB curve. The master
+and output settings stay unchanged.
+
+Pick reads the active layer before this adjustment, even outside a
+selection or on the preview side of **Split**. For an editable effect,
+it includes earlier effects and ignores the layer mask. If the sample
+is transparent, would cross an endpoint or needs a gamma outside
+0.10–10.00, Ink keeps the old values so you can try again. **Back** or
+Escape leaves the picker without applying the adjustment.
+
 Use **Stretch** in Levels to set the input black and white points to the
 darkest and lightest occupied values of the selected channel. Gamma and
 output settings stay as you set them. Stretch is unavailable when there

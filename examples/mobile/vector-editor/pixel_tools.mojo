@@ -287,6 +287,7 @@ struct PixelJob(Movable):
     var methods_open: Bool
     var range_open: Bool
     var comparison: Comparison
+    var picker: Optional[level_tools.LevelPicker]
     var original_temperature: Bool
     var level_channel: Int
     # The same graph can drive a pixel adjustment or a layer effect.
@@ -310,6 +311,7 @@ struct PixelJob(Movable):
         self.methods_open = False
         self.range_open = False
         self.comparison = Comparison()
+        self.picker = None
         self.original_temperature = False
         self.level_channel = levels.RGB
         self.curves = None
@@ -536,6 +538,8 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.picker:
+            return self.picker.value().title()
         if self.comparison.original():
             return "Original · Return to preview to apply"
         if self.filters:
@@ -615,6 +619,53 @@ struct PixelJob(Movable):
                       String(gray.name(effect.gray_mode)," ",effect.amount,"%") if effect.kind == adjust.GRAYSCALE else
                       cutoff.summary(effect.amount,effect.threshold) if effect.kind == adjust.THRESHOLD else
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
+
+    def adjustment_contacts(self) -> Bool:
+        return self.picker or self.curves or self.comparison.split()
+
+    def compare_enabled(self) -> Bool:
+        return not self.picker and not (self.curves and self.curves.value().dragging)
+
+    def picker_action(mut self, id: Int32) raises -> Bool:
+        if self.picker:
+            if id == level_tools.BACK:
+                self.picker = None
+            else:
+                self.picker.value().choose(id)
+            return True
+        if id != level_tools.PICK:
+            return False
+        if ((self.previewing_effect() and self.effect.value().kind == adjust.LEVELS)
+                or (self.filters and self.filters.value().picking_levels())):
+            self.comparison.cancel_drag()
+            self.picker = level_tools.LevelPicker()
+        return True
+
+    def pick_level(mut self, mut book: Studio, region: PixelMarquee, point: InkSample) raises:
+        var mode = self.picker.value().mode
+        var layer = book.current_layer
+        var x = Int(floor(point.x))-book.layers[layer].origin.x
+        var y = Int(floor(point.y))-book.layers[layer].origin.y
+        self.picker.value().retry = True
+        if self.filters:
+            if not self.filters.value().pick_level(book,mode,x,y):
+                return
+        else:
+            var plane = book.layers[layer].plane
+            var spec = self.effect.value().levels
+            if not book.planes[plane].contains(x,y) or not spec.pick(mode,book.planes[plane].sample(x,y,False)):
+                return
+            self.comparison.editing()
+            if spec != self.effect.value().levels:
+                self._restart_preview(book,region)
+                self.effect.value().remap(book.planes[plane],spec)
+        self.picker = None
+
+    def _restart_preview(mut self, mut book: Studio, region: PixelMarquee) raises:
+        # Each preview starts from the same original samples.
+        book.cancel_pixels()
+        book.begin_pixels(book.current_layer,region)
+        self.ready = False
 
     def preview_curves(mut self, mut book: Studio, region: PixelMarquee) raises:
         self.comparison.editing()
@@ -744,10 +795,7 @@ struct PixelJob(Movable):
                 and mixer == self.effect.value().mixer and kind == self.effect.value().kind):
             return
         self.comparison.editing()
-        # Slider changes always start from the same original samples.
-        book.cancel_pixels()
-        book.begin_pixels(book.current_layer,region)
-        self.ready = False
+        self._restart_preview(book,region)
         ref plane = book.planes[book.layers[book.pixel_target].plane]
         if kind == adjust.LEVELS and self.effect.value().kind == kind:
             self.effect.value().remap(plane,spec)
@@ -871,6 +919,9 @@ struct PixelJob(Movable):
 
     def controls(mut self, tool: gradients.GradientTool, saved: Int, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        if self.picker:
+            self.picker.value().controls(left,bottom,rail,chrome,panel,paper,accent)
+            return
         if self.filters:
             self.filters.value().controls(self.curves,saved,left,bottom,rail,chrome,panel,paper,accent)
         elif self.guided:

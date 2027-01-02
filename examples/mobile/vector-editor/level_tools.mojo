@@ -3,6 +3,7 @@ from std.math import log10, pow
 from moxi import app_host as h
 from moxi.pixel_histogram import PixelHistogram, BINS, OPAQUE
 import moxi.pixel_levels as levels
+import navigation as nav
 
 
 comptime CHANNEL = 970
@@ -14,6 +15,64 @@ comptime LOW = GAMMA+1
 comptime HIGH = LOW+1
 comptime AUTO = 1050
 comptime STRETCH = 1001
+comptime PICK = 1559
+comptime POINT = PICK+1
+comptime BACK = POINT+3
+
+
+struct LevelPicker(ImplicitlyCopyable):
+    var mode: levels.LevelPoint
+    var retry: Bool
+    var _source: Int
+    var _id: Int
+
+    def __init__(out self):
+        self.mode = levels.LevelPoint.BLACK
+        self.retry = False
+        self._source = nav.IDLE
+        self._id = 0
+
+    def cancel(mut self):
+        self._source = nav.IDLE
+
+    def choose(mut self, id: Int32):
+        if POINT <= Int(id) < BACK:
+            self.cancel()
+            self.mode = levels.LevelPoint(Int(id)-POINT)
+            self.retry = False
+
+    def released(mut self, id: Int, source: Int, inside: Bool,
+                 begin: Bool, end: Bool, cancel: Bool) -> Bool:
+        if begin and inside and not cancel and self._source == nav.IDLE:
+            self._source = source
+            self._id = id
+        if self._source == nav.IDLE or self._id != id:
+            return False
+        # Mouse and touch share one cancel event, separate from pen.
+        if source != self._source and not (cancel and source != nav.PEN and self._source != nav.PEN):
+            return False
+        if cancel or end:
+            self.cancel()
+            return end and not cancel and inside
+        return False
+
+    def title(self) -> String:
+        if self.retry:
+            return "Try another pixel inside the range"
+        return ("Pick black point" if self.mode == levels.LevelPoint.BLACK else
+                "Pick white point" if self.mode == levels.LevelPoint.WHITE else "Pick neutral gray")
+
+    def controls(self, left: Float32, bottom: Float32, rail: Float32,
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        h.rect(left-8,bottom,rail+16,60,12,chrome)
+        var stride = (rail+4)/4
+        for i in range(4):
+            var id = Int32(POINT+i)
+            var active = self.mode.value == i
+            var label = String("Black" if i == 0 else "Gray" if i == 1 else "White" if i == 2 else "Back")
+            h.button(id,left+Float32(i)*stride,bottom+8,stride-4,44,label,"",h.STYLE_TOOL,
+                     accent if active else panel,chrome if active else paper,14)
+            h.control_state(id,True,active)
 
 
 def name(channel: Int) -> String:
@@ -100,9 +159,11 @@ def controls(spec: levels.PixelLevels, channel: Int, histogram: PixelHistogram, 
     var low, high, peak = histogram.span(channel)
     var caption = String("Reading…" if not histogram.ready else "Empty" if not peak else
                          String(low) if low == high else String(low,"–",high))
-    h.rect(left,top,rail-162,44,8,panel)
-    distribution(histogram,channel,left+6,top+5,rail-174,34,accent)
-    h.text(10,left+rail-160,top,80,44,caption,14,align=h.ALIGN_CENTER,color=paper)
+    h.rect(left,top,rail-222,44,8,panel)
+    distribution(histogram,channel,left+6,top+5,rail-234,34,accent)
+    h.text(10,left+rail-220,top,80,44,caption,14,align=h.ALIGN_CENTER,color=paper)
+    h.button(PICK,left+rail-138,top,54,44,"Pick","",h.STYLE_TOOL,panel,paper,14)
+    h.control_state(PICK,idle,False)
     h.button(STRETCH,left+rail-78,top,78,44,"Stretch","",h.STYLE_TOOL,panel,paper,14)
     h.control_state(STRETCH,idle and low < high,False)
     var curve = spec[channel]
