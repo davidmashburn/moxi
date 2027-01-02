@@ -5856,7 +5856,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.cancel()
         elif (id == rd.WARP or id == rd.PRESSURE or id == rd.RADIUS or id == rd.STRENGTH
               or dist.SHOW <= id <= dist.BACK
-              or edges.SHOW <= id <= edges.SHUFFLE
+              or edges.handles(id)
               or rd.MODE <= id < rd.MODE+rd.MODES or id == rd.CHOOSE_END or id == rd.STRAIGHT
               or (id == rd.OTHER and draft.can_extend)):
             draft.adjust(id,x,self.studio,Float64(self.page.scale))

@@ -15395,6 +15395,75 @@ def exercise(page, args):
     assert export() == dense_source
     print("Passed Zig Zag, wave, compact controls, Roughen, comparison, paint order, undo and recovery")
 
+    # Positive amounts pull corners toward the center and bow the sides out.
+    load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
+    box = export()
+    click("Edit")
+    page.mouse.click(150,256)
+    click("Path","Redraw","Edges","Bloat")
+    expect(button("Reset")).to_be_disabled()
+    nib_value("Edge amount",1)
+    expect(button("+1%")).to_be_disabled()
+    click("Reset")
+    expect(page.get_by_text("30%",exact=True)).to_be_visible()
+    nib_value("Edge amount",0)
+    expect(button("−1%")).to_be_disabled()
+    nib_value("Edge amount",48/99)
+    click("+1%")
+    expect(page.get_by_text("50%",exact=True)).to_be_visible()
+    expect_red((450,241,0,64),(170,266,245,255))
+    click("Original")
+    expect_red((450,241,245,255),(170,266,0,64))
+    expect(button("Apply")).to_be_disabled()
+    click("Preview","Pucker","−1%","Roughen","Bloat")
+    expect(page.get_by_text("49%",exact=True)).to_be_visible()
+    click("+1%")
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    expect(button("Bloat")).to_have_attribute("aria-pressed","true")
+    for label in ["Zig Zag","Roughen","Pucker","Bloat","Edge amount","−1%","Reset","+1%","Apply","Back"]:
+        control = button(label)
+        expect(control).to_be_in_viewport()
+        control.click(trial=True)
+        assert min(control.bounding_box()[k] for k in ("width","height")) >= 44
+    capture("edge-bloat-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Apply","Done")
+    bloom = export("edge-bloat")
+    assert paths(bloom)[0].count("C") == 4
+    check_close(numbers(paths(bloom)[0])[:8],[300,262.5,300,137.5,600,137.5,600,262.5])
+    reload()
+    assert export() == bloom
+    click("Undo")
+    assert export() == box
+    click("Redo")
+    assert export() == bloom
+
+    # Outer and inner loops share one center even when the hole is off center.
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M100 100H650V450H100Z M240 150H470V400H240Z"/></svg>')
+    original_ring = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Warp","Edges","Pucker")
+    nib_value("Edge amount",19/99)
+    expect_red((360,316,245,255),(180,316,0,64))
+    capture("edge-pucker")
+    click("Apply","Done")
+    puckered = export("edge-pucker")
+    contours = paths(puckered)[0].split("M")[1:]
+    assert len(contours) == 2 and all(p.count("C") == 4 for p in contours)
+    check_close(numbers(contours[0])[:4],[45,65,301+2/3,135])
+    check_close(numbers(contours[1])[:2],[213,125])
+    reload()
+    assert export() == puckered
+    click("Undo")
+    assert export() == original_ring
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == puckered
+    print("Passed Pucker and Bloat, compound paths, compact amount, preview, undo and recovery")
+
     # Warp a long edge without moving the corner nodes.
     load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
     straight = export()

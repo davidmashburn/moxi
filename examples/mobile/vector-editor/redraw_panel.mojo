@@ -1,5 +1,5 @@
 """Capture one replacement in author coordinates. Nothing mutates until Apply."""
-from moxi_vector.edge_effect import cycle_limit, decorate
+from moxi_vector.edge_effect import cycle_limit, decorate, pucker_bloat
 import distort_panel as dist
 from moxi_vector.distort import Mapping, distort
 import edge_panel as edges
@@ -218,18 +218,22 @@ struct RedrawPanel(Movable):
             return
         self.original = False
         self.available = False
-        if not self.edges.value().maximum:
+        var panel = self.edges.value()
+        if not panel.radial() and not panel.maximum:
             self.title = "Simplify the path first"
             return
         try:
-            var effect = self.edges.value().settings
-            self.path = decorate(source,effect,MAX_PATH_KNOTS)
+            if panel.radial():
+                var amount = panel.amount if panel.mode == edges.BLOAT else -panel.amount
+                self.path = pucker_bloat(source,amount,MAX_PATH_KNOTS)
+            else:
+                self.path = decorate(source,panel.settings,MAX_PATH_KNOTS)
             var style = book.path_paint(self.slot)
             _ = measure_curve(self.path,style.width,style.filled,style.outline)
-            self.title = String("Roughen" if effect.rough else "Zig Zag"," · ",self.path.count()," nodes")
+            self.title = String(edges.name(panel.mode)," · ",self.path.count()," nodes")
             self.available = True
         except:
-            self.title = "Try fewer cycles or less size"
+            self.title = "Try a smaller amount" if panel.radial() else "Try fewer cycles or less size"
 
     def adjust(mut self, id: Int, x: Float32, book: Studio, scale: Float64):
         if self.active:
@@ -260,7 +264,7 @@ struct RedrawPanel(Movable):
                 return
             self.corner_preview(book)
             return
-        if edges.SHOW <= id <= edges.SHUFFLE:
+        if edges.handles(id):
             self.edge_action(id,x,book)
             return
         if self.edges:

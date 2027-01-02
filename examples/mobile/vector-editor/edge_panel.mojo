@@ -10,19 +10,55 @@ comptime FLIP = 744
 comptime SIZE = 745
 comptime CYCLES = 746
 comptime SHUFFLE = 747
+comptime PUCKER = 1565
+comptime BLOAT = 1566
+comptime AMOUNT = 1567
+comptime LESS = 1568
+comptime RESET = 1569
+comptime MORE = 1570
+comptime DEFAULT_AMOUNT = 30
+
+
+def handles(id: Int) -> Bool:
+    return SHOW <= id <= SHUFFLE or PUCKER <= id <= MORE
+
+
+def name(mode: Int) -> String:
+    return String("Zig Zag" if mode == ZIGZAG else "Roughen" if mode == ROUGHEN
+                  else "Pucker" if mode == PUCKER else "Bloat")
 
 
 struct EdgePanel(ImplicitlyCopyable):
     var settings: EdgeEffect
     var maximum: Int
+    var mode: Int
+    var amount: Int
 
     def __init__(out self, maximum: Int):
         self.maximum = maximum
+        self.mode = ZIGZAG
+        self.amount = DEFAULT_AMOUNT
         self.settings = EdgeEffect(min(3,maximum),12,False,False,False,17351)
 
+    def radial(self) -> Bool:
+        return self.mode == PUCKER or self.mode == BLOAT
+
     def adjust(mut self, id: Int, x: Float32) -> Bool:
-        if id == ZIGZAG or id == ROUGHEN:
-            self.settings.rough = id == ROUGHEN
+        if id == ZIGZAG or id == ROUGHEN or id == PUCKER or id == BLOAT:
+            self.mode = id
+            if not self.radial():
+                self.settings.rough = id == ROUGHEN
+        elif self.radial():
+            if id == AMOUNT and x >= 0 and x <= 1:
+                self.amount = 1+Int(x*99+0.5)
+            elif id == LESS and self.amount > 1:
+                self.amount -= 1
+            elif id == MORE and self.amount < 100:
+                self.amount += 1
+            elif id == RESET:
+                self.amount = DEFAULT_AMOUNT
+            else:
+                return False
         elif id == SMOOTH:
             self.settings.smooth = not self.settings.smooth
         elif id == FLIP:
@@ -42,20 +78,34 @@ struct EdgePanel(ImplicitlyCopyable):
         var step = (rail+4)/4
         var s = self.settings
         for i in range(4):
-            var id = ZIGZAG+i
-            var chosen = (not s.rough if id == ZIGZAG else s.rough if id == ROUGHEN
-                          else s.smooth if id == SMOOTH else s.flip)
-            var label = String("Zig Zag" if id == ZIGZAG else "Roughen" if id == ROUGHEN
-                               else "Smooth" if id == SMOOTH else "Flip")
-            h.button(Int32(id),x+Float32(i)*step,bottom-146,step-4,44,label,"",h.STYLE_TOOL,
+            var id = ZIGZAG+i if i < 2 else PUCKER+i-2
+            var chosen = self.mode == id
+            h.button(Int32(id),x+Float32(i)*step,bottom-146,step-4,44,name(id),"",h.STYLE_TOOL,
                      accent if chosen else panel,chrome if chosen else paper,13)
             h.control_state(Int32(id),True,chosen)
-        h.text(5,x,bottom-96,86,44,String("Size ",Int(s.size)),14,color=paper)
-        h.slider(SIZE,x+86,bottom-96,rail-86,44,"Edge size",Float32(s.size-1)/Float32(MAX_SIZE-1),accent,panel)
-        h.text(6,x,bottom-48,86,44,String("Cycles ",s.cycles),14,color=paper)
-        var width = rail-86-(step if s.rough else 0)
-        h.slider(CYCLES,x+86,bottom-48,width,44,"Cycles per segment",
+        if self.radial():
+            h.text(5,x,bottom-96,68,44,String(self.amount,"%"),15,color=paper)
+            h.slider(AMOUNT,x+68,bottom-96,rail-68,44,"Edge amount",Float32(self.amount-1)/99,accent,panel)
+            var unit = (rail+4)/3
+            for i in range(3):
+                var id = LESS+i
+                var label = String("−1%" if id == LESS else "+1%" if id == MORE else "Reset")
+                h.button(Int32(id),x+Float32(i)*unit,bottom-48,unit-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(Int32(id),self.amount > 1 if id == LESS else self.amount < 100 if id == MORE
+                                else self.amount != DEFAULT_AMOUNT,False)
+            return
+        h.text(5,x,bottom-96,76,44,String("Size ",Int(s.size)),14,color=paper)
+        h.slider(SIZE,x+76,bottom-96,rail-76-step,44,"Edge size",Float32(s.size-1)/Float32(MAX_SIZE-1),accent,panel)
+        h.button(SMOOTH,x+3*step,bottom-96,step-4,44,"Smooth","",h.STYLE_TOOL,
+                 accent if s.smooth else panel,chrome if s.smooth else paper,13)
+        h.control_state(SMOOTH,True,s.smooth)
+        h.text(6,x,bottom-48,76,44,String("Cycles ",s.cycles),14,color=paper)
+        var width = rail-76-(2*step if s.rough else step)
+        h.slider(CYCLES,x+76,bottom-48,width,44,"Cycles per segment",
                  Float32(s.cycles-1)/Float32(max(1,self.maximum-1)),accent,panel)
         h.control_state(CYCLES,self.maximum > 1,False)
+        h.button(FLIP,x+80+width,bottom-48,step-4,44,"Flip","",h.STYLE_TOOL,
+                 accent if s.flip else panel,chrome if s.flip else paper,13)
+        h.control_state(FLIP,True,s.flip)
         if s.rough:
             h.button(SHUFFLE,x+3*step,bottom-48,step-4,44,"Shuffle","",h.STYLE_TOOL,panel,paper,13)

@@ -386,7 +386,14 @@ Select a line or shape in **Edit**. Choose **Path → Redraw → Edges** (**Draw
 - **Roughen** varies each peak from 15% to 100% of the chosen size. Adjusting size keeps the same pattern. **Shuffle** chooses another one.
 - **Cycles** applies to each original segment, including the closing edge of every loop. Peaks use equal steps in the curve parameter. Short edges and tight bends can crowd the peaks or cause crossings. Reduce the size or cycle count to open them up.
 
-The original anchors stay in place. Use **Original** to compare and **Back** to discard the preview and return to the previous tool. **Apply** replaces the path with editable nodes in one undo step. The drawing stores the resulting geometry. To change the effect settings after applying, undo and open Edges again.
+**Zig Zag** and **Roughen** keep the original anchors in place. For a different silhouette, try **Pucker** or **Bloat** on a rectangle. Drag the percentage slider or use **−1%** and **+1%** for fine adjustments. **Reset** restores 30%.
+
+- **Bloat** draws the corners toward the center and bows the sides outward. At 100% all anchors meet at the center.
+- **Pucker** pushes the corners outward and pulls the handles toward the center, creating concave sides.
+
+The center comes from the bounds of the whole path, including any holes and islands, without the stroke. Straight edges become curves. These two effects keep the node count fixed. High amounts can cause crossings.
+
+Use **Original** to compare and **Back** to discard the preview and return to the previous tool. **Apply** replaces the path with editable nodes in one undo step. The drawing stores the resulting geometry. To change the effect settings after applying, undo and open Edges again.
 
 For a straight-sided shape, try **Path → Corners** (**Trim** on a narrow screen). Use **Round** for a tangent cubic, **Invert** for a curved notch or **Bevel** for a straight cut. Choose **One** for the selected vertex or **All** for every corner between two lines, including corners of holes and separate islands. If the selected node is ineligible, the panel starts in **All**. Drag the blue dot away from the small anchor to enlarge the radius or bevel inset. The dot is offset for touch. The size shown is in page units. Dragging the dot keeps **All** active if selected. Tap a different original corner to target only that one. Use the slider when the dot overlaps nearby artwork or falls off screen. A “limited” count means the shorter edge constrained the size. Compare against **Original** before applying. The result is editable geometry, with no persistent radius parameter.
 
