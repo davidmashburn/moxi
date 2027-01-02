@@ -2,7 +2,7 @@
 from std.math import isfinite, sqrt
 from moxi.pixel_fade import BrushFade
 from moxi.pixel_jitter import BrushJitter
-from moxi.pixel_brush import PixelBrush
+from moxi.pixel_brush import PixelBrush, draw_from_layer
 from moxi.pixel_nib import PixelNib
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.pixel_tone import OFF
@@ -225,6 +225,20 @@ struct PixelSymmetry(Movable):
         if end:
             self._air.rate = MOTION_ONLY
 
+    def draw_from(mut self, mut planes: List[PixelPlane], target: Int, source: Int,
+                  x: Float64, y: Float64, pressure: Float64 = 1) raises:
+        """Space fixed impressions from one read-only layer, borrowing once per packet."""
+        draw_from_layer[Self,Self._external](self,planes,target,source,x,y,pressure)
+
+    def _external(mut self, mut plane: PixelPlane, source: Optional[PixelPlane],
+                  x: Float64, y: Float64, pressure: Float64) raises:
+        # Fixed Clone has no stabilizer, motion response, angle or clock.
+        if not self._tips[0].fixed() or not (abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16 and isfinite(pressure)):
+            plane.cancel()
+            raise Error("Invalid fixed clone sample")
+        var nib = self._last
+        _ = self._place(plane,x,y,max(0.0,min(1.0,pressure)),0,nib,source)
+
     def guide_point(mut self, mut plane: PixelPlane, x: Float64, y: Float64, start: Bool) raises -> Int:
         """Follow exact geometry at full pressure without simulating a clock or pen angle."""
         if not (abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
@@ -242,7 +256,8 @@ struct PixelSymmetry(Movable):
         return self._place(plane,x,y,1,0,nib)
 
     def _place(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-               p: Float64, now: UInt64, nib: PixelNib) raises -> Int:
+               p: Float64, now: UInt64, nib: PixelNib,
+               source: Optional[PixelPlane] = None) raises -> Int:
         # Follow the stabilized segment before jitter, snapping and
         # symmetry. A stationary dab keeps the last heading. The first
         # dab of each contour uses the chosen angle from horizontal.
@@ -258,7 +273,7 @@ struct PixelSymmetry(Movable):
                 # Turn at the corner. Interpolating from the last angle
                 # would make the turn depend on pointer packet length.
                 self._last = tip
-        var work = self._advance(plane,x,y,p,now,tip)
+        var work = self._advance(plane,x,y,p,now,tip,source)
         self._last = tip
         self._x = x
         self._y = y
@@ -279,17 +294,18 @@ struct PixelSymmetry(Movable):
                 self._emit(plane,self._x,self._y,self._pressure,held,work)
 
     def _advance(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-                 p: Float64, now: UInt64, nib: PixelNib) raises -> Int:
+                 p: Float64, now: UInt64, nib: PixelNib,
+                 source: Optional[PixelPlane]) raises -> Int:
         var work = 0
         if self._step == 0:
-            self._emit(plane,x,y,p,nib,work)
+            self._emit(plane,x,y,p,nib,work,source=source)
             return work
         # Space marks in layer pixels along the unsnapped path. Pressure
         # never changes spacing. Carry the unused interval around corners
         # and never add an extra mark just because a sample arrived.
         if not self._started:
             self._distance = 0  # Start each guide contour with a fresh fade.
-            self._emit(plane,x,y,p,nib,work)
+            self._emit(plane,x,y,p,nib,work,source=source)
             self._clock.start(now)
             self._next = self._step
         else:
@@ -321,14 +337,15 @@ struct PixelSymmetry(Movable):
                     count += 1
                     at = self._next+Float64(count)*self._step
                 self._emit(plane,self._x+dx*t,self._y+dy*t,self._pressure+(p-self._pressure)*t,
-                           interpolate(self._last,nib,t,self._directed),work,t*length)
+                           interpolate(self._last,nib,t,self._directed),work,t*length,source)
             if self._fade.active():
                 self._distance += length
             self._next = at-length
         return work
 
     def _emit(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-              pressure: Float64, nib: PixelNib, mut work: Int, along: Float64 = 0) raises:
+              pressure: Float64, nib: PixelNib, mut work: Int, along: Float64 = 0,
+              source: Optional[PixelPlane] = None) raises:
         if self._step > 0 and not self._stamping:
             for i in range(len(self._tips)):
                 self._tips[i].lift()
@@ -352,7 +369,7 @@ struct PixelSymmetry(Movable):
                 _ = self._tips[i+1].dab(plane,image.x(a,b),image.y(a,b),size,copy,work,
                                           self._air.flow,strength,image.reversed())
             return
-        var u,v = self._tips[0].draw_budgeted(plane,x,y,size,work)
+        var u,v = self._tips[0].draw_budgeted(plane,x,y,size,work,source)
         for i in range(len(self._images)):
             var m = self._images[i]
             _ = self._tips[i+1].draw_budgeted(plane,m.x(u,v),m.y(u,v),size,work)

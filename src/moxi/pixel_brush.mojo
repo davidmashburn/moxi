@@ -16,6 +16,33 @@ comptime _ROW_RADIUS = 6.0
 comptime _MAX_WORK = 1 << 20
 
 
+def draw_from_layer[
+    Brush: Movable,
+    draw: def(mut Brush, mut PixelPlane, Optional[PixelPlane], Float64, Float64, Float64) raises thin -> None,
+](mut brush: Brush, mut planes: List[PixelPlane], target: Int, source: Int,
+  x: Float64, y: Float64, pressure: Float64) raises:
+    """Give a stroke exclusive destination access and a read-only source for one sample."""
+    if not 0 <= target < len(planes):
+        raise Error("Invalid clone destination")
+    if not 0 <= source < len(planes) or source == target:
+        planes[target].cancel()
+        raise Error("Choose another layer for Clone")
+    # Separate the borrows in constant time. Move only plane headers,
+    # keeping the list capacity and every sparse tile allocation intact.
+    var last = planes.pop()
+    if source < len(planes):
+        swap(last,planes[source])
+    var input = Optional(last^)
+    var dest = source if target == len(planes) else target
+    try:
+        draw(brush,planes[dest],input,x,y,pressure)
+    finally:
+        var back = input.take()
+        if source < len(planes):
+            swap(back,planes[source])
+        planes.append(back^)
+
+
 @fieldwise_init
 struct PixelBrush(ImplicitlyCopyable):
     """Round paint, pencil, eraser, clone or retouch stroke within one plane transaction."""
@@ -80,27 +107,15 @@ struct PixelBrush(ImplicitlyCopyable):
         origins and source selection belong to the caller. Never borrow a tile
         from the mutable destination or retain a reference between samples.
         """
-        if not 0 <= target < len(planes):
-            raise Error("Invalid clone destination")
-        if (not 0 <= source < len(planes) or source == target or not self.cloning
-                or self.fixed() or self.tone.kind != OFF or self.erase):
-            planes[target].cancel()
+        draw_from_layer[Self,Self._external](self,planes,target,source,x,y,pressure)
+
+    def _external(mut self, mut plane: PixelPlane, source: Optional[PixelPlane],
+                  x: Float64, y: Float64, pressure: Float64) raises:
+        if not self.cloning or self.fixed() or self.tone.kind != OFF or self.erase:
+            plane.cancel()
             raise Error("Choose another layer for Clone")
-        # Separate the borrows in constant time. Move only plane headers,
-        # keeping the list capacity and every sparse tile allocation intact.
-        var last = planes.pop()
-        if source < len(planes):
-            swap(last,planes[source])
-        var input = Optional(last^)
-        var dest = source if target == len(planes) else target
-        try:
-            var work = 0
-            _ = self._draw(planes[dest],x,y,pressure,work,NO_BUILDUP,PixelNib(),255,input)
-        finally:
-            var back = input.take()
-            if source < len(planes):
-                swap(back,planes[source])
-            planes.append(back^)
+        var work = 0
+        _ = self._draw(plane,x,y,pressure,work,NO_BUILDUP,PixelNib(),255,source)
 
     def spray(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
               pressure: Float64, flow: Int, mut work: Int) raises -> Tuple[Float64,Float64]:
@@ -123,7 +138,8 @@ struct PixelBrush(ImplicitlyCopyable):
         return center
 
     def draw_budgeted(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-                      pressure: Float64, mut work: Int) raises -> Tuple[Float64,Float64]:
+                      pressure: Float64, mut work: Int,
+                      source: Optional[PixelPlane] = None) raises -> Tuple[Float64,Float64]:
         """Place one sampled stamp or sweep a disk with linearly changing radius.
 
         Brush softness uses the maximum signed distance to the edge, so
@@ -132,7 +148,10 @@ struct PixelBrush(ImplicitlyCopyable):
         Return the actual center and charge all tips for the same input
         sample to one work counter starting at zero.
         """
-        return self._draw(plane,x,y,pressure,work,NO_BUILDUP,PixelNib(),255)
+        if source and not self.fixed():
+            plane.cancel()
+            raise Error("A separate stamp source requires Fixed Clone")
+        return self._draw(plane,x,y,pressure,work,NO_BUILDUP,PixelNib(),255,source)
 
     def _draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64, pressure: Float64,
               mut work: Int, flow: Int, nib: PixelNib, strength: UInt8,
