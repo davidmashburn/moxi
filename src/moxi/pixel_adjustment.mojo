@@ -247,6 +247,10 @@ struct PixelAdjustment(Movable):
                 var level = plane.paint_span(bounds.x,y,width,selected)
                 if not level:
                     continue
+                if level == 255 and self.kind == COLOR_TO_ALPHA and self.removal.default_endpoint():
+                    if self.removal.apply_endpoint_row(self._row,width):
+                        plane.put_run(bounds.x,y,self._row,width)
+                    continue
                 var changed = False
                 for i in range(width):
                     var old = self._row[i]

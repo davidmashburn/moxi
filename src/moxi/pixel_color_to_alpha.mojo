@@ -14,6 +14,43 @@ struct ColorToAlpha(ImplicitlyCopyable, Equatable):
     def valid(self) -> Bool:
         return (self.color & 255) == 255 and 0 <= self.transparent < self.opaque <= 255
 
+    def default_endpoint(self) -> Bool:
+        return (not self.transparent and self.opaque == 255
+                and (self.color == 0xFFFFFFFF or self.color == 255))
+
+    @always_inline
+    def _endpoint(self, source: UInt32) -> UInt32:
+        # White and black have one common denominator (255). Subtract
+        # the smallest channel for white, or keep the black origin.
+        var r = source >> 24
+        var g = (source >> 16) & 255
+        var b = (source >> 8) & 255
+        var white = self.color == 0xFFFFFFFF
+        var start = min(r,min(g,b)) if white else UInt32(0)
+        var distance = 255-start if white else max(r,max(g,b))
+        if distance == 255:
+            return source
+        var result = ((source & 255)*distance+127)//255
+        if not result:
+            return source & 0xFFFFFF00
+        if r == g and g == b:
+            return result if white else result | 0xFFFFFF00
+        comptime for c in range(3):
+            var shift = UInt32(8+8*c)
+            var value = (source >> shift) & 255
+            result |= (((value-start)*255+distance//2)//distance) << shift
+        return result
+
+    def apply_endpoint_row(self, mut row: List[UInt32], width: Int) -> Bool:
+        """Full coverage only. Match the scalar result including hidden RGB."""
+        debug_assert(self.default_endpoint(), "Expected white or black at default thresholds")
+        var changed = False
+        for i in range(width):
+            var old = row[i]
+            row[i] = self._endpoint(old)
+            changed = changed or row[i] != old
+        return changed
+
     def apply(self, source: UInt32, weight: Int) -> UInt32:
         """Remove as much background as possible without clipping at defaults.
 

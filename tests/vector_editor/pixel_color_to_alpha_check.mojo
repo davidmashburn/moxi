@@ -39,6 +39,30 @@ def main() raises:
         for weight in [1,127,128,254,255]:
             round_trip(gray,0,weight)
             round_trip(gray,0xFFFFFFFF,weight)
+    var row = List[UInt32](length=257,fill=0)
+    for paper in [white,ColorToAlpha(0)]:
+        for distance in range(256):
+            for alpha in [0,1,127,128,254,255]:
+                var gray = UInt32(distance)*0x01010100 | UInt32(alpha)
+                row[0] = gray
+                var reference = paper.apply(gray,255)
+                assert paper.apply_endpoint_row(row,1) == (gray != reference)
+                assert row[0] == reference
+                var expected = List[UInt32]()
+                var changed = False
+                for j in range(distance+1):
+                    var raw = UInt32((distance << 24) | (j << 16) | ((distance-j) << 8) | alpha)
+                    if paper == white:
+                        raw ^= 0xFFFFFF00
+                    row[j] = raw
+                    var result = paper.apply(raw,255)
+                    expected.append(result)
+                    changed = changed or result != raw
+                row[distance+1] = 0xAABBCCFF
+                assert paper.apply_endpoint_row(row,distance+1) == changed
+                assert row[distance+1] == 0xAABBCCFF
+                for j in range(distance+1):
+                    assert row[j] == expected[j]
     var state = UInt32(12345)
     for i in range(10000):
         state = state*1664525+1013904223
