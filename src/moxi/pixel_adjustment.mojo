@@ -288,6 +288,10 @@ struct PixelAdjustment(Movable):
             values.append(UInt8(value))
         return values^
 
+    def finished_monochrome(self, plane: PixelPlane) -> Bool:
+        return ((self.kind == GRAYSCALE or self.kind == THRESHOLD)
+                and self._next == len(self._keys) and plane.whole_layer_edit(preserves_alpha=True))
+
     def finished_colorize(self, plane: PixelPlane) -> Optional[PixelColorize]:
         if (self.kind == COLORIZE and self._next == len(self._keys)
                 and plane.whole_layer_edit(preserves_alpha=True)):

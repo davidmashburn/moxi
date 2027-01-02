@@ -862,6 +862,12 @@ math and looks up each pixel by its rounded Rec. 709 luma. A selection
 still requires a pixel patch. Both paths preserve alpha, including
 hidden RGB in transparent pixels, and need space for undo.
 
+Whole-layer **Grayscale** and **Threshold** also take seven bytes each.
+Both use the same rounded luma as Colorize. Grayscale mixes that value
+into each channel by the chosen percentage. Threshold includes the
+cutoff in the white range. A selection still needs a pixel patch, even
+if it reaches every tile.
+
 ### Removing a paper color from a 4K scan
 
 A whole-layer **To alpha** edit stores an eight-byte recovery command.

@@ -875,8 +875,9 @@ To simplify colors in just part of an image, select it and choose
 at four. **Apply** changes the selected pixels and keeps alpha intact.
 
 **Grayscale** uses Rec. 709 luma weights. **Threshold** turns pixels white
-at or above the chosen luma (0–255) and black below it. All these effects
-preserve alpha. **Clear** reduces alpha while retaining the hidden color
+at or above the chosen luma (0–255) and black below it. Both keep alpha
+and use seven recovery bytes each when applied to the whole layer.
+With a selection, Ink saves the changed pixels. **Clear** reduces alpha while retaining the hidden color
 and requires unlocked alpha.
 
 Choose **To alpha** to lift a drawing off colored paper. Put a colored

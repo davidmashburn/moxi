@@ -9393,39 +9393,41 @@ def exercise(page, args):
     check_gradient(inverted=True)
     print("Passed detailed 4K RGB inversion, reload, undo and redo")
 
-    # Tinting the whole layer needs seven bytes independent of image size.
-    def check_cyan():
-        page.wait_for_function("""() => {
+    # Whole-layer luma commands need seven bytes independent of image size.
+    def check_luma_edit(effect):
+        page.wait_for_function("""effect => {
             const ctx = document.querySelector('canvas').getContext('2d');
             for (const x of [447,448,895,896]) {
                 for (const y of [191,192,383,384]) {
                     const gray = Math.round((2126*(x&255)+7152*((x+2*y)&255)+722*((x-y)&255))/10000);
-                    const half = Math.min(gray,255-gray)/2;
+                    const mid = effect === "Threshold" ? (gray >= 128 ? 255 : 0) : gray;
+                    const half = effect === "Colorize" ? Math.min(gray,255-gray)/2 : 0;
                     const [r,g,b,a] = ctx.getImageData(x,y+56,1,1).data;
-                    if (r !== Math.round(gray-half) || g !== Math.round(gray+half)
+                    if (r !== Math.round(mid-half) || g !== Math.round(mid+half)
                         || b !== g || a !== 255) return false;
                 }
             }
             return true;
-        }""",timeout=30000)
+        }""",arg=effect,timeout=30000)
 
-    load(PAIR)
-    click("Layers, layer 1")
-    place_png(graded_image())
-    expect(button("Pixel brush")).to_be_enabled(timeout=30000)
-    check_gradient()
-    click("Pixel brush","Adjust","Colorize")
-    expect(button("Apply")).to_be_enabled(timeout=30000)
-    check_cyan()
-    click("Apply")
-    expect(button("Adjust")).to_be_enabled(timeout=30000)
-    reload(timeout=30000)
-    check_cyan()
-    click("Undo")
-    check_gradient()
-    click("Redo")
-    check_cyan()
-    print("Passed detailed 4K Colorize preview, reload, undo and redo")
+    for effect in ("Colorize","Grayscale","Threshold"):
+        load(PAIR)
+        click("Layers, layer 1")
+        place_png(graded_image())
+        expect(button("Pixel brush")).to_be_enabled(timeout=30000)
+        check_gradient()
+        click("Pixel brush","Adjust",effect)
+        expect(button("Apply")).to_be_enabled(timeout=30000)
+        check_luma_edit(effect)
+        click("Apply")
+        expect(button("Adjust")).to_be_enabled(timeout=30000)
+        reload(timeout=30000)
+        check_luma_edit(effect)
+        click("Undo")
+        check_gradient()
+        click("Redo")
+        check_luma_edit(effect)
+        print(f"Passed detailed 4K {effect} preview, reload, undo and redo")
 
     # A detailed 4K patch would exceed the single-record limit. Compare the
     # same sampled edges through preview, replay and both history directions.

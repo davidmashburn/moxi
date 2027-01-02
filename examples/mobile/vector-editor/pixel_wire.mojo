@@ -10,6 +10,7 @@ Tags cannot be a legacy mark length (a multiple of eight).
 from std.collections import List
 from moxi.pixel_adjustment import (PixelAdjustment, COLOR_TO_ALPHA, COLORIZE, RGB_LOOKUP,
                                    SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES)
+from moxi.pixel_color import GRAYSCALE, THRESHOLD
 from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_color_to_alpha import ColorToAlpha
 from moxi.pixel_effects import LayerEffects
@@ -75,6 +76,13 @@ comptime RGB_LOOKUP_V1 = UInt8(105)
 # Two hue bytes, one saturation byte and one biased lightness byte.
 comptime COLORIZE_V1 = UInt8(106)
 comptime COLORIZE_BYTES = 7
+# Rec. 709 luma, followed by a percentage mix or an inclusive cutoff.
+# Mode, amount, upper endpoint and channel. Channel zero is encoded luma.
+comptime MONOCHROME_V1 = UInt8(107)
+comptime MONOCHROME_BYTES = 7
+comptime GRAY_MIX = UInt8(1)
+comptime BINARY_RANGE = UInt8(2)
+comptime LUMA_CHANNEL = UInt8(0)
 comptime LOOKUP_PREFIX = 4
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
@@ -357,7 +365,7 @@ def staged(data: List[UInt8]) -> Bool:
     # Keep small brush strokes on the direct path. No snapshot needed.
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
             or tag == BAKE or tag == REMOVE_COLOR_V1 or tag == RGB_LOOKUP_V1
-            or tag == COLORIZE_V1 or tag == SELECTION_CHANGE
+            or tag == COLORIZE_V1 or tag == MONOCHROME_V1 or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -509,6 +517,16 @@ struct LayerReader(Movable):
             ref source = book.planes[book.layers[layer].plane]
             self._patch = PixelPatch(source,free,False)
             self._adjustment = PixelAdjustment(self._patch.value().plane,COLOR_TO_ALPHA,0,removal=spec)
+        elif data[0] == MONOCHROME_V1:
+            if (len(data) != MONOCHROME_BYTES or book.active or book.pixel_target >= 0
+                    or not book.pixel_editable(layer) or data[6] != LUMA_CHANNEL
+                    or not ((data[3] == GRAY_MIX and data[5] == 0)
+                            or (data[3] == BINARY_RANGE and data[5] == 255))):
+                raise Error("Invalid monochrome record or layer")
+            var kind = GRAYSCALE if data[3] == GRAY_MIX else THRESHOLD
+            ref target = book.layers[layer]
+            self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
+            self._adjustment = PixelAdjustment(self._patch.value().plane,kind,Int(data[4]))
         elif data[0] == COLORIZE_V1:
             if (len(data) != COLORIZE_BYTES or book.active or book.pixel_target >= 0
                     or not book.pixel_editable(layer)):
@@ -723,6 +741,15 @@ struct PatchWriter(Movable):
             raise Error("Expected a fresh pixel writer")
         ref plane = book.planes[book.layers[book.pixel_target].plane]
         if not plane.pending_count():
+            return
+        if preview.finished_monochrome(plane):
+            comptime assert MONOCHROME_BYTES == HEADER
+            self._data[0] = MONOCHROME_V1
+            self._data[3] = GRAY_MIX if preview.kind == GRAYSCALE else BINARY_RANGE
+            self._data[4] = UInt8(preview.amount)
+            self._data[5] = 0 if preview.kind == GRAYSCALE else 255
+            self._data[6] = LUMA_CHANNEL
+            self._tile_index = plane.pending_count()
             return
         var tint = preview.finished_colorize(plane)
         if tint:

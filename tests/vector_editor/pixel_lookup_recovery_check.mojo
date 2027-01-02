@@ -1,5 +1,5 @@
-"""Bounded replay of RGB tables and Colorize, with exact patch fallback."""
-from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, LEVELS, COLORIZE
+"""Bounded replay of RGB tables, monochrome and Colorize, with exact patch fallback."""
+from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, LEVELS, COLORIZE, GRAYSCALE, THRESHOLD
 from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, TILE_SIDE
@@ -128,27 +128,43 @@ def run(split: Bool) raises:
     assert book.planes[0].sample(1,1) == 0x9F8F7F80
 
 
-def colorize() raises:
+def point_edit(kind: Int) raises:
     var book = Studio()
     var cold = Recovery()
     _ = start_layer(book,cold)
-    var tint = PixelColorize(360,100,-25)
-    var edit = PixelAdjustment(book.planes[0],COLORIZE,0,colorize=tint)
+    var tint = PixelColorize(360,100,-25) if kind == COLORIZE else PixelColorize()
+    var amount = 37 if kind == GRAYSCALE else 156 if kind == THRESHOLD else 0
+    var edit = PixelAdjustment(book.planes[0],kind,amount,colorize=tint)
     assert not edit.advance(book.planes[0],1)
     assert not edit.finished_colorize(book.planes[0])
+    assert not edit.finished_monochrome(book.planes[0])
     assert edit.advance(book.planes[0],TILES)
-    assert edit.finished_colorize(book.planes[0]).value() == tint
     var first = book.planes[0].sample(0,0)
     var second = book.planes[0].sample(0,1)
-    assert first == 0xEA0000FF and second == 0xA5000080
+    if kind == COLORIZE:
+        assert edit.finished_colorize(book.planes[0]).value() == tint
+        assert first == 0xEA0000FF and second == 0xA5000080
+    elif kind == GRAYSCALE:
+        assert first == 0x8A9FB3FF and second == 0x656F7980
+    else:
+        # Exactly at the cutoff and below it.
+        assert first == 0xFFFFFFFF and second == 0x00000080
     var writer = pixel_wire.PatchWriter(book,7)
     writer.prefer_command(book,edit)
     var data = writer.finish(book)
-    assert len(data) == 7 and data[0] == 106 and data[1] == 1 and data[2] == 1
-    assert data[3] == 104 and data[4] == 1 and data[5] == 100 and data[6] == 75
+    assert len(data) == 7 and data[1] == 1 and data[2] == 1
+    if kind == COLORIZE:
+        assert data[0] == 106 and data[3] == 104 and data[4] == 1 and data[5] == 100 and data[6] == 75
+    else:
+        assert data[0] == 107 and Int(data[3]) == (1 if kind == GRAYSCALE else 2)
+        assert Int(data[4]) == amount and Int(data[5]) == (0 if kind == GRAYSCALE else 255) and data[6] == 0
     assert book.commit_pixels()
-    assert not edit.finished_colorize(book.planes[0])
+    assert not edit.finished_colorize(book.planes[0]) and not edit.finished_monochrome(book.planes[0])
     book.undo()
+    if kind == GRAYSCALE:
+        var over = data.copy()
+        over[4] = 101
+        rejects(book,cold,over^)
     for i in range(7):
         var bad = data.copy()
         if i == 0:
@@ -160,9 +176,9 @@ def colorize() raises:
         elif i == 3:
             bad[2] = 0
         elif i == 4:
-            bad[3] += 1
+            bad[3] = 105 if kind == COLORIZE else 0
         elif i == 5:
-            bad[5] += 1
+            bad[5] = 101 if kind == COLORIZE else 1
         else:
             bad[6] = 201
         rejects(book,cold,bad^)
@@ -174,8 +190,9 @@ def colorize() raises:
     book.undo()
     book.pixel_budget += TILES*TILE_BYTES
     book.begin_pixels(1,PixelMarquee(0.5,0,WIDTH,3,False,False))
-    var partial = PixelAdjustment(book.planes[0],COLORIZE,0,colorize=tint)
-    assert partial.advance(book.planes[0],TILES) and not partial.finished_colorize(book.planes[0])
+    var partial = PixelAdjustment(book.planes[0],kind,amount,colorize=tint)
+    assert partial.advance(book.planes[0],TILES)
+    assert not partial.finished_colorize(book.planes[0]) and not partial.finished_monochrome(book.planes[0])
     var selected = pixel_wire.PatchWriter(book)
     selected.prefer_command(book,partial)
     assert selected.advance(book,TILES)
@@ -190,5 +207,7 @@ def colorize() raises:
 def main() raises:
     run(False)
     run(True)
-    colorize()
-    print("Colorize, shared and split RGB lookup replay, truncation, lock, budget, redo and feathered fallback passed")
+    point_edit(COLORIZE)
+    point_edit(GRAYSCALE)
+    point_edit(THRESHOLD)
+    print("Monochrome, Colorize, shared and split RGB lookup replay, truncation, lock, budget, redo and feathered fallback passed")
