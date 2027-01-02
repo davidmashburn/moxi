@@ -181,8 +181,8 @@ struct PixelAdjustment(Movable):
         self._light = None
         if gray_mode == GrayMode.LUMINANCE and amount:
             self._light = Optional(ArcPointer(LinearSRGB()))
-        if gaussian and kind != BLUR:
-            raise Error("Gaussian requires blur")
+        if gaussian and kind != BLUR and kind != SHARPEN:
+            raise Error("Gaussian requires blur or sharpen")
         if (not 1 <= sharpen_radius <= MAX_RADIUS
                 or (kind != SHARPEN and sharpen_radius != SHARPEN_RADIUS)):
             raise Error("Invalid sharpen radius")
@@ -244,7 +244,7 @@ struct PixelAdjustment(Movable):
             return
         if kind == BLUR or kind == SHARPEN:
             if amount:
-                self._window = BoxFilter(amount,0,gaussian) if kind == BLUR else BoxFilter(sharpen_radius,amount)
+                self._window = BoxFilter(amount,0,gaussian) if kind == BLUR else BoxFilter(sharpen_radius,amount,gaussian)
             else:
                 self._next = len(self._keys)
             return

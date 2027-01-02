@@ -44,9 +44,10 @@ def run(mode: UInt8, locked: Bool, radius: Int = 2) raises:
     cold.apply(book,pixel_wire.place(source,1))
     book.layers[1].style.alpha_locked = locked
     book.begin_pixels(1)
-    var kind = SHARPEN if mode == 3 or mode == 4 else BLUR
+    var kind = SHARPEN if mode >= 3 else BLUR
+    var gaussian = mode == 2 or mode == 5
     var amount = 200 if kind == SHARPEN else 16
-    var edit = PixelAdjustment(book.planes[0],kind,amount,gaussian=mode == 2,sharpen_radius=radius)
+    var edit = PixelAdjustment(book.planes[0],kind,amount,gaussian=gaussian,sharpen_radius=radius)
     assert not edit.advance(book.planes[0],1)
     assert not edit.finished_filter(book.planes[0])
     while not edit.advance(book.planes[0],3):
@@ -67,7 +68,7 @@ def run(mode: UInt8, locked: Bool, radius: Int = 2) raises:
     var data = writer.finish(book)
     assert len(data) == 7 and data[0] == 109 and data[1] == 1 and data[2] == 1
     assert data[3] == mode and Int(data[4]) == amount and data[5] == UInt8(locked)
-    assert Int(data[6]) == (radius if mode == 4 else 0)
+    assert Int(data[6]) == (radius if mode >= 4 else 0)
     assert book.commit_pixels()
     assert not edit.finished_filter(book.planes[0])
     book.undo()
@@ -82,7 +83,7 @@ def run(mode: UInt8, locked: Bool, radius: Int = 2) raises:
         elif i == 3:
             bad[2] = 255
         elif i == 4:
-            bad[3] = 5
+            bad[3] = 6
         elif i == 5:
             bad[4] = 0
         elif i == 6:
@@ -90,13 +91,18 @@ def run(mode: UInt8, locked: Bool, radius: Int = 2) raises:
         elif i == 7:
             bad[5] ^= 1
         else:
-            bad[6] = 0 if mode == 4 else 1
+            bad[6] = 0 if mode >= 4 else 1
         rejects(book,cold,bad^)
     for invalid in [0,2,17,255]:
         var bad = data.copy()
         bad[3] = 4
         bad[6] = UInt8(invalid)
         rejects(book,cold,bad^)
+        if invalid != 2:
+            var wrong = data.copy()
+            wrong[3] = 5
+            wrong[6] = UInt8(invalid)
+            rejects(book,cold,wrong^)
 
     # An allocation failure after sealing earlier blocks must retain redo.
     var budget = book.pixel_budget
@@ -119,7 +125,7 @@ def run(mode: UInt8, locked: Bool, radius: Int = 2) raises:
     book.undo()
 
     book.begin_pixels(1,PixelMarquee(0.5,0,WIDTH,HEIGHT,False,False))
-    var partial = PixelAdjustment(book.planes[0],kind,amount,gaussian=mode == 2,sharpen_radius=radius)
+    var partial = PixelAdjustment(book.planes[0],kind,amount,gaussian=gaussian,sharpen_radius=radius)
     assert partial.advance(book.planes[0],100)
     assert not partial.finished_filter(book.planes[0])
     var selected = pixel_wire.PatchWriter(book)
@@ -142,4 +148,6 @@ def main() raises:
     for locked in [True,False]:
         run(4,locked,1)
         run(4,locked,16)
+        for radius in [1,2,16]:
+            run(5,locked,radius)
     print("Sparse box, Gaussian and sharpen recovery, lock, budget, redo and feathered fallback passed")

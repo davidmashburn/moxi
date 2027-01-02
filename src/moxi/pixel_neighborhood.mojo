@@ -116,8 +116,6 @@ struct BoxFilter(Movable):
             raise Error("Invalid box filter")
         self._gaussian = None
         if gaussian:
-            if sharpen:
-                raise Error("Gaussian requires blur")
             self._gaussian = _Gaussian(radius)
         self._radius = radius
         self._sharpen = sharpen
@@ -174,7 +172,7 @@ struct BoxFilter(Movable):
                     var old = self._pixels[(y-box.y+r)*stride+r+i]
                     var total = blur.sample((y-box.y)*width+i,width)
                     var weight = Int(self._weights[i]) if level < 0 else level
-                    var color = filter_color(old,total,blur.mass,weight,locked,0)
+                    var color = filter_color(old,total,blur.mass,weight,locked,self._sharpen)
                     self._row[i] = color
                     changed = changed or old != color
                 if changed:

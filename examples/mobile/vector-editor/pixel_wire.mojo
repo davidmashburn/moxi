@@ -97,6 +97,7 @@ comptime BOX_BLUR = UInt8(1)
 comptime GAUSSIAN_BLUR = UInt8(2)
 comptime SHARPEN_5X5 = UInt8(3)
 comptime SHARPEN_AREA = UInt8(4)
+comptime GAUSSIAN_SHARPEN = UInt8(5)
 comptime LOOKUP_PREFIX = 4
 comptime BAKE = UInt8(100)
 comptime EFFECT_CHANGE = UInt8(99)
@@ -539,17 +540,18 @@ struct LayerReader(Movable):
                 raise Error("Invalid neighborhood filter or layer")
             var mode = data[3]
             var radius = SHARPEN_RADIUS
-            if mode == SHARPEN_AREA:
+            if mode == SHARPEN_AREA or mode == GAUSSIAN_SHARPEN:
                 radius = Int(data[6])
-                if radius == SHARPEN_RADIUS or not 1 <= radius <= MAX_RADIUS:
+                if (mode == SHARPEN_AREA and radius == SHARPEN_RADIUS) or not 1 <= radius <= MAX_RADIUS:
                     raise Error("Invalid sharpen radius record")
             elif data[6] or (mode != BOX_BLUR and mode != GAUSSIAN_BLUR and mode != SHARPEN_5X5):
                 raise Error("Invalid neighborhood filter mode")
-            var kind = SHARPEN if mode == SHARPEN_5X5 or mode == SHARPEN_AREA else BLUR
+            var kind = BLUR if mode == BOX_BLUR or mode == GAUSSIAN_BLUR else SHARPEN
+            var gaussian = mode == GAUSSIAN_BLUR or mode == GAUSSIAN_SHARPEN
             ref target = book.layers[layer]
             self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
             self._adjustment = PixelAdjustment(self._patch.value().plane,kind,Int(data[4]),
-                                               gaussian=mode == GAUSSIAN_BLUR,sharpen_radius=radius)
+                                               gaussian=gaussian,sharpen_radius=radius)
         elif data[0] == MONOCHROME_V1:
             if (len(data) != MONOCHROME_BYTES or book.active or book.pixel_target >= 0
                     or not book.pixel_editable(layer)
@@ -796,8 +798,8 @@ struct PatchWriter(Movable):
             if preview.kind == SHARPEN:
                 # Preserve the original bytes for the default 5 × 5 window.
                 self._data[3] = SHARPEN_5X5
-                if preview.sharpen_radius != SHARPEN_RADIUS:
-                    self._data[3] = SHARPEN_AREA
+                if preview.gaussian or preview.sharpen_radius != SHARPEN_RADIUS:
+                    self._data[3] = GAUSSIAN_SHARPEN if preview.gaussian else SHARPEN_AREA
                     self._data[6] = UInt8(preview.sharpen_radius)
             else:
                 self._data[3] = GAUSSIAN_BLUR if preview.gaussian else BOX_BLUR

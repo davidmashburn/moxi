@@ -623,7 +623,8 @@ struct PixelJob(Movable):
                           "Mixer · ",level_tools.name(self.level_channel)," output")
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
-                      "Gaussian blur" if effect.gaussian else adjustment_label(effect.kind)," ",
+                      ("Gaussian blur" if effect.kind == adjust.BLUR else "Unsharp mask")
+                      if effect.gaussian else adjustment_label(effect.kind)," ",
                       String(gray.name(effect.gray_mode)," ",effect.amount,"%") if effect.kind == adjust.GRAYSCALE else
                       String(effect.amount,"% · ",effect.sharpen_radius," px") if effect.kind == adjust.SHARPEN else
                       cutoff.summary(effect.amount,effect.threshold) if effect.kind == adjust.THRESHOLD else
@@ -801,7 +802,9 @@ struct PixelJob(Movable):
         elif kind == adjust.SHARPEN and id == SHARPEN_SIZE:
             radius = 1+Int(h.clamp(value,0,1)*Float32(MAX_RADIUS-1)+0.5)
             amount = self.effect.value().amount
-        elif kind == adjust.BLUR and id == GAUSSIAN:
+            gaussian = self.effect.value().gaussian
+        elif (kind == adjust.BLUR or kind == adjust.SHARPEN) and id == GAUSSIAN:
+            radius = self.effect.value().sharpen_radius
             amount = self.effect.value().amount
             gaussian = not self.effect.value().gaussian
         elif kind == adjust.POSTERIZE and (id == FEWER_LEVELS or id == MORE_LEVELS):
@@ -1047,8 +1050,9 @@ struct PixelJob(Movable):
             comptime assert cutoff.LAST < gray.OPEN
             var end = Float32(48 if poster else 84 if effect.kind == adjust.THRESHOLD else
                               104 if effect.kind == adjust.GRAYSCALE or effect.kind == adjust.BLUR else 0)
-            if effect.kind == adjust.BLUR:
-                h.button(GAUSSIAN,left+rail-100,bottom-44,100,44,"Gaussian","",h.STYLE_TOOL,
+            var toggle = Float32(80 if effect.kind == adjust.SHARPEN and rail < 472 else 100)
+            if effect.kind == adjust.BLUR or effect.kind == adjust.SHARPEN:
+                h.button(GAUSSIAN,left+rail-toggle,bottom-44,toggle,44,"Gaussian","",h.STYLE_TOOL,
                          accent if effect.gaussian else panel,chrome if effect.gaussian else paper,14)
                 h.control_state(GAUSSIAN,not self.writer,effect.gaussian)
             if effect.kind == adjust.GRAYSCALE:
@@ -1065,15 +1069,17 @@ struct PixelJob(Movable):
             var label = adjustment_amount(effect)
             if effect.kind == adjust.SHARPEN:
                 # Keep both sliders available while refining an edge.
-                var wide = rail >= 472
+                var available = rail-toggle-4
+                var wide = available >= 472
                 var size = String("Radius " if wide else "",effect.sharpen_radius," px")
                 if wide:
                     label = String("Strength ",effect.amount,"%")
-                inset = Float32(114 if wide else 60)
-                end = rail/2+4
-                var right = left+end
+                inset = Float32(114 if wide else 52)
+                var half = available/2-4
+                end = rail-half
+                var right = left+half+8
                 h.text(5,right+6,bottom-44,inset-6,44,size,14,color=paper)
-                h.slider(SHARPEN_SIZE,right+inset,bottom-44,rail-end-inset,44,"Sharpen radius",
+                h.slider(SHARPEN_SIZE,right+inset,bottom-44,half-inset,44,"Sharpen radius",
                          Float32(effect.sharpen_radius-1)/Float32(MAX_RADIUS-1),accent,panel)
                 h.control_state(SHARPEN_SIZE,not self.writer,False)
             h.text(4,left+Float32(54 if poster else 6),bottom-44,Float32(76 if poster else inset-6),44,

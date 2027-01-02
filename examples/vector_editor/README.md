@@ -978,6 +978,10 @@ pixels. Both modes soften the outline unless alpha is locked.
 Try 1 px for fine lines and a wider radius for broad edges. **Strength**
 adds up to 200% of the difference between each pixel and the average
 in the surrounding square. The default 2 px radius gives a 5×5 square.
+Turn on **Gaussian** for an unsharp mask. It gives nearby pixels more
+weight in that average, concentrating the contrast boost closer to edges.
+Toggle it to compare at the same radius and strength. Switching to
+another adjustment resets the choice.
 On narrow screens the percentage controls strength and the px value
 controls radius.
 

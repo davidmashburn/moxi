@@ -205,15 +205,16 @@ def neighborhoods() raises:
     # Strength and radius are independent. Include the one-pixel
     # step to a missing tile and a feathered selection across the seam.
     for r in range(1,17):
-        for strength in [23,200]:
-            plane.begin(alpha_locked=strength == 23,selection=PixelMarquee(51,51,70,68,True,True,4))
-            var sharp = PixelAdjustment(plane,adjust.SHARPEN,strength,sharpen_radius=r)
-            assert sharp.advance(plane,12)
-            for y in [52,60,63,64,68]:
-                for x in [51,52,56,60,63,64,65,68]:
-                    assert plane.sample(x,y) == reference(plane,x,y,adjust.SHARPEN,strength,
-                                                          strength == 23,sharpen_radius=r)
-            plane.cancel()
+        for gaussian in [False,True]:
+            for strength in [23,200]:
+                plane.begin(alpha_locked=strength == 23,selection=PixelMarquee(51,51,70,68,True,True,4))
+                var sharp = PixelAdjustment(plane,adjust.SHARPEN,strength,gaussian=gaussian,sharpen_radius=r)
+                assert sharp.advance(plane,12)
+                for y in [52,60,63,64,68]:
+                    for x in [51,52,56,60,63,64,65,68]:
+                        assert plane.sample(x,y) == reference(plane,x,y,adjust.SHARPEN,strength,
+                                                              strength == 23,gaussian=gaussian,sharpen_radius=r)
+                plane.cancel()
     for invalid in [-1,0,17,255]:
         var rejected = False
         try:
@@ -244,7 +245,7 @@ def neighborhoods() raises:
                 plane.cancel()
     var refused = False
     try:
-        _ = PixelAdjustment(plane,adjust.SHARPEN,100,gaussian=True)
+        _ = PixelAdjustment(plane,adjust.GRAYSCALE,100,gaussian=True)
     except:
         refused = True
     assert refused

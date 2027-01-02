@@ -165,6 +165,7 @@ def main() raises:
     filters(False,False)
     filters(True,False)
     filters(False,True)
+    filters(True,True)
     print("Passed visible blur spread, Gaussian and sharpen priority, mid-batch pan and exact final pixels")
     picking()
     divider()

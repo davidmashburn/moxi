@@ -1028,9 +1028,10 @@ every tile.
 
 Whole-layer **Blur** and **Sharpen** use seven bytes per edit too. The
 record identifies the layer, format, filter, settings and alpha lock.
-Sharpen keeps the original command at its default 2 px radius. A separate
-mode stores any other radius alongside strength in the same seven bytes.
-Older readers reject the new mode. Gaussian weights are fixed integers
+Box sharpening keeps the original command at its default 2 px radius.
+A separate mode stores other radii alongside strength. Gaussian sharpening
+always stores both values, including at 2 px. Readers reject modes they
+don’t recognize. Gaussian weights are fixed integers
 for each radius from 1 to 16.
 On reopening, each batch samples the original pixels, even where a
 neighboring tile already has a new version. The editor swaps in the
