@@ -1296,6 +1296,69 @@ def exercise(page, args):
     assert export() == slid
     print("Passed lettering fit, seam, upright, slide, pen cancel and recovery")
 
+    # Optional Latin kerning changes advances, never the outline shapes.
+    load(LEAF)
+    click("Brushes, Ink","Shape","Type")
+    field.fill("AVTo")
+    expect(button("Kerning")).to_have_attribute("aria-pressed","false")
+    click("Use outlines")
+    drag(240,210,230,330)
+    plain = paths(export())[1].split("M")[1:]
+    click("Undo","Text","Kerning")
+    expect(button("Kerning")).to_have_attribute("aria-pressed","true")
+    click("Use outlines")
+    drag(240,210,230,330)
+    kerned = export("kerning")
+    contours = paths(kerned)[1].split("M")[1:]
+    assert len(plain) == len(contours) == 6
+    # A has two contours, V and T one each, o two. AV removes 100
+    # units before V and To removes another 70 before the final o.
+    for before,after,shift in zip(plain,contours,[0,0,100,100,170,170]):
+        a,b = numbers(before),numbers(after)
+        check_close(b[::2],[x-shift*.096 for x in a[::2]])
+        check_close(b[1::2],a[1::2])
+    click("Undo","Text")
+    page.set_viewport_size(dict(width=320,height=568))
+    expect(button("Kerning")).to_have_attribute("aria-pressed","true")
+    for name in ("Cancel","Kerning","Use outlines"):
+        expect(button(name)).to_be_in_viewport(ratio=1)
+        assert button(name).bounding_box()["width"] >= 44
+    capture("kerning-compact")
+    click("Kerning")
+    field.fill("Test")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    drag(240,210,230,330)
+    assert paths(export())[1] == paths(kerned)[1]
+    reload()
+    assert paths(export())[1] == paths(kerned)[1]
+
+    # A 235-unit guide fits the kerned line only. Fit then scales
+    # it from 96 to 100, preserving every original contour.
+    load(SVG+b'<path fill="none" stroke="#135684" stroke-width="3" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M170 420H405"/></svg>')
+    short_guide = export()
+    click("Edit")
+    page.mouse.click(170,476)
+    click("Path","Type")
+    field.fill("AVTo")
+    click("Use outlines")
+    expect(button("Add")).to_be_disabled()
+    click("Text","Kerning","Use outlines")
+    expect(button("Add")).to_be_enabled()
+    click("Fit","Left","Add")
+    fitted_svg = export()
+    fitted = numbers(paths(fitted_svg)[1])
+    base = numbers(paths(kerned)[1])
+    check_close(fitted[::2],[170+(x-230)*100/96 for x in base[::2]])
+    check_close(fitted[1::2],[420+(y-274)*100/96 for y in base[1::2]])
+    reload()
+    assert export() == fitted_svg
+    click("Undo")
+    assert export() == short_guide
+    expect(button("Undo")).to_be_disabled()
+    print("Passed kerning, compact cancel, path fit and recovery")
+
     # Carry editable geometry between independent drawings through a local stamp.
     tile = (SVG + b'<rect fill="#125e98" x="100" y="100" width="100" height="50"/>'
             b'<rect fill="#eb7740" x="200" y="100" width="50" height="50"/></svg>')
