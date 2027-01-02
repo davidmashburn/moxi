@@ -3,7 +3,7 @@
 The source advances and control points use thousandths of an em. Keep this
 temporary layout independent of page scale and of the document's undo log.
 """
-from .lettering_data import EXTRA_LETTERS, LETTER_INDEX, LETTER_SHAPES
+from .lettering_data import EXTRA_LETTERS, KERN_INDEX, KERN_PAIRS, KERN_ROWS, LETTER_INDEX, LETTER_SHAPES
 from .bezier import BezierPath
 from .svg_import import import_svg_path, SvgImportTransform
 from .studio import MAX_PATH_KNOTS
@@ -44,6 +44,43 @@ def _digits(bytes: Span[UInt8, _], start: Int, count: Int) -> Int:
     for i in range(start,start+count):
         value = value*10+Int(bytes[i])-48
     return value
+
+
+def _kern(left: Int, right: Int) -> Int:
+    # Each consecutive row is sorted by right glyph. Both IDs are
+    # table indices, independent of the host's fonts.
+    var index = StringSlice(KERN_INDEX)
+    var pairs = StringSlice(KERN_PAIRS)
+    var lo = _digits(index.as_bytes(),left*7,4)
+    var hi = lo+_digits(index.as_bytes(),left*7+4,3)
+    while lo < hi:
+        var mid = (lo+hi)//2
+        var key = _digits(pairs.as_bytes(),mid*6,3)
+        if key == right:
+            return _digits(pairs.as_bytes(),mid*6+3,3)-500
+        if key < right:
+            lo = mid+1
+        else:
+            hi = mid
+    return 0
+
+
+def _pair_advance(rows: List[Int], i: Int, soft: Int) -> Int:
+    # Keep the existing visible soft hyphen. Latin pair matching skips
+    # it on the right. Only the first in a run can start its own pair.
+    var left = rows[i]
+    if left == soft and i > 0:
+        if rows[i-1] == soft:
+            return 0
+        # The second half of the index stores soft hyphen adjustments
+        # for pairs that the preceding glyph did not consume.
+        left = KERN_ROWS+rows[i-1]
+    var j = i+1
+    while j < len(rows) and rows[j] == soft:
+        j += 1
+    if j == len(rows):
+        return 0
+    return _kern(left,rows[j])
 
 
 @fieldwise_init
@@ -105,20 +142,25 @@ struct Lettering(Movable):
         return result^
 
 
-def lettering(text: String, tracking: Int = 0) raises -> Lettering:
+def lettering(text: String, tracking: Int = 0, kerning: Bool = False) raises -> Lettering:
     if not TRACK_MIN <= tracking <= TRACK_MAX or text.byte_length() > MAX_LETTERS*4:
         raise Error("Lettering limits")
     var index = StringSlice(LETTER_INDEX)
     var shapes = StringSlice(LETTER_SHAPES)
     var line = Lettering()
+    var rows = List[Int](capacity=MAX_LETTERS)
     for c in text.codepoints():
         var row = glyph_index(ord(String(c)))
-        if row < 0 or len(line.letters) >= MAX_LETTERS:
+        if row < 0 or len(rows) >= MAX_LETTERS:
             raise Error("Missing glyph or too many letters")
+        rows.append(row)
+    var soft = glyph_index(0xAD)
+    for i in range(len(rows)):
+        var row = rows[i]
         var begin = _digits(index.as_bytes(),6*row,6)
         var end = _digits(index.as_bytes(),6*row+6,6)-1
         var advance = _digits(shapes.as_bytes(),begin,4)
-        var origin = line.advance+(tracking if len(line.letters) else 0)
+        var origin = line.advance+(tracking if i else 0)
         var first = line.path.count()
         if end > begin+4:
             var data = String(from_utf8=shapes.as_bytes()[begin+4:end])
@@ -127,6 +169,8 @@ def lettering(text: String, tracking: Int = 0) raises -> Lettering:
             _append(line.path,glyph)
         line.letters.append(Letter(first,line.path.count(),origin,advance))
         line.advance = origin+advance
+        if kerning:
+            line.advance += _pair_advance(rows,i,soft)
     var n = line.path.count()
     if not n:
         raise Error("No visible letters")

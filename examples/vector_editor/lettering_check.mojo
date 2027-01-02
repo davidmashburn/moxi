@@ -17,6 +17,49 @@ def reject(text: String, tracking: Int = 0) raises:
     assert rejected
 
 
+def check_kerning() raises:
+    # HarfBuzz default Latin kern advances in the pinned font. Tracking
+    # adds a separate gap and the final letter never gets an extra gap.
+    var plain = lettering("AVTo")
+    var line = lettering("AVTo",kerning=True)
+    assert plain.advance == 2515 and line.advance == 2345
+    assert line.letters[0].origin == 0 and line.letters[1].origin == 618
+    assert line.letters[2].origin == 1298 and line.letters[3].origin == 1831
+    assert line.path.count() == plain.path.count()
+    for i in range(len(line.letters)):
+        var letter = line.letters[i]
+        var shift = Float64(letter.origin-plain.letters[i].origin)
+        for j in range(letter.first,letter.end):
+            var k = line.path._knots[j]
+            var p = plain.path._knots[j]
+            assert k.x == p.x+shift and k.in_x == p.in_x+shift and k.out_x == p.out_x+shift
+            assert k.y == p.y and k.loop == p.loop
+    var soft = lettering(String("T",chr(0xAD),chr(0xAD),"o"),kerning=True)
+    assert soft.letters[1].origin == 533 and soft.letters[3].origin == 1163
+    assert soft.advance == 1677
+    assert lettering(String("+",chr(0xAD),"o"),kerning=True).letters[2].origin == 1045
+    assert lettering(String(chr(0xAD),chr(0xAD),"o"),kerning=True).letters[2].origin == 640
+    assert lettering(String("T",chr(0xAD)),kerning=True).advance == 918
+    var accent = lettering("ÀV’;Tó",25,True)
+    var expected = [618,720,245,245,533,514]
+    var x = 0
+    for i in range(6):
+        assert accent.letters[i].origin == x+25*i
+        x += expected[i]
+    assert accent.advance == x+125
+    var path = BezierPath()
+    path.append_line(0,10)
+    path.append_line(235,10)
+    var guide = LetterGuide(path)
+    assert guide.fits(line,100) and not guide.fits(plain,100)
+    assert guide.fit_size(line,8,320) == 100
+    var along = guide.place(line,100,Baseline.CENTER)
+    var flat = line.placed(117.5,10,100,Baseline.CENTER)
+    for j in range(flat.count()):
+        assert abs(along._knots[j].x-flat._knots[j].x) < 1e-9
+        assert abs(along._knots[j].y-flat._knots[j].y) < 1e-9
+
+
 def check_guide() raises:
     var path = BezierPath()
     path.append_line(0,10)
@@ -143,6 +186,7 @@ def check_guide() raises:
 
 
 def main() raises:
+    check_kerning()
     check_guide()
     var repertoire = String()
     for code in range(33,127):

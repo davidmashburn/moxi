@@ -16,6 +16,78 @@ EXTRA = "–—‘’“”…•™€"
 DIGEST = "3a5f3f26f40d5698b3c62dd085d48d6663696a3f80825aab8b553d5097518e8c"
 
 
+def kerning(font, codes):
+    """Expand the pinned font's default Latin x-advance lookups on our alphabet."""
+    cmap = font.getBestCmap()
+    glyphs = [cmap[code] for code in codes]
+    table = font["GPOS"].table
+    latin = next(s.Script for s in table.ScriptList.ScriptRecord if s.ScriptTag == "latn")
+    features = [table.FeatureList.FeatureRecord[i] for i in latin.DefaultLangSys.FeatureIndex]
+    indices = next(f.Feature.LookupListIndex for f in features if f.FeatureTag == "kern")
+    lookups = [table.LookupList.Lookup[i] for i in indices]
+    for lookup in lookups:
+        assert lookup.LookupType == 2 and lookup.LookupFlag == 8  # PairPos, ignore marks
+        for sub in lookup.SubTable:
+            assert sub.Format in (1, 2) and sub.ValueFormat1 == 4 and sub.ValueFormat2 == 0
+
+    def adjustment(lookup, left, right):
+        # The first matching subtable wins within each lookup. A zero
+        # value is a match too. Separate lookups accumulate.
+        for sub in lookup.SubTable:
+            if left not in sub.Coverage.glyphs:
+                continue
+            if sub.Format == 1:
+                pairs = sub.PairSet[sub.Coverage.glyphs.index(left)]
+                for pair in pairs.PairValueRecord:
+                    if pair.SecondGlyph == right:
+                        return pair.Value1.XAdvance
+            else:
+                i = sub.ClassDef1.classDefs.get(left, 0)
+                j = sub.ClassDef2.classDefs.get(right, 0)
+                return sub.Class1Record[i].Class2Record[j].Value1.XAdvance
+        return None
+
+    classes = font["GDEF"].table.GlyphClassDef.classDefs
+    assert not any(classes.get(glyph) == 3 for glyph in glyphs)
+    rows = []
+    fallback = []
+    soft = cmap[0xAD]
+    assert indices == [0, 3]
+    assert any(sub.Format == 2 and soft in sub.Coverage.glyphs for sub in lookups[0].SubTable)
+    assert all(soft not in sub.Coverage.glyphs for sub in lookups[1].SubTable)
+    for left in glyphs:
+        row = []
+        skipped = []
+        for j, right in enumerate(glyphs):
+            # Soft hyphen is the sole default-ignorable in this alphabet.
+            if codes[j] == 0xAD:
+                continue
+            first = adjustment(lookups[0], left, right)
+            value = (first or 0) + (adjustment(lookups[1], left, right) or 0)
+            # A match (even zero) consumes intervening soft hyphens.
+            # Otherwise the first soft hyphen can itself start a pair.
+            if first is None and (extra := adjustment(lookups[0], soft, right)):
+                skipped.append((j, extra))
+            if value:
+                row.append((j, value))
+        rows.append(tuple(row))
+        fallback.append(tuple(skipped))
+    # Many accented letters share a row. Store each sparse row just once
+    # and keep a fixed-width offset and count per left glyph.
+    offsets = {}
+    index = []
+    entries = []
+    for row in rows + fallback:
+        if row not in offsets:
+            offsets[row] = len(entries)
+            for j, value in row:
+                assert j < 1000 and -500 <= value < 500
+                entries.append(f"{j:03}{value+500:03}")
+        assert len(row) < 1000 and len(entries) < 10000
+        index.append(f"{offsets[row]:04}{len(row):03}")
+    return "".join(index), "".join(entries)
+
+
 def generate():
     if sha256(FONT.read_bytes()).hexdigest() != DIGEST:
         raise ValueError("Unexpected source font. Review metrics and licensing first.")
@@ -26,7 +98,9 @@ def generate():
     lines = []
     offsets = [0]
     # Printable ASCII and Latin-1, Latin Extended-A, and common punctuation.
-    for code in [*range(32, 127), *range(160, 384), *map(ord, EXTRA)]:
+    codes = [*range(32, 127), *range(160, 384), *map(ord, EXTRA)]
+    kern_index, kern_pairs = kerning(font, codes)
+    for code in codes:
         glyph = glyphs[cmap[code]]
         pen = SVGPathPen(glyphs)
         glyph.draw(pen)
@@ -46,6 +120,9 @@ Distributed under SIL Open Font License 1.1. See assets/math/OFL.txt.
 
 comptime EXTRA_LETTERS = "{EXTRA}"
 comptime LETTER_INDEX = "{table}"
+comptime KERN_ROWS = {len(codes)}
+comptime KERN_INDEX = "{kern_index}"
+comptime KERN_PAIRS = "{kern_pairs}"
 comptime LETTER_SHAPES = """{''.join(lines)}"""
 '''
 
