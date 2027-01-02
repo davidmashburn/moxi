@@ -1144,7 +1144,7 @@ struct CloneTool(ImplicitlyCopyable):
         return self.alignment == ALIGNED
 
     def sources(self) -> Bool:
-        return self.active and self.method != HEAL and self.layers.available
+        return self.active and self.layers.available
 
     def reset_source(mut self):
         self.alignment = RESTART
@@ -1193,10 +1193,7 @@ struct CloneTool(ImplicitlyCopyable):
     def select(mut self, id: Int):
         if id == self.method:
             return
-        if self.layers.other() and id == HEAL:
-            self.layers.source = self.layers.target
-            self.reset_source()
-        elif self.alignment == REGISTERED:
+        if self.alignment == REGISTERED:
             # Leaving Registered requires a new sample point.
             self.reset_source()
         if id == FIXED:
@@ -2071,8 +2068,16 @@ struct PixelTools(Movable):
             if self.clone.fixed():
                 self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing)
             elif self.clone.method == HEAL:
-                self.heal = OwnedPointer(PixelHeal(self.diameter,UInt8(self.alpha),self.stroke.offset_x,
-                                                   self.stroke.offset_y,self.hardness))
+                # Keep the crosshair and Aligned offset in page coordinates.
+                # Only the healing brush needs a local-to-local translation.
+                var dx = self.stroke.offset_x
+                var dy = self.stroke.offset_y
+                if self.clone.layers.other():
+                    _ = self.clone.layers.source_plane(book)
+                    var source = book.layers[self.clone.layers.source].origin
+                    dx += origin.x-source.x
+                    dy += origin.y-source.y
+                self.heal = OwnedPointer(PixelHeal(self.diameter,UInt8(self.alpha),dx,dy,self.hardness))
         else:
             self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,
                                            (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase,
@@ -2090,7 +2095,11 @@ struct PixelTools(Movable):
             self.smudge.value()[].draw(book.planes[plane],x,y,point.pressure)
             return
         if self.heal:
-            self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
+            if self.clone.layers.other():
+                var src = self.clone.layers.source_plane(book)
+                self.heal.value()[].draw_from(book.planes,plane,src,x,y,point.pressure)
+            else:
+                self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
         elif self.tips and self.stroke.fixed() and self.clone.layers.other():
             var src = self.clone.layers.source_plane(book)
             self.tips.value().draw_from(book.planes,plane,src,x,y,point.pressure)
@@ -2122,7 +2131,12 @@ struct PixelTools(Movable):
             self.smudge.value()[].finish(book.planes[book.layers[book.pixel_target].plane])
             self.smudge = None
         if self.heal:
-            self.heal.value()[].finish(book.planes[book.layers[book.pixel_target].plane])
+            var plane = book.layers[book.pixel_target].plane
+            if self.clone.layers.other():
+                var src = self.clone.layers.source_plane(book)
+                self.heal.value()[].finish_from(book.planes,plane,src)
+            else:
+                self.heal.value()[].finish(book.planes[plane])
             self.heal = None
         # Encode before publishing so an oversize stroke leaves redo intact.
         var record = pixel_wire.encode(book)
