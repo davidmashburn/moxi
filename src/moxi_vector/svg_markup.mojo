@@ -1,6 +1,8 @@
 """Streaming lexical subset for ordinary SVG. No DTD, entity or resource handling."""
 from .drawing_svg import DrawingSvgSource, DrawingSvgLimits, _Reader
-from .svg_png import PngData
+from .svg_image_data import ImageData
+from moxi.image_stream import ImageStream
+from moxi.jpeg import decode_jpeg
 from moxi.pixel_tiles import PixelPlane
 from moxi.png import read_png
 from .svg_import import SVG_IMPORT_MAX_PATH_BYTES
@@ -87,6 +89,22 @@ struct Markup[R: DrawingSvgSource](Movable):
             self.advance()
         return String(from_utf8=data[:])
 
+    def _image(mut self, quote: Int, budget: Int) raises -> PixelPlane:
+        for byte in String("data:image/").as_bytes():
+            self.take(Int(byte))
+        var jpeg = self.c == ord("j")
+        var suffix = String("jpeg;base64" if jpeg else "png;base64")
+        for byte in suffix.as_bytes():
+            self.take(Int(byte))
+        if self.c != 44:
+            raise Error("Expected inline SVG image data")
+        # The stream starts just after the comma. Require the declared
+        # decoder to validate the signature and read to the closing quote.
+        var data = ImageData(self.stream,quote)
+        if jpeg:
+            return decode_jpeg(ImageStream(data^),budget)
+        return read_png(data^,budget)
+
     def attributes(mut self, declaration: Bool = False, pixel_budget: Int = -1) raises -> Attributes:
         var result = Attributes()
         while self.space() and _start(self.c):
@@ -103,12 +121,7 @@ struct Markup[R: DrawingSvgSource](Movable):
             if pixel_budget >= 0 and (key == "href" or key.endswith(":href")):
                 if self.picture:
                     raise Error("Ambiguous SVG image reference")
-                for byte in String("data:image/png;base64").as_bytes():
-                    self.take(Int(byte))
-                if self.c != 44:
-                    raise Error("Expected inline SVG image data")
-                # The PNG reader consumes the closing quote before returning.
-                self.picture = read_png(PngData(self.stream,quote),pixel_budget)
+                self.picture = self._image(quote,pixel_budget)
                 self.advance()
                 result.keys.append(key^)
                 result.values.append(String())

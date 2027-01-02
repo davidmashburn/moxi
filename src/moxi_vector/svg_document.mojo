@@ -484,7 +484,7 @@ def read_ordinary[R: DrawingSvgSource](var source: R, precision: PaintAlpha = Pa
 
 def read_artwork[R: DrawingSvgSource](var source: R, precision: PaintAlpha = PaintAlpha.EXACT,
                                       max_decoded_bytes: Int = PIXEL_BUDGET) raises -> DrawingSvgDocument:
-    """Accept pixel-aligned PNG data images as well as ordinary vector content."""
+    """Accept pixel-aligned PNG and JPEG data images as well as ordinary vector content."""
     return _read(source^,precision,max_decoded_bytes)
 
 

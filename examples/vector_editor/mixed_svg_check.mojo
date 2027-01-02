@@ -189,6 +189,33 @@ def scaled_images(image: String, empty: String) raises:
         assert reduced.studio.planes[0].sample(0,y) == 0x0055AAFF
 
 
+def embedded_jpeg(image: String) raises:
+    # tests/jpeg_fixtures.py, 8x16 grayscale blocks at 32 and 224.
+    # Orientation 6 rotates the lower block to the left before fitting.
+    var jpeg = String(
+        "/9j/4QBARXhpZgAASUkqAAgAAAACABIBAwABAAAABgAAAGmHBAABAAAAJgAAAAAAAAABAAGg",
+        "AwABAAAAAQAAAAAAAAD/2wBDAAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+        "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAj/wAALCAAQAAgBAREA/8QAMwAAAAAMAAAA",
+        "AAAAAAAAAAAAAAECAwQFBgcICQoLEAADAAAAAAAAAAAAAAAAAAAAAfD/2gAIAQEAAD8Ac+Rg",
+        "H//Z")
+    var prefix = String("data:image/jpeg;base64,")
+    var photo = String('<image xmlns:l="http://www.w3.org/1999/xlink" l:href="',prefix,
+                       jpeg,'" width="32" height="32"/>')
+    reject(photo,2*TILE_BYTES-1)
+    reject(String(image,photo),3*TILE_BYTES-1)
+    var doc = read_artwork(source(String(image,photo,BOX)),max_decoded_bytes=3*TILE_BYTES)
+    assert doc.studio.pixel_count == 2 and doc.studio.marks[0].layer == 3
+    assert doc.studio.layers[2].origin == PixelOrigin(0,8)
+    ref plane = doc.studio.planes[1]
+    assert plane.width == 32 and plane.height == 16
+    assert plane.sample(0,0) == 0xE0E0E0FF and plane.sample(31,15) == 0x202020FF
+    reject(photo.replace(prefix,PREFIX))
+    reject(photo.replace(prefix,"data:image/jpg;base64,"))
+    reject(photo.replace(jpeg,jpeg+"AAAA"))
+    reject(photo.replace("H//Z",""))
+    reject(photo.replace("H//Z","H//Z="))
+
+
 def images() raises:
     var image = String('<image width="1" height="1" href="',PREFIX,COLOR,'"/>')
     var empty = image.replace(COLOR,CLEAR)
@@ -220,6 +247,7 @@ def images() raises:
     reject(image.replace("href=","xmlns:l='urn:wrong' l:href="))
     reject(image.replace("href=",String("xmlns:l='http://www.w3.org/1999/xlink' l:href='",PREFIX,COLOR,"' href=")))
     reject(image.replace("width=", "x='0.5' width="))
+    embedded_jpeg(image)
     scaled_images(image,empty)
     reject(image.replace("width=", "transform='scale(-2)' width="))
     reject(image.replace("width=", "style='opacity:.2' width="))
@@ -239,4 +267,4 @@ def main() raises:
     mixed(args[1])
     sparse(args[2])
     images()
-    print("Passed mixed SVG limits, sparse export, PNG import, placement, history and refusals")
+    print("Passed mixed SVG limits, sparse export, PNG and JPEG import, placement, history and refusals")
