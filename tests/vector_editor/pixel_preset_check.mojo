@@ -4,6 +4,9 @@ from moxi.pixel_fade import BrushFade, BOTH, TRIANGLE
 from moxi_vector.pixel_angle import NibSettings, FOLLOW
 from moxi_vector.pixel_symmetry import SizePressure, OpacityPressure
 from moxi_vector.wire import append_unsigned, append_float64
+import pixel_favorites as slots
+from style_panel import State
+from swatches import Mode
 from pixel_preset import BYTES, PAYLOAD, PixelPreset, Spray
 
 
@@ -61,6 +64,19 @@ def main() raises:
         append_float64(bytes,speed)
         append_unsigned(bytes,UInt64(preference_checksum(bytes,PAYLOAD)),4)
         reject(bytes)
+    assert slots.key(0) == 26 and slots.key(slots.COUNT-1) == 31
+    var empty = slots.Entry.from_bytes(List[UInt8]())
+    var saved = slots.Entry.from_bytes(data.copy())
+    var bad = slots.Entry.from_bytes(short^)
+    assert empty.state == State.EMPTY and not empty.brush
+    assert saved.state == State.READY and saved.brush.value().encode() == data
+    assert saved.caption(5) == "6 · Pencil 256 px"
+    assert bad.state == State.DAMAGED and not bad.brush and len(bad.data) == BYTES+1
+    for mode in [Mode.PICK,Mode.SAVE,Mode.REMOVE]:
+        assert slots.enabled(mode,saved.state)
+        assert not slots.enabled(mode,State.UNAVAILABLE)
+        assert slots.enabled(mode,empty.state) == (mode == Mode.SAVE)
+        assert slots.enabled(mode,bad.state) == (mode == Mode.REMOVE)
     favorite.diameter = 257
     var refused = False
     try:
