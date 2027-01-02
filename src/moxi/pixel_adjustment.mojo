@@ -15,6 +15,10 @@ from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADI
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
 
+# A precomputed transfer is a replay input, outside the interactive tools.
+comptime RGB_LOOKUP = -1
+comptime SHARED_LOOKUP_BYTES = 256
+comptime SPLIT_LOOKUP_BYTES = 3*SHARED_LOOKUP_BYTES
 comptime CLEAR = 4
 comptime BLUR = 8
 comptime SHARPEN = 9
@@ -100,8 +104,12 @@ struct PixelAdjustment(Movable):
                  levels: PixelLevels = PixelLevels(), curves: PixelCurves = PixelCurves(),
                  black: Int = 0, mixer: PixelMixer = PixelMixer(),
                  temperature: PixelTemperature = PixelTemperature(),
-                 removal: ColorToAlpha = ColorToAlpha()) raises:
-        if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
+                 removal: ColorToAlpha = ColorToAlpha(),
+                 lookup: List[UInt8] = List[UInt8]()) raises:
+        if kind == RGB_LOOKUP:
+            if amount or (len(lookup) != SHARED_LOOKUP_BYTES and len(lookup) != SPLIT_LOOKUP_BYTES):
+                raise Error("Expected one shared or three separate channel tables")
+        elif len(lookup) or not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
         if not -BLACK_LIMIT <= black <= BLACK_LIMIT or (black and kind != EXPOSURE):
             raise Error("Invalid exposure black level")
@@ -129,6 +137,11 @@ struct PixelAdjustment(Movable):
         self._window = None
         self._identity = False
         self.histogram = PixelHistogram()
+        if kind == RGB_LOOKUP:
+            self._curve = List[Int](capacity=len(lookup))
+            for value in lookup:
+                self._curve.append(Int(value))
+            return
         if kind == COLOR_TO_ALPHA or cross_channel(kind):
             return
         if kind == MIXER:
@@ -208,9 +221,26 @@ struct PixelAdjustment(Movable):
         comptime for c in range(3):
             var shift = UInt32(8+8*c)
             var before = Int((old >> shift) & 255)
-            var after = self._curve[before+(256*c if _separate_curves(self.kind) else 0)]
+            var after = self._curve[before+(256*c if len(self._curve) == SPLIT_LOOKUP_BYTES else 0)]
             result |= UInt32(_mix(before,after,weight)) << shift
         return result
+
+    def finished_lookup(self, plane: PixelPlane) -> List[UInt8]:
+        """Capture the actual byte mapping, independent of floating-point math.
+
+        One shared table, or three tables in blue, green, red order.
+        Unchanged exposure and temperature skip table construction and
+        return an empty list. Callers only need a table for pending edits.
+        A partial scan, selected edit or non-RGB operation has no table.
+        """
+        if (self._next != len(self._keys) or not plane.whole_layer_edit(preserves_alpha=True)
+                or not (self.kind == BRIGHTNESS or self.kind == CONTRAST or self.kind == NEGATIVE
+                        or self.kind == EXPOSURE or _separate_curves(self.kind) or self.kind == RGB_LOOKUP)):
+            return List[UInt8]()
+        var values = List[UInt8](capacity=len(self._curve))
+        for value in self._curve:
+            values.append(UInt8(value))
+        return values^
 
     def finished_removal(self, plane: PixelPlane) -> Optional[ColorToAlpha]:
         if self.kind == COLOR_TO_ALPHA and self._next == len(self._keys) and plane.whole_layer_edit():

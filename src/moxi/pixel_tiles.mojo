@@ -1535,8 +1535,9 @@ struct PixelPlane(Movable):
         self._history = List[List[_Version]]()
         self._cursor = 0
 
-    def whole_layer_edit(self) -> Bool:
-        return self._editing and not self._selection.active() and not self._alpha_locked and not self._ink
+    def whole_layer_edit(self, preserves_alpha: Bool = False) -> Bool:
+        return (self._editing and not self._selection.active() and not self._ink
+                and (preserves_alpha or not self._alpha_locked))
 
     def pending_count(self) -> Int:
         return len(self._pending)
