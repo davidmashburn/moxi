@@ -877,8 +877,10 @@ still requires a pixel patch. Both paths preserve alpha, including
 hidden RGB in transparent pixels, and need space for undo.
 
 Whole-layer **Grayscale** and **Threshold** also take seven bytes each.
-Grayscale mixes the same rounded luma as Colorize into each channel
-by the chosen percentage. Threshold stores both inclusive endpoints
+Grayscale stores the method and amount. The default Luma still uses the
+original record. Luminance shares the Channel Mixer’s sRGB conversion
+table across all active stages in a stack. The other four methods need
+no conversion table. Threshold stores both inclusive endpoints
 and the channel to test. The default is luma with an upper endpoint
 of 255. A selection still needs a pixel patch, even if it reaches
 every tile.

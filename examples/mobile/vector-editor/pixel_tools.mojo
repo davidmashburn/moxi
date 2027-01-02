@@ -9,6 +9,8 @@ from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from selection_tools import SelectionJob, SelectionSlots
 from moxi.pixel_threshold import ThresholdOptions
+from moxi.pixel_color import GrayMode
+import gray_tools as gray
 import threshold_tools as cutoff
 import colorize_tools as tint
 from moxi.pixel_colorize import PixelColorize
@@ -278,6 +280,7 @@ struct PixelJob(Movable):
     var gradient: Optional[PixelGradient]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
+    var methods_open: Bool
     var range_open: Bool
     var original_temperature: Bool
     var level_channel: Int
@@ -298,6 +301,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.bounds = None
         self.resample = None
+        self.methods_open = False
         self.range_open = False
         self.original_temperature = False
         self.level_channel = levels.RGB
@@ -589,6 +593,7 @@ struct PixelJob(Movable):
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
                       adjustment_label(effect.kind)," ",
+                      String(gray.name(effect.gray_mode)," ",effect.amount,"%") if effect.kind == adjust.GRAYSCALE else
                       cutoff.summary(effect.amount,effect.threshold) if effect.kind == adjust.THRESHOLD else
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
 
@@ -635,12 +640,19 @@ struct PixelJob(Movable):
         var mixer = PixelMixer()
         var temperature = PixelTemperature()
         var removal = ColorToAlpha()
+        var method = GrayMode.LUMA
         var threshold = ThresholdOptions()
         var colorize = PixelColorize()
+        if kind == adjust.GRAYSCALE and (id == gray.OPEN or id == gray.BACK):
+            self.methods_open = id == gray.OPEN
+            return
         if kind == adjust.THRESHOLD and (id == cutoff.OPEN or id == cutoff.BACK):
             self.range_open = id == cutoff.OPEN
             return
-        if kind == adjust.THRESHOLD and (id == STRENGTH or cutoff.CHANNEL <= Int(id) <= cutoff.LAST):
+        if kind == adjust.GRAYSCALE and gray.METHOD <= Int(id) < gray.END:
+            method = GrayMode(Int(id)-gray.METHOD)
+            amount = self.effect.value().amount
+        elif kind == adjust.THRESHOLD and (id == STRENGTH or cutoff.CHANNEL <= Int(id) <= cutoff.LAST):
             amount = self.effect.value().amount
             threshold = self.effect.value().threshold
             cutoff.change(amount,threshold,Int32(cutoff.LOW) if id == STRENGTH else id,value)
@@ -682,6 +694,7 @@ struct PixelJob(Movable):
             var count = self.effect.value().amount+(1 if id == MORE_LEVELS else -1)
             amount = min(adjust.maximum(kind),max(adjust.minimum(kind),count))
         elif id == STRENGTH and kind != adjust.EXPOSURE and adjust.maximum(kind) > adjust.minimum(kind):
+            method = self.effect.value().gray_mode
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
         elif EFFECT <= Int(id) < FEWER_LEVELS or id == EQUALIZE_ACTION or id == tint.ADJUST:
@@ -701,6 +714,7 @@ struct PixelJob(Movable):
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
+                and method == self.effect.value().gray_mode
                 and threshold == self.effect.value().threshold
                 and colorize == self.effect.value().colorize
                 and temperature == self.effect.value().temperature and removal == self.effect.value().removal
@@ -718,7 +732,7 @@ struct PixelJob(Movable):
         else:
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
                                                  temperature=temperature,removal=removal,colorize=colorize,
-                                                 threshold=threshold)
+                                                 threshold=threshold,gray_mode=method)
 
     def reading_input(self) -> Bool:
         return self.filters and self.filters.value().reading()
@@ -825,6 +839,17 @@ struct PixelJob(Movable):
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.GRAYSCALE and self.methods_open:
+            ref settings = self.effect.value()
+            var top = bottom-gray.height(rail)-94
+            h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
+            h.text(4,left+4,top,rail-128,44,"Grayscale",14,weight=h.WEIGHT_BOLD,color=paper)
+            h.button(gray.BACK,left+rail-120,top,120,44,"Adjustments","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(gray.BACK,not self.writer,False)
+            gray.controls(settings.gray_mode,not self.writer,left,top+50,rail,chrome,panel,paper,accent)
+            h.text(5,left+6,bottom-44,60,44,adjustment_amount(settings),14,color=paper)
+            h.slider(STRENGTH,left+66,bottom-44,rail-66,44,"Adjustment amount",Float32(settings.amount)/100,accent,panel)
+            h.control_state(STRENGTH,not self.writer,False)
         elif self.effect.value().kind == adjust.THRESHOLD and self.range_open:
             ref settings = self.effect.value()
             var top = bottom-cutoff.height(rail)-50
@@ -877,7 +902,12 @@ struct PixelJob(Movable):
             var value = Float32(effect.amount-low)/Float32(adjust.maximum(effect.kind)-low)
             var poster = effect.kind == adjust.POSTERIZE
             var inset = Float32(130 if poster else 66)
-            var end = Float32(48 if poster else 84 if effect.kind == adjust.THRESHOLD else 0)
+            comptime assert cutoff.LAST < gray.OPEN
+            var end = Float32(48 if poster else 84 if effect.kind == adjust.THRESHOLD else
+                              104 if effect.kind == adjust.GRAYSCALE else 0)
+            if effect.kind == adjust.GRAYSCALE:
+                h.button(gray.OPEN,left+rail-100,bottom-44,100,44,"Method","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(gray.OPEN,not self.writer,False)
             if effect.kind == adjust.THRESHOLD:
                 h.button(cutoff.OPEN,left+rail-80,bottom-44,80,44,"Range","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(cutoff.OPEN,not self.writer,False)

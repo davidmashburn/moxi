@@ -3,7 +3,8 @@ from moxi.compositing import BlendMode
 import opacity_panel
 from moxi import app_host as h
 import moxi.pixel_adjustment as adjust
-from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
+import gray_tools as gray
+from moxi.pixel_color import GrayMode, GRAYSCALE, HUE, SATURATION, THRESHOLD
 from moxi.pixel_effects import (LayerEffects, PixelEffect, PixelEffects, MAX_EFFECTS, FULL_OPACITY, BRIGHTNESS,
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER, POSTERIZE, COLORIZE)
 from curve_tools import CurvePanel
@@ -287,6 +288,8 @@ struct EffectPanel(Movable):
                     item = PixelEffect(mixer,enabled=item.enabled,opacity=item.opacity,mode=item.mode)
                 elif item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
                     exposure.change(item.amount,item.black,id,x)
+                elif item.kind == GRAYSCALE and gray.METHOD <= Int(id) < gray.END:
+                    item.gray_mode = GrayMode(Int(id)-gray.METHOD)
                 elif item.kind == THRESHOLD:
                     cutoff.change(item.amount,item.threshold,id,x)
                 elif item.kind == COLORIZE:
@@ -471,15 +474,20 @@ struct EffectPanel(Movable):
                 h.rect(left-8,top-8,rail+16,208,12,chrome)
                 exposure.controls(item.amount,item.black,True,left,bottom,rail,chrome,panel,paper,accent)
             else:
+                if item.kind == GRAYSCALE:
+                    top = bottom-gray.height(rail)-144
+                    h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
+                    gray.controls(item.gray_mode,True,left,top+50,rail,chrome,panel,paper,accent)
+                var base = bottom-144
                 var low = adjust.minimum(item.kind)
                 var high = adjust.maximum(item.kind)
-                h.button(LOWER,left,top+50,52,44,"−1","",h.STYLE_TOOL,panel,paper,14)
+                h.button(LOWER,left,base+50,52,44,"−1","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(LOWER,item.amount > low,False)
-                h.button(RAISE,left+rail-52,top+50,52,44,"+1","",h.STYLE_TOOL,panel,paper,14)
+                h.button(RAISE,left+rail-52,base+50,52,44,"+1","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(RAISE,item.amount < high,False)
                 var prefix = "Levels " if item.kind == POSTERIZE else "Amount "
-                h.text(5,left+60,top+50,rail-120,44,String(prefix,_value(item)),14,color=paper)
-                h.slider(AMOUNT,left,top+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(high-low),accent,panel)
+                h.text(5,left+60,base+50,rail-120,44,String(prefix,_value(item)),14,color=paper)
+                h.slider(AMOUNT,left,base+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(high-low),accent,panel)
                 h.control_state(AMOUNT,True,False)
             var label = _name(item.kind)
             if item.kind == MIXER:
@@ -496,6 +504,8 @@ struct EffectPanel(Movable):
                 title += " · Off"
             elif item.kind == EXPOSURE:
                 title += String(" ",exposure.ev(item.amount))
+            elif item.kind == GRAYSCALE:
+                title += String(" ",gray.name(item.gray_mode)," ",_value(item))
             elif item.kind == THRESHOLD:
                 title += String(" ",cutoff.summary(item.amount,item.threshold))
             elif item.kind == COLORIZE:

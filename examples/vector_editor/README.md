@@ -805,6 +805,23 @@ as editable effects. Try moving **Hue** before **Threshold** to see how
 color changes affect the black and white result. A hue shift after
 Threshold leaves black and white unchanged.
 
+Choose **Grayscale → Edit** to compare five ways of converting colors to
+gray. For a permanent edit, use **Pixel brush → Adjust → Grayscale →
+Method**. Make a selection first to limit the change. The amount slider
+mixes the gray back into the original color and keeps opacity intact.
+
+| Method | How Ink chooses the gray | Pure red becomes |
+| --- | --- | --- |
+| Luma (default) | Rec. 709 weights on encoded RGB | 54 |
+| Luminance | The same weights on linear light, converted back to sRGB | 127 |
+| Lightness | Halfway between the darkest and brightest channels | 128 |
+| Average | Mean of the three channels | 85 |
+| Value | Brightest channel | 255 |
+
+These are the five methods in [GIMP Desaturate](https://docs.gimp.org/3.0/en/gimp-filter-desaturate.html).
+Ink works in 8-bit sRGB. Profiles and rounding can affect comparisons.
+Bake the effect on a copy before opening a non-default method in older Ink.
+
 Choose **Threshold → Edit** to isolate a range. Set **Cutoff** and **High**
 to the same number to isolate one value. For example, choose **Green**
 and set both ends to 64. Pixels with a green component of 64 turn white
@@ -823,7 +840,7 @@ To tint part of the image, make a selection and choose **Pixel brush →
 Adjust → Colorize**. **Apply** changes pixels inside the selection and
 preserves alpha. With no selection, even a 4K tint uses just [seven bytes
 in the recovery journal](performance.md#saving-large-rgb-adjustments).
-Both versions start from the same gray as **Grayscale**
+Both versions start from the same gray as **Grayscale → Luma**
 and use it as HSL lightness. Ink weights encoded RGB, so the result
 can differ from [GIMP Colorize](https://docs.gimp.org/3.0/en/gimp-tool-colorize.html).
 
@@ -880,15 +897,15 @@ To simplify colors in just part of an image, select it and choose
 **Adjust → Posterize**. Set 2–256 levels per channel. The preview starts
 at four. **Apply** changes the selected pixels and keeps alpha intact.
 
-**Grayscale** uses Rec. 709 luma weights. **Threshold** starts with the
-same luma and turns values at or above the cutoff white. To narrow the
-white range, tap **Range** and lower **High**. Both endpoints count.
+**Threshold** starts with Rec. 709 luma and turns values at or above the
+cutoff white. Tap **Range** and lower **High** to narrow the white range.
+Both endpoints count.
 Values outside the range turn black. Choose **Red**, **Green** or **Blue**
 to test one channel, **Value** for the largest RGB component, or **Alpha**
 for opacity. Even when testing alpha, Ink keeps the original opacity
 and leaves fully transparent pixels untouched.
 
-Both adjustments use seven recovery bytes when applied to the whole
+Grayscale and Threshold use seven recovery bytes when applied to the whole
 layer. With a selection, Ink saves the changed pixels. **Clear** reduces
 alpha while retaining the hidden color and requires unlocked alpha.
 
