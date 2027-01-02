@@ -1010,10 +1010,16 @@ For recovery, Ink splits rows where sharing colors or opacity saves space.
 A fully opaque 2048 × 2048 photograph fits the record limit. Ink can also
 store identical consecutive rows once when each row has a single run of
 changed pixels. A solid 64 × 64 tile then takes 14 bytes in the journal.
-Both methods preserve RGB values under fully transparent pixels.
+For full opaque tiles, Ink also tries storing color differences between
+rows. This can make a [detailed 4K gradient](performance.md#placing-a-detailed-4k-layer)
+fit, though a noisy image of the same size can still exceed the limit.
+All three methods preserve pixel values, including RGB under transparent
+pixels. If placement is too large, **Open artwork** can load the image
+as a separate drawing using smaller recovery blocks. The 64 MiB tile
+budget still applies.
 
 Ink reads earlier recovery records. Older builds cannot replay records
-that use repeated rows or other encodings they predate. Save an editable
+that use color differences, repeated rows or other encodings they predate. Save an editable
 SVG before switching builds. Its pixel encoding is unchanged.
 
 The [PNG reader](../../src/moxi/png.mojo) accepts still, non-interlaced

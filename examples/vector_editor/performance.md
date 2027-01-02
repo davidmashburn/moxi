@@ -729,6 +729,39 @@ Run `mojo build -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/pixel_check
 
 These measurements exercise the core in isolation. They do not measure resident memory, document I/O, rendering or pen latency on iPad.
 
+### Placing a detailed 4K layer
+
+A 3,840 × 2,160 opaque gradient that used to exceed the 16 MiB limit for
+**+ Image** now fits in a single undoable placement. Its tile stream drops
+from 25,543,440 to 7,857,900 bytes. The placement header adds 15 bytes.
+The layer itself still uses 2,040 tiles, including a partial bottom row,
+or 31.875 MiB of the shared 64 MiB pixel budget.
+
+On each full opaque tile, Ink can store changes from the row above.
+It packs groups of 16 pixels, choosing whether to subtract the green
+difference from red and blue. The first row starts from black. This is
+lossless, and the writer keeps ordinary spans on ties. When enough
+horizontal color transitions prove the spans would be larger, Ink skips
+building them. A tile with any transparency or a clipped edge always
+uses spans. Neither brush patches nor editable SVG use prediction.
+
+| Synthetic layer | Span bytes | Chosen bytes | Encode ms, spans → choice | Decode ms, spans → choice |
+| --- | ---: | ---: | ---: | ---: |
+| Gradient | 25,543,440 | 7,857,900 | 42.45 → 35.83 | 130.56 → 107.33 |
+| Noise | 25,543,440 | 25,543,440 | 44.31 → 76.73 | 123.46 → 126.31 |
+
+Noise costs more time to encode because Ink tries prediction and still
+needs the original spans. The benchmark allows oversized streams to make
+the comparison possible. Neither noise stream fits one placement record.
+
+Run `mojo run -j 2 -D ASSERT=all -I src tests/vector_editor/pixel_prediction_bench.mojo`.
+These are medians of six paired trials after a warm-up pair on an Apple
+M4 Mac under shared load. Each pair alternates which encoder runs first.
+Timing covers tile stream construction and eight-tile batch decoding
+into a fresh plane. The benchmark compares all restored rows outside
+the timer. It excludes PNG decoding, storage I/O, drawing and host
+transfers. The results do not measure iPad latency.
+
 ### Resizing a sparse layer
 
 Exact dimensions can shrink a whole layer to a single pixel. For Smooth
