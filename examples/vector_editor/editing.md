@@ -145,6 +145,8 @@ Turn on **Shapes** beside **Open** to straighten a nearly straight stroke on lif
 
 For a regular polygon, turn on **Shapes**, choose **Loop** or **Fill loop** and sketch five to eight straight sides of roughly equal length. Pause at each corner if needed and return to the green target. Ink evens out the sides and angles on lift. You can start partway along a side and draw in either direction. Tap **Edit** to adjust individual corners. Draw larger or zoom in if the sides are shorter than 10 screen points.
 
+To draw a star, trace its outline in either loop mode with **Shapes** on. Draw four to eight evenly spaced tips, alternating each tip with a valley about halfway to the center. Return to the green target and lift. Ink evens out the tips and valleys while keeping their relative depth. Use **Edit** to pull one point farther out. A five-line star that crosses itself keeps the ordinary Pencil fit.
+
 With **Shapes** on, sketch an open circular arc in either direction and lift. Try a broad arch or a letter C. Ink keeps both ends where you drew them and fits the bend with editable curves. Tap **Edit** and select the arc to pull an anchor or a round handle.
 
 For a good fit, draw about an eighth to five sixths of a circle in one sweep. Leave at least 16 screen points between the ends. Very shallow curves, wide gaps between samples, sharp bends and retraced edges can miss. Ink checks the entire stroke and uses ordinary Pencil fitting when it cannot recognize a shape. Draw larger or zoom in for small shapes. **Shapes** starts off each time you open a drawing. The saved artwork contains only the finished nodes. Use Undo and redraw to try a different fit.

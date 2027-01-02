@@ -12629,6 +12629,51 @@ def exercise(page, args):
             assert export() == shape
     print("Passed editable regular Pencil polygons, loop and fill with recovery")
 
+    # Draw a star along its outline, starting halfway to the first valley.
+    for tips, mode in ((4,"Loop"), (5,"Fill loop"), (8,"Loop")):
+        load(LEAF)
+        click("Brushes, Ink","Pencil",mode,"Shapes","Brushes, Pencil")
+        step = (-1 if tips % 2 else 1)*math.pi/tips
+        corners = [(510+r*math.sin(i*step),300-r*math.cos(i*step))
+                   for i in range(2*tips) for r in [62 if i%2 else 145]]
+        trace = []
+        for i, (x,y) in enumerate(corners):
+            u,v = corners[(i+1)%len(corners)]
+            trace.extend([(x+math.cos(i),y+math.sin(i)),((x+u)/2,(y+v)/2)])
+        trace = trace[1:]+trace[:2]
+        sketch(trace,True)
+        assert export() == sketch_source
+        sketch(trace)
+        shape = export("sketch-star-"+str(tips))
+        d = paths(shape)[1]
+        assert d.count("L") == 2*tips-1 and d.endswith("Z"), d
+        coords = numbers(d)
+        nodes = list(zip(coords[::2],coords[1::2]))
+        lengths = [math.dist(a,b) for a,b in zip(nodes,nodes[1:]+nodes[:1])]
+        assert max(lengths)-min(lengths) < .01
+        radii = [math.dist(node,(510,300)) for node in nodes]
+        for a,b in zip(radii,radii[1:]+radii[:1]):
+            assert abs(min(a,b)-62) < 2 and abs(max(a,b)-145) < 2
+        if tips == 5:
+            capture("sketch-star")
+            click("Undo")
+            assert export() == sketch_source
+            click("Redo")
+            reload()
+            assert export() == shape
+            load(export(title=EDITABLE))
+            assert export() == shape
+            x,y = nodes[0]
+            click("Edit")
+            page.mouse.click(x,y+56)
+            drag(x,y+56,x+22,y+44)
+            adjusted = numbers(paths(export())[1])
+            check_close(adjusted[2:],coords[2:])
+            assert math.dist(adjusted[:2],coords[:2]) > 20
+            click("Undo")
+            assert export() == shape
+    print("Passed editable Pencil star outlines, cancellation, fill and recovery")
+
     # Trace a circular arc without returning to contact. Shapes should keep it open.
     load(LEAF)
     click("Brushes, Ink","Pencil")

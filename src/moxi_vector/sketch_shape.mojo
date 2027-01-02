@@ -130,8 +130,40 @@ def _regular(p: List[InkVertex], left: Int, right: Int, scale: Float64,
         if corner == prev:
             return BezierPath()
         corners.append(corner)
-    ids = corners^
+    return _fit_radial[False](p,corners,scale,tolerance)
 
+
+def _star(p: List[InkVertex], a: Int, b: Int, scale: Float64,
+          tolerance: Float64) raises -> BezierPath:
+    """Fit alternating tips and valleys to a single closed outline."""
+    # The diameter joins two tips. Split each arc at its deepest turn.
+    # Stop after 16 corners regardless of the length of a scribble.
+    comptime MAX_CORNERS = 16
+    var ids: List[Int] = [a,b]
+    var edge = 0
+    while edge < len(ids):
+        var first = ids[edge]
+        var last = ids[(edge+1)%len(ids)]
+        if _edge(p,first,last,p[first],p[last],tolerance):
+            edge += 1
+            continue
+        if len(ids) >= MAX_CORNERS:
+            return BezierPath()
+        var corner = _peak(p,first,last)
+        if corner == first:
+            return BezierPath()
+        ids.insert(edge+1,corner)
+    var n = len(ids)
+    if n < 8 or n%2:
+        return BezierPath()
+
+    return _fit_radial[True](p,ids,scale,tolerance)
+
+
+def _fit_radial[star: Bool](p: List[InkVertex], ids: List[Int], scale: Float64,
+                            tolerance: Float64) raises -> BezierPath:
+    var n = len(ids)
+    var tips = n//2 if star else n
     # Fit translation, rotation and uniform scale to the ordered corners.
     # Working relative to the first vertex also keeps distant drawings stable.
     var o = p[ids[0]]
@@ -157,32 +189,53 @@ def _regular(p: List[InkVertex], left: Int, right: Int, scale: Float64,
         var c = cos(step*Float64(i))
         var s = sin(step*Float64(i))
         v.append(InkVertex(c,s,0))
-        var x = (p[ids[i]].x-o.x)-cx
-        var y = (p[ids[i]].y-o.y)-cy
-        ux += c*x+s*y
-        uy += c*y-s*x
-    ux /= Float64(n)
-    uy /= Float64(n)
-    var side = 2*sqrt(ux*ux+uy*uy)*sin(PI/Float64(n))
-    if side*scale < MIN_SIDE:
+        if not star or i%2 == 0:
+            var x = (p[ids[i]].x-o.x)-cx
+            var y = (p[ids[i]].y-o.y)-cy
+            ux += c*x+s*y
+            uy += c*y-s*x
+    ux /= Float64(tips)
+    uy /= Float64(tips)
+    var radius2 = ux*ux+uy*uy
+    if radius2 <= 0:
         return BezierPath()
-    # Below an octagon's arc-to-chord deviation, even for very small
-    # circles. Checking the full trace rejects rounded sides and retraces.
-    var t = min(tolerance,0.06*side)
+    var ratio = Float64(1)
     for i in range(n):
         var u = v[i]
-        v[i] = InkVertex(o.x+(cx+ux*u.x-uy*u.y),o.y+(cy+uy*u.x+ux*u.y),0)
+        v[i] = InkVertex(ux*u.x-uy*u.y,uy*u.x+ux*u.y,0)
+    var side = 2*sqrt(radius2)*sin(PI/Float64(n))
+    comptime if star:
+        # The tips give the orientation. Project the valleys onto their
+        # bisectors to estimate a common inner radius.
+        ratio = 0
+        for i in range(1,n,2):
+            var x = (p[ids[i]].x-o.x)-cx
+            var y = (p[ids[i]].y-o.y)-cy
+            ratio += x*v[i].x+y*v[i].y
+        ratio /= radius2*Float64(tips)
+        # Require distinct, concave valleys. A circle, a regular polygon
+        # or a retraced five-line pentagram must keep its usual fit.
+        if not 0.2 <= ratio <= min(0.72,cos(step)-0.12):
+            return BezierPath()
+        side = sqrt(radius2*(1+ratio*ratio-2*ratio*cos(step)))
+    if side*scale < MIN_SIDE:
+        return BezierPath()
+    var t = min(tolerance,(0.10 if star else 0.06)*side)
+    for i in range(n):
+        var factor = ratio if i%2 else Float64(1)
+        v[i] = InkVertex(o.x+(cx+factor*v[i].x),o.y+(cy+factor*v[i].y),0)
         if _distance2(v[i],p[ids[i]]) > t*t:
             return BezierPath()
-    # A wobbly circle can put all eight peaks on an octagon while
-    # bowing just inside the per-sample tolerance on every side.
-    var trace_area = Float64(0)
-    for i in range(len(p)):
-        var q = p[i]
-        var r = p[(i+1)%len(p)]
-        trace_area += (q.x-o.x)*(r.y-o.y)-(q.y-o.y)*(r.x-o.x)
-    if abs(trace_area-area) > 0.04*abs(area):
-        return BezierPath()
+    comptime if not star:
+        # A wobbly circle can put all eight peaks on an octagon while
+        # bowing just inside the per-sample tolerance on every side.
+        var trace_area = Float64(0)
+        for i in range(len(p)):
+            var q = p[i]
+            var r = p[(i+1)%len(p)]
+            trace_area += (q.x-o.x)*(r.y-o.y)-(q.y-o.y)*(r.x-o.x)
+        if abs(trace_area-area) > 0.04*abs(area):
+            return BezierPath()
     var path = BezierPath()
     for i in range(n):
         var j = (first+i)%n
@@ -214,6 +267,10 @@ def _polygon(p: List[InkVertex], scale: Float64) raises -> BezierPath:
         var regular = _regular(p,a,b,scale,t)
         if regular.count():
             return regular^
+        if len(p) >= 8:
+            var star = _star(p,a,b,scale,t)
+            if star.count():
+                return star^
     var v = List[InkVertex](capacity=n)
     var shortest = span
     var first = 0
@@ -486,7 +543,7 @@ def recognize(points: List[InkVertex], scale: Float64, closed: Bool,
             return BezierPath()
     if closed:
         # Local smoothing can soften a sharp turn enough to turn a sparse
-        # hexagon into an oval. Look for regular corners on the actual
+        # hexagon into an oval. Look for polygons and stars on the raw
         # stroke first. Keep the filtered fit for all other shapes.
         if n >= 5 and len(samples) == n:
             var raw = List[InkVertex](capacity=n)
