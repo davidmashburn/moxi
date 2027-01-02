@@ -15337,6 +15337,31 @@ def exercise(page, args):
     assert export() == stacked
     print("Passed all four stack commands, overlap colors, retained selection, undo and both reopen paths")
 
+    # Two selected objects each have a different immediate neighbor.
+    # The intervening paint positions must remain in exactly the same order.
+    gap = b"".join(
+        f'<path fill="#3757AA" d="M {x} 490 h 1 v 8 h -1 Z"/>'.encode()
+        for x in range(600,856)
+    )
+    second = PAIR[len(SVG):].replace(b"100 100",b"105 100").replace(b"550 350",b"545 350")
+    load(PAIR.removesuffix(b"</svg>")+gap+second)
+    original = paths(export())
+    assert len(original)==260 and len(set(original))==260
+    click("Edit","Box")
+    drag(87,143,211,269)
+    expect(button("Apply · 2")).to_be_visible()
+    click("Align","Raise","Lower","Raise","Done","Clear")
+    stacked = export("stack-distant")
+    assert paths(stacked)==[original[1],original[0],*original[2:-2],original[-1],original[-2]]
+    click("Undo")
+    assert paths(export())==original
+    click("Redo")
+    reload()
+    assert export()==stacked
+    load(export(title=EDITABLE))
+    assert export()==stacked
+    print("Passed separated stack steps, selection tracking, neighbor order and replay")
+
     load(ART)
     click("Edit","Box")
     drag(160,150,535,470)

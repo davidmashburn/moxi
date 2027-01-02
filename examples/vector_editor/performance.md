@@ -135,6 +135,36 @@ Each search checks order, overlap and count. Each batch checks the sum
 of the recovered ordinals. For the dot tests, use the hit probe recipe
 above with five A-B-B-A cycles, alternating mode order within each build.
 
+### Moving objects one step in the stack
+
+For **Raise** or **Lower**, only the adjacent visible neighbor of each
+selected run can trade places with that run. Ink keeps these positions
+and the selection in paint order. The temporary lists for two distant
+marks now need at most four positions, two selection ranks and four
+destinations, regardless of the gap. Undo keeps the same permutation
+cycles. When there are fewer moved marks than blocks in the span, Ink
+rebuilds only the affected visibility blocks.
+
+| Median time for Raise and Undo on Apple M4 | Full range | Neighbors |
+| --- | ---: | ---: |
+| First and penultimate dots of 65,536 | 1.52 ms | 1.47 µs |
+| Every other dot of 65,536 | 10.50 ms | 9.23 ms |
+
+The dense timings overlap considerably. These are model operations on
+a busy Mac, including selection reset and excluding rendering, file I/O
+and input. Compare `a8daf9a6` with `b8ea9d4d` using
+[stack_steps_bench.mojo](../../tests/vector_editor/stack_steps_bench.mojo)
+built with `-O3 -D ASSERT=all -I src`. Run the two binaries in A-B-B-A
+order twice. Each process discards one warmup and reports 12 batch
+averages per case, 32 repetitions for the pair and four for the dense
+selection. The table uses the median of 48 batch averages per cell.
+
+With the updated benchmark, pass `--million` to the executable to place
+the pair at opposite ends of one million dots. In one separate run the
+median of 12 averages of 1,024 steps with undo was 1.00 µs. The process
+peaked at 126 MiB resident including creation of the whole drawing,
+measured with `/usr/bin/time -l`. The old code refused this step.
+
 ## Drawing over a large scene
 
 The editor leaves up to eight small objects, including filled shapes and editable paths on the active layer outside the cached background once there are at least 1,024 marks beneath them. Each can contain at most 16 brush samples or path anchors, with 64 total. The display emits native cubic commands directly. Undo and Redo can then redraw just those strokes. Crossing the cached boundary, changing other objects or losing the bitmap can still require a full repaint. This reuses the existing images. The cost is a small amount of extra drawing on warm frames.

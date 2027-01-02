@@ -1,7 +1,9 @@
 """One-step stacking including selection tracking and undo, without host I/O.
 
 Run with mojo run -O3 -D ASSERT=all -I src tests/vector_editor/stack_steps_bench.mojo
+Pass --million to measure only the distant pair on a million-mark layer.
 """
+from std.sys import argv
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkVertex
 from moxi_vector.stacking import Depth, STACK_LIMIT
@@ -41,9 +43,13 @@ def measure(mut book: Studio, stride: Int, repeats: Int) raises:
 
 def main() raises:
     var book = Studio()
-    for i in range(STACK_LIMIT):
+    var args = argv()
+    var million = len(args) == 2 and args[1] == "--million"
+    var n = 1_000_000 if million else STACK_LIMIT
+    for i in range(n):
         var points = List[InkVertex](capacity=1)
         points.append(InkVertex(Float64(i),100,1))
         book.append_mark(Mark(points^,UInt32(i)))
-    measure(book,STACK_LIMIT-2,32)
-    measure(book,2,4)
+    measure(book,n-2,1024 if million else 32)
+    if not million:
+        measure(book,2,4)
