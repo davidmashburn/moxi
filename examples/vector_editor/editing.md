@@ -287,7 +287,7 @@ To work along a narrow outline, tap one of its points and choose **Align → Sel
 
 **Contour** selects the rest of every outline you touched. **Invert** swaps selected and unselected points on just those outlines. **Invert all** also includes untouched outlines. On a phone look for **Prev**, **Path** and **Inv all**. Tap **Align** to return, then move or sculpt. Selection alone leaves the artwork and undo history unchanged.
 
-Choose **Move** and drag anywhere on the canvas to shift the selected points and their handles together. To straighten a tilted row of windows, select its top corners and tap **Average Y**. **Average X** puts the points in a column. **Average both** brings them to a common location while keeping them as separate anchors. A change that would flatten a required fill is refused. The last valid preview remains available.
+Choose **Move** and drag anywhere on the canvas to shift the selected points and their handles together. If the canvas changes size mid-drag, Ink cancels that drag and keeps your earlier edits in Points. To straighten a tilted row of windows, select its top corners and tap **Average Y**. **Average X** puts the points in a column. **Average both** brings them to a common location while keeping them as separate anchors. A change that would flatten a required fill is refused. The last valid preview remains available.
 
 Use **Sculpt** to lift the middle of a row while keeping its ends pinned. Drag a solid square. Ink tapers the motion along the selected run, including across a closed seam. An unselected anchor breaks the run. Nearby holes stay put. Press harder with a pressure pen to widen the bend. A mouse or finger gives a medium bend. The farthest point along the run stays fixed, so for a gradual curve include several points on each side. The handles move with their anchors. Sculpt does not add points.
 
@@ -305,7 +305,11 @@ The panel shows grips for up to 64 selected anchors. It skips straight edges and
 
 To straighten the top of an arch while leaving its sides curved, select both ends and choose **Line**. **Curve** gives a straight segment handles one third of the way in from each end. The segment stays straight until you pull a handle. Both commands act only where two selected points share an edge, including the closing edge of a hole. Use Undo to recover the original bend after applying Line.
 
-To give a curve more points to pull, select both ends of each wanted segment and choose **Align → Insert**. **Midpoint** (**Mid** on narrow screens) splits the selected segments at half their curve parameter. For a cubic, this need not be halfway along its length. Repeat to double the detail again. **Top**, **Bottom**, **Left** and **Right** insert at the furthest bend of each selected segment in that direction. A bend must reach past both ends. Ink skips straight edges for these four commands.
+To give a curve more points to pull, select both ends of each segment and choose **Align → Insert**. **Half length** (**Half** on narrow screens) puts a point halfway along each selected segment. Leave **New only** off and tap twice to divide each segment into four equal lengths.
+
+**Midpoint** (**Mid**) splits at Bézier parameter 0.5. The two commands agree on lines. On a curve with uneven handles, **Midpoint** can put the new point much closer to one end. Both commands preserve the curve and skip segments with no length.
+
+**Top**, **Bottom**, **Left** and **Right** insert at the furthest bend of each selected segment in that direction. A bend must reach past both ends. Ink skips straight edges for these four commands.
 
 For example, select the two ends of an arch. Turn on **New only** (**New** on compact screens) before tapping **Top**. Then tap **Align** to return to the selection tools and use **Move** to lift the new point and its handles. With New only off you can use **Sculpt** on the enlarged selection. Inserting preserves the curve, including the closing edge of a hole. The limit is 4,096 points on the path. A failed insertion leaves earlier adjustments in the draft.
 
