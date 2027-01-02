@@ -1,5 +1,5 @@
 """Capture one replacement in author coordinates. Nothing mutates until Apply."""
-from moxi_vector.edge_effect import cycle_limit, decorate, pucker_bloat
+from moxi_vector.edge_effect import cycle_limit, decorate, pucker_bloat, twist
 import distort_panel as dist
 from moxi_vector.distort import Mapping, distort
 import edge_panel as edges
@@ -219,11 +219,14 @@ struct RedrawPanel(Movable):
         self.original = False
         self.available = False
         var panel = self.edges.value()
-        if not panel.radial() and not panel.maximum:
+        if panel.mode != edges.TWIST and not panel.radial() and not panel.maximum:
             self.title = "Simplify the path first"
             return
         try:
-            if panel.radial():
+            if panel.mode == edges.TWIST:
+                var angle = -panel.turn if panel.reverse else panel.turn
+                self.path = twist(source,angle,panel.reach,MAX_PATH_KNOTS)
+            elif panel.radial():
                 var amount = panel.amount if panel.mode == edges.BLOAT else -panel.amount
                 self.path = pucker_bloat(source,amount,MAX_PATH_KNOTS)
             else:
@@ -233,6 +236,9 @@ struct RedrawPanel(Movable):
             self.title = String(edges.name(panel.mode)," · ",self.path.count()," nodes")
             self.available = True
         except:
+            if panel.mode == edges.TWIST:
+                self.title = "Adjust reach or simplify"
+                return
             self.title = "Try a smaller amount" if panel.radial() else "Try fewer cycles or less size"
 
     def adjust(mut self, id: Int, x: Float32, book: Studio, scale: Float64):

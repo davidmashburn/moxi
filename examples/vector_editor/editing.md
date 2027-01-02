@@ -396,6 +396,17 @@ Select a line or shape in **Edit**. Choose **Path → Redraw → Edges** (**Draw
 
 The center comes from the bounds of the whole path, including any holes and islands, without the stroke. Straight edges become curves. These two effects keep the node count fixed. High amounts can cause crossings.
 
+Try **Twist** on a long straight line. The middle turns more than the ends.
+Set **Turn** from 1° to 180° clockwise or tap **Flip** for counterclockwise.
+**Reach** sets how far the twist extends from the center. At 100% the circle
+touches the corners of the path’s bounding box. Reduce it to leave the ends
+straight or increase it to turn them too. The rotation fades to zero at the
+rim. **Reset** returns to 90° clockwise and 100% reach.
+
+Twist fits editable curves to the result at a fixed page tolerance. All
+loops share a center. If the circle misses the shape, try a larger reach.
+If the preview needs more than 4,096 nodes, simplify the path first.
+
 Use **Original** to compare and **Back** to discard the preview and return to the previous tool. **Apply** replaces the path with editable nodes in one undo step. The drawing stores the resulting geometry. To change the effect settings after applying, undo and open Edges again.
 
 For a straight-sided shape, try **Path → Corners** (**Trim** on a narrow screen). Use **Round** for a tangent cubic, **Invert** for a curved notch or **Bevel** for a straight cut. Choose **One** for the selected vertex or **All** for every corner between two lines, including corners of holes and separate islands. If the selected node is ineligible, the panel starts in **All**. Drag the blue dot away from the small anchor to enlarge the radius or bevel inset. The dot is offset for touch. The size shown is in page units. Dragging the dot keeps **All** active if selected. Tap a different original corner to target only that one. Use the slider when the dot overlaps nearby artwork or falls off screen. A “limited” count means the shorter edge constrained the size. Compare against **Original** before applying. The result is editable geometry, with no persistent radius parameter.

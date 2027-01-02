@@ -15654,6 +15654,54 @@ def exercise(page, args):
     assert export() == puckered
     print("Passed Pucker and Bloat, compound paths, compact amount, preview, undo and recovery")
 
+    # Rotate most strongly near the geometric center. The source at
+    # half the radius turns through 90° * (1 - 1/4)^3.
+    load(SVG+b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M120 200H840"/></svg>')
+    straight = export()
+    click("Edit")
+    page.mouse.click(120,256)
+    click("Path","Redraw","Edges","Twist")
+    expect(button("Reset")).to_be_disabled()
+    theta = math.pi/2*(3/4)**3
+    tx,ty = round(480+180*math.cos(theta)), round(180*math.sin(theta))
+    expect_red((tx,256+ty,0,64),(tx,256-ty,245,255))
+    capture("twist-preview")
+    click("Original")
+    expect(button("Apply")).to_be_disabled()
+    expect_red((tx,256,0,64),(tx,256+ty,245,255))
+    click("Preview","Flip")
+    expect_red((tx,256-ty,0,64),(tx,256+ty,245,255))
+    nib_value("Twist angle",1)
+    nib_value("Twist reach",1)
+    expect(page.get_by_text("Turn -180°",exact=True)).to_be_visible()
+    expect(page.get_by_text("Reach 200%",exact=True)).to_be_visible()
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    for label in ["Twist","Twist angle","Twist reach","Flip","Reset","Apply","Back"]:
+        control = button(label)
+        control.click(trial=True)
+        assert min(control.bounding_box()[k] for k in ("width","height")) >= 44
+    capture("twist-compact")
+    click("Pucker","Twist")
+    expect(button("Flip")).to_have_attribute("aria-pressed","true")
+    click("Reset")
+    expect(button("Flip")).to_have_attribute("aria-pressed","false")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    expect_red((tx,256+ty,0,64))
+    click("Apply","Done")
+    twisted = export("twist")
+    assert len(paths(twisted)) == 1 and paths(twisted)[0].count("C") >= 4
+    reload()
+    assert export() == twisted
+    click("Undo")
+    assert export() == straight
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == twisted
+    print("Passed Twist on a line, angle, reach, reversal, compact controls, undo and editable reload")
+
     # Warp a long edge without moving the corner nodes.
     load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
     straight = export()

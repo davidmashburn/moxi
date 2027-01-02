@@ -1,8 +1,8 @@
 """Check decorated paths against analytic samples, contour boundaries and recovery."""
-from std.math import sqrt, log
+from std.math import sqrt, log, sin, cos
 from std.time import perf_counter_ns
 from moxi_vector.bezier import BezierPath, BezierKind
-from moxi_vector.edge_effect import EdgeEffect, cycle_limit, decorate, pucker_bloat
+from moxi_vector.edge_effect import EdgeEffect, cycle_limit, decorate, pucker_bloat, twist
 from moxi_vector.gradient import Gradient
 from moxi_vector.studio import Studio, MAX_PATH_KNOTS, measure_curve
 from recovery import Recovery
@@ -196,6 +196,40 @@ def radial_checks() raises:
     assert refused and huge._knots[0].x == -1e12
 
 
+def twist_checks() raises:
+    var line = BezierPath()
+    line.append_line(0,20)
+    line.append_line(200,20)
+    # The endpoints stay on the rim. Along a diameter the distance
+    # to the center recovers the input line parameter independently.
+    for angle in [1,90,-90,180,-180]:
+        var bent = twist(line,angle)
+        assert not bent.closed and bent.count() > 2
+        assert bent._knots[0].x == 0 and bent._knots[bent.count()-1].x == 200
+        for i in range(bent.segment_count()):
+            for j in range(17):
+                var q = bent.segment(i).at(Float64(j)/16)
+                var x = q.x-100
+                var y = q.y-20
+                var u = 1-(x*x+y*y)/10000
+                var turn = Float64(angle)*3.141592653589793/180*u*u*u
+                assert abs(-x*sin(turn)+y*cos(turn)) < 0.16
+    var small = twist(line,180,25)
+    assert small._knots[0].outgoing == BezierKind.LINE
+    var wide = twist(line,180,200)
+    var theta = 3.141592653589793*27/64
+    assert abs(wide._knots[0].x-(100-100*cos(theta))) < 1e-8
+    assert abs(wide._knots[0].y-(20-100*sin(theta))) < 1e-8
+    for i in range(6):
+        var refused = False
+        try:
+            _ = twist(line,[0,-181,181,30,30,30][i],[100,100,100,24,201,100][i],2 if i == 5 else 4096)
+        except:
+            refused = True
+        assert refused and line.count() == 2
+    print("Twist angle, reach, adaptive fit, endpoints and refusal passed")
+
+
 def compound_checks() raises:
     var ring = BezierPath()
     for inset in [0,50]:
@@ -209,6 +243,14 @@ def compound_checks() raises:
         ring.close_loop(start)
     ring.set_closed(True)
     ring.even_odd = True
+    var turned = twist(ring,90)
+    turned.validate_loops()
+    assert turned.closed and turned.even_odd and turned.compound()
+    var inner = turned.next_index(turned.count()-1)
+    assert inner > 0 and turned.next_index(inner-1) == 0
+    var angle = 3.141592653589793/2*27/64
+    assert abs(turned._knots[inner].x-(100-50*cos(angle)+50*sin(angle))) < 1e-8
+    assert abs(turned._knots[inner].y-(100-50*cos(angle)-50*sin(angle))) < 1e-8
     var flower = pucker_bloat(ring,50)
     flower.validate_loops()
     assert flower.closed and flower.even_odd and flower.count() == 8
@@ -265,6 +307,7 @@ def main() raises:
     distance_checks()
     cubic_checks()
     radial_checks()
+    twist_checks()
     compound_checks()
     var dense = BezierPath()
     for i in range(1366):

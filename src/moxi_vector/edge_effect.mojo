@@ -1,4 +1,5 @@
 """Expand edge effects into editable paths in author coordinates."""
+from .warp import WarpBrush, WarpMode, MAX_TWIST, warp
 from .arc_length import cubic_parameter
 from .bezier import BezierPath, BezierKnot, BezierKind, BezierSegment, BEZIER_MAX_KNOTS, _subdivide, _mix, _norm, bezier_geometry_bounds
 from .ink import InkVertex
@@ -16,6 +17,31 @@ struct EdgeEffect(ImplicitlyCopyable):
     var flip: Bool
     var rough: Bool
     var seed: Int
+
+
+comptime MAX_TURN = 180
+comptime MIN_REACH = 25
+comptime MAX_REACH = 200
+
+
+def twist(path: BezierPath, degrees: Int, reach: Int = 100, limit: Int = 4096) raises -> BezierPath:
+    """Twist around the unstroked bounds. Positive degrees turn clockwise.
+
+    At 100% the rim passes through the corners of the bounds. All contours
+    share the same rotation field. Use the Warp brush's adaptive cubic fit
+    at a fixed page tolerance so zoom never changes the saved outline.
+    """
+    if (not 2 <= path.count() <= limit <= BEZIER_MAX_KNOTS
+            or not -MAX_TURN <= degrees <= MAX_TURN or not degrees
+            or not MIN_REACH <= reach <= MAX_REACH):
+        raise Error("Invalid twist or node count")
+    path.validate_loops()
+    var box = bezier_geometry_bounds(path)
+    var radius = _norm(box.x1-box.x0,box.y1-box.y0)*Float64(reach)/200
+    var angle = Float64(degrees)/Float64(MAX_TURN)*MAX_TWIST
+    var field = WarpBrush((box.x0+box.x1)/2,(box.y0+box.y1)/2,radius,0,0,
+                          WarpMode.TWIRL,angle)
+    return warp(path,field,2,limit)
 
 
 def pucker_bloat(path: BezierPath, percent: Int, limit: Int = 4096) raises -> BezierPath:

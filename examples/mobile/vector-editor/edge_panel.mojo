@@ -1,7 +1,7 @@
 """Controls for expanding the selected path into ordinary editable nodes."""
 from moxi import app_host as h
 from moxi_vector.bezier import BezierKind, BezierPath
-from moxi_vector.edge_effect import EdgeEffect, MAX_SIZE, SEED_PERIOD
+from moxi_vector.edge_effect import EdgeEffect, MAX_SIZE, SEED_PERIOD, MAX_TURN, MIN_REACH, MAX_REACH
 
 comptime SHOW = 740
 comptime ZIGZAG = 741
@@ -18,16 +18,21 @@ comptime LESS = 1568
 comptime RESET = 1569
 comptime MORE = 1570
 comptime EVEN = 1571
+comptime TWIST = 1574
+comptime TURN = 1575
+comptime REACH = 1576
+comptime DEFAULT_TURN = 90
+comptime DEFAULT_REACH = 100
 comptime DEFAULT_AMOUNT = 30
 
 
 def handles(id: Int) -> Bool:
-    return SHOW <= id <= SHUFFLE or PUCKER <= id <= EVEN
+    return SHOW <= id <= SHUFFLE or PUCKER <= id <= EVEN or TWIST <= id <= REACH
 
 
 def name(mode: Int) -> String:
     return String("Zig Zag" if mode == ZIGZAG else "Roughen" if mode == ROUGHEN
-                  else "Pucker" if mode == PUCKER else "Bloat")
+                  else "Pucker" if mode == PUCKER else "Twist" if mode == TWIST else "Bloat")
 
 
 struct EdgePanel(ImplicitlyCopyable):
@@ -35,10 +40,16 @@ struct EdgePanel(ImplicitlyCopyable):
     var maximum: Int
     var mode: Int
     var amount: Int
+    var turn: Int
+    var reach: Int
+    var reverse: Bool
     var curved: Bool
     var by_length: Bool
 
     def __init__(out self, maximum: Int, path: BezierPath):
+        self.turn = DEFAULT_TURN
+        self.reach = DEFAULT_REACH
+        self.reverse = False
         self.by_length = False
         self.curved = False
         for i in range(path.segment_count()):
@@ -54,10 +65,23 @@ struct EdgePanel(ImplicitlyCopyable):
         return self.mode == PUCKER or self.mode == BLOAT
 
     def adjust(mut self, id: Int, x: Float32) -> Bool:
-        if id == ZIGZAG or id == ROUGHEN or id == PUCKER or id == BLOAT:
+        if id == ZIGZAG or id == ROUGHEN or id == PUCKER or id == BLOAT or id == TWIST:
             self.mode = id
-            if not self.radial():
+            if id == ZIGZAG or id == ROUGHEN:
                 self.settings.rough = id == ROUGHEN
+        elif self.mode == TWIST:
+            if id == TURN and x >= 0 and x <= 1:
+                self.turn = 1+Int(x*Float32(MAX_TURN-1)+0.5)
+            elif id == REACH and x >= 0 and x <= 1:
+                self.reach = MIN_REACH+Int(x*Float32(MAX_REACH-MIN_REACH)+0.5)
+            elif id == FLIP:
+                self.reverse = not self.reverse
+            elif id == RESET:
+                self.turn = DEFAULT_TURN
+                self.reach = DEFAULT_REACH
+                self.reverse = False
+            else:
+                return False
         elif self.radial():
             if id == AMOUNT and x >= 0 and x <= 1:
                 self.amount = 1+Int(x*99+0.5)
@@ -89,12 +113,26 @@ struct EdgePanel(ImplicitlyCopyable):
                  panel: UInt32, paper: UInt32, accent: UInt32):
         var step = (rail+4)/4
         var s = self.settings
-        for i in range(4):
-            var id = ZIGZAG+i if i < 2 else PUCKER+i-2
+        var tab = (rail+4)/5
+        for i in range(5):
+            var id = ZIGZAG+i if i < 2 else PUCKER+i-2 if i < 4 else TWIST
             var chosen = self.mode == id
-            h.button(Int32(id),x+Float32(i)*step,bottom-146,step-4,44,name(id),"",h.STYLE_TOOL,
+            h.button(Int32(id),x+Float32(i)*tab,bottom-146,tab-4,44,name(id),"",h.STYLE_TOOL,
                      accent if chosen else panel,chrome if chosen else paper,13)
             h.control_state(Int32(id),True,chosen)
+        if self.mode == TWIST:
+            var width = rail-96-step
+            h.text(5,x,bottom-96,94,44,String("Turn ",-self.turn if self.reverse else self.turn,"°"),14,color=paper)
+            h.slider(TURN,x+96,bottom-96,width,44,"Twist angle",Float32(self.turn-1)/Float32(MAX_TURN-1),accent,panel)
+            h.button(FLIP,x+3*step,bottom-96,step-4,44,"Flip","",h.STYLE_TOOL,
+                     accent if self.reverse else panel,chrome if self.reverse else paper,14)
+            h.control_state(FLIP,True,self.reverse)
+            h.text(6,x,bottom-48,94,44,String("Reach ",self.reach,"%"),14,color=paper)
+            h.slider(REACH,x+96,bottom-48,width,44,"Twist reach",
+                     Float32(self.reach-MIN_REACH)/Float32(MAX_REACH-MIN_REACH),accent,panel)
+            h.button(RESET,x+3*step,bottom-48,step-4,44,"Reset","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(RESET,self.reverse or self.turn != DEFAULT_TURN or self.reach != DEFAULT_REACH,False)
+            return
         if self.radial():
             h.text(5,x,bottom-96,68,44,String(self.amount,"%"),15,color=paper)
             h.slider(AMOUNT,x+68,bottom-96,rail-68,44,"Edge amount",Float32(self.amount-1)/99,accent,panel)
