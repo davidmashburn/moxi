@@ -184,6 +184,13 @@ struct InkQuad(ImplicitlyCopyable):
     var d: InkVertex
 
 
+def copy_vertices(points: List[InkVertex]) -> List[InkVertex]:
+    """Copy just the authored vertices. List.copy also copies spare capacity."""
+    var result = List[InkVertex](capacity=len(points))
+    result.extend(points[:])
+    return result^
+
+
 def ink_vertex(sample: InkSample, brush: InkBrush) -> InkVertex:
     return InkVertex(sample.x, sample.y, brush.pressure_width(sample.pressure))
 

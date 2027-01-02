@@ -104,7 +104,7 @@ import shortcuts
 from moxi import host_documents as docs
 from moxi import host_file_export as files
 from moxi_vector.ring_detail import RingDetail
-from moxi_vector.ink import AngleNib, BrushTip, InkSample, InkVertex, InkQuad, ink_quad, LiveInk
+from moxi_vector.ink import AngleNib, BrushTip, InkSample, InkVertex, InkQuad, ink_quad, LiveInk, copy_vertices
 from moxi_vector.visibility import InkBounds, VisibilityCursor, paint_position
 from moxi_vector.stacking import STACK_LIMIT
 from moxi.compositing import BlendMode
@@ -3819,7 +3819,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.mirror != Mirror.OFF:
             if len(self.studio.live.points) <= self.mirror.source_limit():
                 var stage = Studio()
-                stage.append_mark(Mark(self.studio.live.points.copy(),self.studio.color,0,filled))
+                stage.append_mark(Mark(copy_vertices(self.studio.live.points),self.studio.color,0,filled))
                 if self.publish_brush_group(stage^,self.mirror):
                     if fallback:
                         self.status = "Kept freehand ink"
@@ -3829,8 +3829,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.status = "Kept original only"
         if self.behind:
             # A failed reflection must never change the authored paint order.
-            var points = List[InkVertex]()
-            swap(points,self.studio.live.points)
+            var points = self.studio.take_live_points()
             var stage = Studio()
             stage.append_mark(Mark(points^,self.studio.color,0,filled))
             if not self.publish_brush_group(stage^,Mirror.OFF):

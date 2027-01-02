@@ -191,6 +191,21 @@ Only the on-screen renderer splits strokes. It retains the old path for 392 or f
 
 New strokes pause at 600,000 samples so a single stroke still fits the editable SVG limit. Cancel or lift to finish. A count-only test cancelled one oversized stroke, committed another, then added a two-point line. Peak RSS was about 221 MiB. Older journals can contain larger marks. Their original samples are preserved, though a very large mark may prevent editing through SVG or saving a copy. The journal and available disk must still have room.
 
+### Stroke buffer capacity
+
+Canceling in `Studio` releases the sample, vertex and quad lists. The lower-level `LiveInk.cancel()` keeps reservations by default for clients that reuse a buffer. In a 600,000-sample test, those three lists together reserved 160 MiB while drawing. After cancellation they reserved zero, and the next dot took one 24-byte vertex. The mobile app previously did its own cleanup after cancel. Prediction buffers still hold space for up to 16 estimates.
+
+On lift, `Studio` drops the samples and quads first. It moves the vertices directly unless at least eight slots and a quarter of the allocation are unused. In that case it copies the authored vertices into an exact-size list. The staged original for a mirror operation already required a copy and now also uses the exact count.
+
+Eight alternating pairs of release builds on an M4 measured the following medians for `Studio.commit()` alone, excluding rendering and journal writes. Each row used a fresh document. Capacity counts vertex slots only, independent of allocator overhead or resident memory.
+
+| Samples per mark | Marks | Vertex bytes per mark before → after | Commit time per mark before → after |
+| ---: | ---: | ---: | ---: |
+| 129 | 1,550 | 6,144 → 3,096 | 1.09 → 1.56 µs |
+| 8,193 | 24 | 393,216 → 196,632 | 58.6 → 63.1 µs |
+| 30,000 | 6 | 786,432 → 786,432 | 206 → 218 µs |
+| 600,000 | 1 | 25,165,824 → 14,400,000 | 4.46 → 5.07 ms |
+
 ## Recovery space for freehand strokes
 
 Ink chooses a precision for each column of a completed stroke. Every x must survive conversion to Float32 and back bit for bit before Ink uses four bytes for x. The same test applies separately to y and width. Tiny nonzero values below the normal Float32 range stay at eight bytes. A constant width, including its zero sign, appears only once. Each stroke has an 11-byte header. The host adds its own framing.

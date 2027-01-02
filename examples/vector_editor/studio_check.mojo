@@ -1,4 +1,4 @@
-from moxi_vector.ink import InkSample, InkState, LiveInk
+from moxi_vector.ink import InkSample, InkState, LiveInk, copy_vertices
 from moxi_vector.studio import Studio, plain_svg
 
 
@@ -29,8 +29,37 @@ def check_cancel_storage() raises:
     assert len(book.marks[0].points) == 1 and book.marks[0].points[0].x == 29
 
 
+def check_committed_storage() raises:
+    var book = Studio()
+    for n in [1, 9, 17, 24, 25, 32, 1025]:
+        var slot = len(book.marks)
+        if n == 1:
+            book.live.reserve(16384)
+        assert book.start(InkSample(1, 0, 15, 0.4))
+        for i in range(1, n):
+            assert book.live.append(InkSample(i+1, Float64(i), 7, 0.8))
+        assert book.live.append_prediction(InkSample(n+1, 9999, 12))
+        var before = book.live.points.capacity()
+        var expected = copy_vertices(book.live.points)
+        assert expected.capacity() == n
+        book.commit()
+        assert not book.active and not book.live.samples.capacity() and not book.live.quads.capacity()
+        book.undo()
+        book.redo()
+        ref points = book.marks[slot].points
+        assert len(points) == n
+        if n in [1, 17, 24, 1025]:
+            assert points.capacity() == n
+        else:
+            assert points.capacity() == before
+        for i in range(n):
+            assert points[i].x == expected[i].x and points[i].y == expected[i].y
+            assert points[i].width == expected[i].width
+
+
 def main() raises:
     check_cancel_storage()
+    check_committed_storage()
     var book = Studio()
     assert book.start(InkSample(1, 11, 5))
     assert book.live.append(InkSample(2, 26, 15))

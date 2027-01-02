@@ -39,7 +39,7 @@ from moxi.pixel_effects import LayerEffects
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE, PixelTransfer
 from moxi.compositing import BlendMode
-from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
+from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad, copy_vertices
 
 
 struct Mark(Movable):
@@ -891,15 +891,25 @@ struct Studio(Movable):
         self.live.cancel(release=True)
         self.active = False
 
-    def commit(mut self, filled: Bool = False):
-        if not self.active:
-            return
+    def take_live_points(mut self) -> List[InkVertex]:
+        """End input and transfer the actual points to a mark or staged group."""
         self.live.finish()
         var points = List[InkVertex]()
         swap(points, self.live.points)
         self.active = False
-        self.append_mark(Mark(points^, self.color, self.current_layer, filled))
+        # Release samples and quads before allocating any replacement.
         self.live = LiveInk()
+        # Keep the move-only path for tiny and nearly full lists.
+        var spare = points.capacity() - len(points)
+        if spare >= 8 and spare * 4 >= points.capacity():
+            return copy_vertices(points)
+        return points^
+
+    def commit(mut self, filled: Bool = False):
+        if not self.active:
+            return
+        var points = self.take_live_points()
+        self.append_mark(Mark(points^, self.color, self.current_layer, filled))
 
     def visible_count(self) -> Int:
         var n = 0
