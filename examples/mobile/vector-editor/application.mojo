@@ -601,6 +601,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var selection: Selection
     var tracing: Optional[TraceCopy]
     var match_tolerance: Int
+    var match_weight_steps: Int
     var choosing_match: Bool
     var matching: Optional[SamePaintScan]
     var opacity_draft: Int
@@ -714,6 +715,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.width_draft = None
         self.tracing = None
         self.match_tolerance = 0
+        self.match_weight_steps = 0
         self.choosing_match = False
         self.matching = None
         self.transform_draft = None
@@ -1555,7 +1557,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         if self.choosing_match and self.selected_slot() >= 0:
-            match_ui.controls(PaintReference(self.studio,self.selected_slot()),self.match_tolerance,
+            match_ui.controls(PaintReference(self.studio,self.selected_slot()),self.match_tolerance,self.match_weight_steps,
                               left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
@@ -3769,7 +3771,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return
         try:
             self.matching = SamePaintScan.from_slot(
-                self.studio, slot, attr, self.layer_epoch, tolerance=self.match_tolerance
+                self.studio, slot, attr, self.layer_epoch, tolerance=self.match_tolerance,
+                weight_steps=self.match_weight_steps if attr == Attribute.WEIGHT else 0
             )
         except:
             self.status = "Choose a different property"
@@ -5096,6 +5099,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.open_transform()
             return
         if id == SELECT_SAME:
+            self.match_weight_steps = 0
             self.match_tolerance = 0
             self.choosing_match = self.studio.can_touch(self.selected_slot())
             return
@@ -6407,6 +6411,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 elif Int(id) == match_ui.BACK:
                     self.choosing_match = False
                 else:
+                    self.match_weight_steps = match_ui.adjusted(self.match_weight_steps,Int(id),x,True)
                     self.match_tolerance = match_ui.adjusted(self.match_tolerance,Int(id),x)
             elif ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)
                   or kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN):

@@ -514,7 +514,13 @@ Select a blue object, open **Select same** and raise **Tolerance** to 3. Choose 
 
 For example, a fill of `#204080` picks up `#23437d` but leaves `#244080` alone. The comparison always starts from the reference color. With a gradient, every corresponding stop must be close enough, with the same gradient kind, stop positions and fades. A gradient never matches a solid by fill. Use **Similar RGB** to compare just the primary color across fills and lines.
 
-**Similar stroke** checks the border or line color. **Similar opacity** checks the primary alpha byte on the same 0–255 scale. Stroke weight, object kind and combined paint always match exactly.
+**Similar stroke** checks the border or line color. **Similar opacity** checks the primary alpha byte on the same 0–255 scale. Object kind and combined paint always match exactly.
+
+### Select lines of similar thickness
+
+Select a line or outlined shape and open **Select same**. Leave **Weight** at zero for an exact match. To find borders and lines from 4 to 12 units wide, start with an 8-unit stroke, set **Weight** to ±4 and tap **Similar weight** (**± Weight** on narrow screens). Ink includes both endpoints and skips pressure strokes and shapes without a border.
+
+As in [Illustrator’s Magic Wand panel](https://helpx.adobe.com/uk/illustrator/desktop/manage-objects/select-objects/select-objects-magic-wand-tool.html), stroke weight has its own tolerance. Ink uses page units regardless of zoom. Drag the slider from 0 to 64 or tap minus and plus for quarter-unit steps. Color tolerance has no effect on width. Reopening the picker resets both sliders.
 
 ## Arrange and repeat the motif
 

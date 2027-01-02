@@ -11139,8 +11139,10 @@ def exercise(page, args):
     click("Select same")
     expect(button("Lower tolerance")).to_be_disabled()
     click("Raise tolerance","Raise tolerance","Raise tolerance")
+    click("Raise weight tolerance")
     for name in ("Match tolerance","Lower tolerance","Raise tolerance","± RGB","± Fill",
-                 "± Stroke","± Opacity","Weight","Kind","Paint","Back"):
+                 "Weight tolerance","Lower weight tolerance","Raise weight tolerance",
+                 "± Stroke","± Opacity","± Weight","Kind","Paint","Back"):
         expect(button(name)).to_be_in_viewport(ratio=1)
         box = button(name).bounding_box()
         assert min(box["width"],box["height"]) >= 44
@@ -11149,6 +11151,46 @@ def exercise(page, args):
     expect(button("Apply · 2")).to_be_visible()
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed tolerance threshold, colors, alpha, fixed paint, first reference, cancellation, compact, edit and recovery")
+
+    # Width uses page units and never changes color or combined paint matching.
+    load(shades)
+    initial = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Select same")
+    expect(button("Lower weight tolerance")).to_be_disabled()
+    nib_value("Weight tolerance",1)
+    expect(button("Raise weight tolerance")).to_be_disabled()
+    click("Back","Select same")
+    expect(button("Lower weight tolerance")).to_be_disabled()
+    nib_value("Weight tolerance",4/64)
+    click("Lower weight tolerance")
+    expect(page.get_by_text("Weight ±3.75",exact=True)).to_be_visible()
+    expect(button("Lower tolerance")).to_be_disabled()
+    click("Similar weight")
+    expect(button("Apply · 3")).to_be_visible()
+    click("Select same")
+    nib_value("Weight tolerance",4/64)
+    click("Lower weight tolerance","Raise weight tolerance","Raise tolerance")
+    capture("similar-weight")
+    click("Similar weight")
+    expect(button("Apply · 4")).to_be_visible()
+    drag(145,205,155,215)
+    moved = export()
+    check_selection_move(initial,moved,6,(0,1,3,5))
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    assert export() == moved
+    reload()
+    assert export() == moved
+    load(shades)
+    click("Edit")
+    page.mouse.click(500,156)
+    click("Select same")
+    expect(button("Stroke weight")).to_be_disabled()
+    expect(button("Weight tolerance")).to_have_count(0)
+    print("Passed independent weight tolerance, boundaries, reset, fixed widths, undo and recovery")
 
     # Recolor complete gradients without pulling in similar, unselected paint.
     shaded = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
