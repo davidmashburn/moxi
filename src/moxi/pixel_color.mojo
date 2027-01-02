@@ -1,5 +1,6 @@
 """Point operations that depend on multiple straight sRGB channels."""
 from .hsl import adjust_rgb
+from .pixel_threshold import ThresholdOptions
 from .pixel_tone import luma
 
 
@@ -23,7 +24,7 @@ def maximum(kind: Int) -> Int:
     return 180 if kind == HUE else 255 if kind == THRESHOLD else 100
 
 
-def apply(kind: Int, amount: Int, color: UInt32) -> UInt32:
+def apply(kind: Int, amount: Int, color: UInt32, threshold: ThresholdOptions = ThresholdOptions()) -> UInt32:
     """Round the effect first. Selection coverage blends the resulting bytes."""
     assert cross_channel(kind) and minimum(kind) <= amount <= maximum(kind)
     var alpha = color & 255
@@ -32,9 +33,9 @@ def apply(kind: Int, amount: Int, color: UInt32) -> UInt32:
     if kind == HUE or kind == SATURATION:
         return adjust_rgb(color & 0xFFFFFF00,amount if kind == HUE else 0,
                           amount if kind == SATURATION else 0,0) | alpha
-    var gray = luma(color)
     if kind == THRESHOLD:
-        return (UInt32(0xFFFFFF00) if gray >= amount else UInt32(0)) | alpha
+        return threshold.apply(amount,color)
+    var gray = luma(color)
     var result = alpha
     comptime for c in range(3):
         var shift = UInt32(8+8*c)

@@ -9,6 +9,7 @@ from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
 from .pixel_curves import PixelCurves
 from .pixel_color_to_alpha import ColorToAlpha
+from .pixel_threshold import ThresholdOptions
 from .pixel_colorize import PixelColorize
 from .pixel_tone import luma
 from .pixel_temperature import PixelTemperature
@@ -100,6 +101,7 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var threshold: ThresholdOptions
     var colorize: PixelColorize
     var removal: ColorToAlpha
     var temperature: PixelTemperature
@@ -121,7 +123,8 @@ struct PixelAdjustment(Movable):
                  temperature: PixelTemperature = PixelTemperature(),
                  removal: ColorToAlpha = ColorToAlpha(),
                  lookup: List[UInt8] = List[UInt8](),
-                 colorize: PixelColorize = PixelColorize()) raises:
+                 colorize: PixelColorize = PixelColorize(),
+                 threshold: ThresholdOptions = ThresholdOptions()) raises:
         comptime assert COLORIZE == EQUALIZE+1
         comptime assert POSTERIZE == COLOR_TO_ALPHA+1
         if kind == RGB_LOOKUP:
@@ -139,6 +142,10 @@ struct PixelAdjustment(Movable):
             raise Error("Invalid color to alpha settings")
         if not colorize.valid() or (kind != COLORIZE and colorize != PixelColorize()):
             raise Error("Invalid colorize settings")
+        if ((kind == THRESHOLD and not threshold.valid(amount))
+                or (kind != THRESHOLD and threshold != ThresholdOptions())):
+            raise Error("Invalid threshold range or channel")
+        self.threshold = threshold
         self.colorize = colorize
         self.removal = removal
         self.temperature = temperature
@@ -256,7 +263,7 @@ struct PixelAdjustment(Movable):
         if self.kind == MIXER or self.kind == COLORIZE or cross_channel(self.kind):
             var mixed = (((UInt32(self._curve[luma(old)]) << 8) | UInt32(alpha)) if self.kind == COLORIZE
                          else self._mix_table.value().apply(old) if self.kind == MIXER
-                         else pixel_color.apply(self.kind,self.amount,old))
+                         else pixel_color.apply(self.kind,self.amount,old,self.threshold))
             if weight == 255:
                 return mixed
             var faded = UInt32(alpha)
