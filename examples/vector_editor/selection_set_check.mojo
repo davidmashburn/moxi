@@ -1,6 +1,8 @@
 """Incremental set algebra with retained prior selection and stale-state rejection."""
 from moxi_vector.lasso import LassoSelection
 from moxi_vector.same_paint import SamePaintScan
+from moxi_vector.selection_set import collect_boxes, SelectionBoxes, MAX_INDICATORS, INDICATOR_POINTS
+from moxi_vector.bezier import BezierPath
 from moxi_vector.selection_set import Combine, SetMerge
 from moxi_vector.studio import Studio, Mark
 from moxi_vector.ink import InkVertex
@@ -14,7 +16,43 @@ def subset(book: Studio, first: Int, end: Int) -> LassoSelection:
     return out_set^
 
 
+def indicators() raises:
+    var book = Studio()
+    var boxes = SelectionBoxes()
+    for i in range(MAX_INDICATORS + 1):
+        book.append_mark(Mark([InkVertex(Float64(i),1,2)],0x142434FF))
+    assert not collect_boxes(book, [0], boxes)
+    assert not collect_boxes(book, subset(book,0,MAX_INDICATORS+1).slots, boxes)
+    var slots = subset(book,1,MAX_INDICATORS+1)
+    assert book.move_marks(slots.slots, -12.25, 89.125)
+    assert collect_boxes(book, slots.slots, boxes)
+    for i in range(MAX_INDICATORS):
+        assert boxes[i] == book.bounds(i+1)
+    var points = List[InkVertex]()
+    for i in range(INDICATOR_POINTS):
+        points.append(InkVertex(Float64(i),-10,1))
+    var long_slot = len(book.marks)
+    book.append_mark(Mark(points^,0x142434FF))
+    var line = BezierPath()
+    line.append_line(10,10)
+    line.append_cubic(12,70,25,2,100,70)
+    book.append_curve(line^,0x142434FF,2,0)
+    assert collect_boxes(book, [0,long_slot], boxes)
+    assert boxes[1] == book.bounds(long_slot)
+    book.release_visibility()
+    assert not collect_boxes(book, [0,long_slot], boxes)
+    assert collect_boxes(book, [long_slot,long_slot+1], boxes)
+    assert boxes[1] == book.bounds(long_slot+1)
+    assert collect_boxes(book, slots.slots, boxes)
+    for i in range(MAX_INDICATORS):
+        assert boxes[i] == book.bounds(i+1)
+    book.marks[1].hidden = True
+    assert not collect_boxes(book, [0,1], boxes)
+    print("Passed complete indicator sets, exact translations, object and vertex budgets")
+
+
 def main() raises:
+    indicators()
     var book = Studio()
     for i in range(10000):
         var points = List[InkVertex]()

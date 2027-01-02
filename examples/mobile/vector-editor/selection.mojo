@@ -9,11 +9,26 @@ from moxi import tool_icons as icons
 import stamp_panel as stamp_ui
 import palette_panel as palette_ui
 from arrange_panel import ArrangePanel
-from moxi_vector.selection_set import Combine, SetMerge
+from moxi_vector.selection_set import Combine, SetMerge, SelectionBoxes, MAX_INDICATORS, collect_boxes
 from pen import emit_path
 
 comptime OUTLINE = UInt32(0x225DD8FF)
 comptime HALO = UInt32(0xFFFFFFFF)
+
+
+def _brackets(box: InkBounds, x: Float32, y: Float32, scale: Float32, dx: Float64, dy: Float64):
+    var left = x + scale*Float32(box.x0+dx) - 1
+    var top = y + scale*Float32(box.y0+dy) - 1
+    var right = x + scale*Float32(box.x1+dx) + 1
+    var bottom = y + scale*Float32(box.y1+dy) + 1
+    var w = min(Float32(9), (right-left)*0.35)
+    var hgt = min(Float32(9), (bottom-top)*0.35)
+    for i in range(4):
+        var cx = right if i & 1 != 0 else left
+        var cy = bottom if i & 2 != 0 else top
+        h.path_move(cx + (-w if i & 1 != 0 else w), cy)
+        h.path_line(cx, cy)
+        h.path_line(cx, cy + (-hgt if i & 2 != 0 else hgt))
 
 
 struct Selection(Movable):
@@ -177,6 +192,17 @@ struct Selection(Movable):
         var height = scale*Float32(b.y1-b.y0)+10
         h.stroke_rounded_rect(x0, y0, width, height, 4, 4, HALO)
         h.stroke_rounded_rect(x0, y0, width, height, 4, 1.75, OUTLINE)
+        # The outer drag frame can enclose unselected marks. Outline individual
+        # members in two batches, including the white halo over dark artwork.
+        var count = len(self.result.slots)
+        if 2 <= count <= MAX_INDICATORS:
+            var boxes = SelectionBoxes()
+            if collect_boxes(studio, self.result.slots, boxes):
+                for edge in range(2):
+                    h.path_begin()
+                    for i in range(count):
+                        _brackets(boxes[i], x, y, scale, self.dx, self.dy)
+                    h.path_paint(OUTLINE, 0, HALO if edge == 0 else OUTLINE, Float32(3) if edge == 0 else Float32(1.5), 1)
         if self.layout.shown and self.layout.key_mode and self.layout.key >= 0:
             var key = self.layout.key_bounds
             h.stroke_rounded_rect(x+scale*Float32(key.x0)-3,y+scale*Float32(key.y0)-3,

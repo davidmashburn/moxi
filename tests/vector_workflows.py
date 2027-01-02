@@ -10929,11 +10929,21 @@ def exercise(page, args):
     expect(button("Apply · 1")).to_be_visible()
     click("Select same","Same RGB","Invert")
     expect(button("Apply · 2")).to_be_visible()
+    # The lower left of the red square and upper right of the red line
+    # are both well inside the shared frame. Only selected art gets corners.
+    expect_guide(686,259,12,12,10)
+    expect_guide(298,397,12,12,10)
     capture("inverse-selection")
     click("Invert")
     expect(button("Apply · 4")).to_be_visible()
+    expect_guide(686,259,12,12,0)
+    expect_guide(298,397,12,12,0)
     click("Invert")
-    drag(200,406,210,416)
+    page.mouse.move(200,406)
+    page.mouse.down()
+    page.mouse.move(210,416,steps=5)
+    expect_guide(696,269,12,12,10)
+    page.mouse.up()
     moved = export()
     check_selection_move(initial,moved,6,(3,4))
     reload()
@@ -10955,6 +10965,17 @@ def exercise(page, args):
     expect(button("Delete selection")).to_be_hidden()
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed current-layer inverse, repeated inversion, compact controls, undo and recovery")
+
+    # The object limit switches off the entire set of indicators.
+    for count in (64,65):
+        load(SVG + b"".join(
+            f'<rect x="{100+(i%9)*90}" y="{80+(i//9)*59}" width="42" height="31" fill="#773344"/>'.encode()
+            for i in range(count)) + b"</svg>")
+        click("Edit","Box","Select all")
+        expect(button(f"Apply · {count}")).to_be_visible()
+        expect_guide(456,309,12,12,10 if count == 64 else 0)
+        capture(f"selection-corners-{count}")
+    print("Passed selection corners at the object limit and whole-set fallback")
 
     # Two distant hits separated by a field of unrelated objects.
     tiles = b"".join(

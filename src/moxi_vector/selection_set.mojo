@@ -1,7 +1,52 @@
 """Merge ordered selection slots incrementally, preserving the live selection."""
+from std.utils import StaticTuple
 from .lasso import LassoSelection, LASSO_MAX_RESULTS
 from .studio import Studio
-from .visibility import paint_position
+from .visibility import InkBounds, paint_position
+
+
+comptime MAX_INDICATORS = 64
+comptime INDICATOR_POINTS = 4096
+
+
+struct SelectionBoxes(Movable):
+    var _bounds: StaticTuple[SIMD[DType.float64, 4], MAX_INDICATORS]
+
+    def __init__(out self):
+        self._bounds = StaticTuple[SIMD[DType.float64, 4], MAX_INDICATORS](0)
+
+    def __getitem__(self, i: Int) -> InkBounds:
+        var b = self._bounds[i]
+        return InkBounds(b[0], b[1], b[2], b[3])
+
+
+def _cached_box(studio: Studio, slot: Int) -> InkBounds:
+    ref layer = studio.layers[studio.current_layer]
+    var i = paint_position(layer.slots, slot)
+    if 0 <= i < layer.visibility.count():
+        return layer.visibility.cached_bounds(i)
+    return InkBounds.empty()
+
+
+def collect_boxes(studio: Studio, slots: List[Int], mut boxes: SelectionBoxes) -> Bool:
+    """Use only a complete set of valid boxes. Never label just a prefix."""
+    if not 2 <= len(slots) <= MAX_INDICATORS:
+        return False
+    var remaining = INDICATOR_POINTS
+    for i in range(len(slots)):
+        var slot = slots[i]
+        if not studio.can_touch(slot):
+            return False
+        var box = _cached_box(studio, slot)
+        if not box.valid():
+            remaining -= len(studio.marks[slot].points)
+            if remaining < 0:
+                return False
+            box = studio.bounds(slot)
+            if not box.valid():
+                return False
+        boxes._bounds[i] = SIMD[DType.float64, 4](box.x0, box.y0, box.x1, box.y1)
+    return True
 
 
 @fieldwise_init
@@ -68,10 +113,9 @@ struct SetMerge(Movable):
                 raise Error("Selection changed while merging")
             self._next.slots.append(slot)
             if self._mode == Combine.SUBTRACT:
-                ref layer = studio.layers[self._layer]
-                var i = paint_position(layer.slots,slot)
-                if 0 <= i < layer.visibility.count() and layer.visibility.cached_bounds(i).valid():
-                    self._next.bounds = self._next.bounds.union(layer.visibility.cached_bounds(i))
+                var box = _cached_box(studio, slot)
+                if box.valid():
+                    self._next.bounds = self._next.bounds.union(box)
                 else:
                     work += len(studio.marks[slot].points)
                     self._next.bounds = self._next.bounds.union(studio.bounds(slot))

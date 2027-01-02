@@ -504,6 +504,10 @@ To protect a logo while moving the rest of a drawing, select the logo with **Box
 
 Like [Inkscape’s current-layer command](https://wiki.inkscape.org/wiki/ReleaseNotes041), Invert exchanges selected and unselected objects on the active layer. Ink skips erased objects and leaves other layers alone. Inverting an empty set selects the entire editable layer. Inverting the entire layer clears the set. On a long scan, tap **Cancel** or press Escape to keep the previous selection.
 
+The large blue frame shows where you can drag the group. Small blue corners identify the selected objects inside it, following [Inkscape’s individual selection boxes](https://inkscape-manuals.readthedocs.io/en/1.3/selector-tool.html). A shape inside the large frame can still be outside the selection. Check the count above the canvas.
+
+Ink draws individual corners for two to 64 objects. If rebuilding missing bounds would require reading more than 4,096 freehand samples, or the group is larger, Ink shows just the group frame and count. It never shows corners for only part of a group.
+
 ### Pick up nearby shades
 
 Select a blue object, open **Select same** and raise **Tolerance** to 3. Choose **Similar fill** (**± Fill** on narrow screens) to include fills within three steps of the reference in **each** red, green and blue channel. The slider goes from 0 to 255. Use the minus and plus buttons to change one step at a time. Reopening the picker resets it to zero for exact matches.
