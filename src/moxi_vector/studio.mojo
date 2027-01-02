@@ -1518,6 +1518,38 @@ struct Studio(Movable):
             _ = self.layers.pop()
         self.current_layer = edit.source
 
+    def _stack_neighbors(self, slots: List[Int], depth: Depth, mut ranks: List[Int]) raises -> List[Int]:
+        # In each gap only the first visible neighbor in the direction of
+        # travel can move. Keep that neighbor and every selected position in
+        # paint order. Adjacent selected positions still form a single run.
+        ref positions = self.layers[self.current_layer].slots
+        var visible = List[Int](capacity=min(2*len(slots),STACK_LIMIT))
+        var work = len(slots)
+        var step = 1 if depth == Depth.RAISE else -1
+        for i in range(len(slots)):
+            var pos = paint_position(positions,slots[i])
+            if pos < 0:
+                raise Error("Incomplete paint range")
+            if step > 0:
+                ranks.append(len(visible))
+                visible.append(pos)
+            var next_index = i+step
+            var stop_slot = slots[next_index] if 0 <= next_index < len(slots) else -1
+            var j = pos+step
+            while 0 <= j < len(positions) and positions[j] != stop_slot:
+                # Hidden rows consume the scan budget but stay in place.
+                work += 1
+                if work > STACK_LIMIT:
+                    raise Error("Stack range too large")
+                if not self.marks[positions[j]].hidden:
+                    visible.append(j)
+                    break
+                j += step
+            if step < 0:
+                ranks.append(len(visible))
+                visible.append(pos)
+        return visible^
+
     def restack(mut self, mut slots: List[Int], depth: Depth) raises -> Bool:
         """Leave global slots sorted. Hidden marks keep their original ordinals."""
         if (self.active or not 1 <= len(slots) <= STACK_LIMIT or not 0 <= depth.value <= 3
@@ -1529,33 +1561,23 @@ struct Studio(Movable):
                 raise Error("Invalid stack selection")
             previous = slot
         ref positions = self.layers[self.current_layer].slots
-        var first = paint_position(positions,slots[0])
-        var stop = paint_position(positions,previous)+1
-        if depth == Depth.BACK:
-            first = 0
-        elif depth == Depth.FRONT:
-            stop = len(positions)
-        elif depth == Depth.LOWER:
-            while first > 0 and stop-first <= STACK_LIMIT:
-                first -= 1
-                if not self.marks[positions[first]].hidden:
-                    break
-        else:
-            while stop < len(positions) and stop-first <= STACK_LIMIT:
-                stop += 1
-                if not self.marks[positions[stop-1]].hidden:
-                    break
-        if stop-first > STACK_LIMIT:
-            raise Error("Stack range too large")
-        var visible = List[Int](capacity=stop-first)
         var ranks = List[Int](capacity=len(slots))
-        for i in range(first,stop):
-            var slot = positions[i]
-            if self.marks[slot].hidden:
-                continue
-            if len(ranks) < len(slots) and slots[len(ranks)] == slot:
-                ranks.append(len(visible))
-            visible.append(i)
+        var visible: List[Int]
+        if depth == Depth.LOWER or depth == Depth.RAISE:
+            visible = self._stack_neighbors(slots,depth,ranks)
+        else:
+            var first = 0 if depth == Depth.BACK else paint_position(positions,slots[0])
+            var stop = len(positions) if depth == Depth.FRONT else paint_position(positions,previous)+1
+            if stop-first > STACK_LIMIT:
+                raise Error("Stack range too large")
+            visible = List[Int](capacity=stop-first)
+            for i in range(first,stop):
+                var slot = positions[i]
+                if self.marks[slot].hidden:
+                    continue
+                if len(ranks) < len(slots) and slots[len(ranks)] == slot:
+                    ranks.append(len(visible))
+                visible.append(i)
         if len(ranks) != len(slots):
             raise Error("Incomplete paint range")
         var edit = plan_stack(self.current_layer,visible,ranks,depth)

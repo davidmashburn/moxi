@@ -36,14 +36,23 @@ def verify(book: Studio, expected: List[Int]):
         assert book.layers[0].visibility.block_overlaps(i//32,book.bounds(i))
 
 
-def exhaustive() raises:
-    var n = 8
+def exhaustive(n: Int, hidden: Int) raises:
     var original = List[Int]()
     var book = Studio()
+    var hits = List[Int]()
+    var visible = List[Int]()
     for i in range(n):
         dot(book,i)
         original.append(i)
+        if (hidden>>i)&1:
+            book.marks[i].hidden = True
+            hits.append(i)
+        else:
+            visible.append(i)
+    book.finish_erase(hits)
     for mask in range(1,1<<n):
+        if mask & hidden:
+            continue
         var slots = List[Int]()
         for i in range(n):
             if (mask>>i)&1:
@@ -54,9 +63,9 @@ def exhaustive() raises:
             var toward_back = depth == Depth.LOWER or depth == Depth.BACK
             var repeat = depth == Depth.FRONT or depth == Depth.BACK
             for _ in range(n if repeat else 1):
-                for j in range(1,n):
-                    var i = j if toward_back else n-1-j
-                    var other = i-1 if toward_back else i+1
+                for j in range(1,len(visible)):
+                    var i = visible[j] if toward_back else visible[len(visible)-1-j]
+                    var other = visible[j-1] if toward_back else visible[len(visible)-j]
                     if (mask>>expected[i])&1 and not ((mask>>expected[other])&1):
                         var current = expected[i]
                         expected[i] = expected[other]
@@ -79,7 +88,9 @@ def exhaustive() raises:
 
 
 def main() raises:
-    exhaustive()
+    exhaustive(8,0)
+    for hidden in range(64):
+        exhaustive(6,hidden)
     var book = Studio()
     dot(book,0)
     assert book.change_layer(1,LayerStyle(True,False,100))
@@ -165,4 +176,58 @@ def main() raises:
     one[0] = 0
     reject(large,stack_wire.encode(one,Depth.FRONT))
     assert large.restack(one,Depth.RAISE) and one[0] == 1
-    print("stack passed 1020 cases, 65536 positions ns",elapsed)
+    large.undo()
+    for i in range(STACK_LIMIT+1,STACK_LIMIT+8):
+        dot(large,i)
+    var end = STACK_LIMIT+7
+    var erased: List[Int] = [1,3,end-2]
+    for i in erased:
+        large.marks[i].hidden = True
+    large.finish_erase(erased)
+    var sparse: List[Int] = [0,2,end-3,end]
+    var raised: List[Int] = [2,4,end-1,end]
+    var home = sparse.copy()
+    var replay = stack_wire.encode(home,Depth.RAISE)
+    reject(large,stack_wire.encode(home,Depth.FRONT))
+    reject(large,stack_wire.encode(home,Depth.BACK))
+    assert large.restack(sparse,Depth.RAISE) and sparse == raised
+    assert large.stack_cost == 5+16
+    for i in range(len(sparse)):
+        assert Int(large.marks[sparse[i]].color) == home[i]
+    for i in erased:
+        assert large.marks[i].hidden and Int(large.marks[i].color) == i
+    large.undo()
+    assert large.stack_cost == 0
+    large.redo()
+    assert large.restack(sparse,Depth.LOWER)
+    # The trailing selection now joins its predecessor in one visible run.
+    var lowered: List[Int] = [0,2,end-3,end-1]
+    assert sparse == lowered
+    for i in range(len(sparse)):
+        assert Int(large.marks[sparse[i]].color) == home[i]
+    large.undo()
+    large.undo()
+    cold.apply(large,replay^)
+    for i in range(len(raised)):
+        var pos = raised[i]
+        assert Int(large.marks[pos].color) == home[i]
+        assert large.layers[0].visibility.cached_bounds(pos) == large.bounds(pos)
+        assert large.layers[0].visibility.block_overlaps(pos//32,large.bounds(pos))
+    large.undo()
+    large.undo()
+    # Selected rows and inspected hidden rows still share one work limit.
+    var gap = List[Int]()
+    for i in range(1,STACK_LIMIT-1):
+        gap.append(i)
+        large.marks[i].hidden = True
+    large.finish_erase(gap)
+    one[0] = 0
+    assert large.restack(one,Depth.RAISE) and one[0] == STACK_LIMIT-1
+    large.undo()
+    var extra: List[Int] = [STACK_LIMIT-1]
+    large.marks[STACK_LIMIT-1].hidden = True
+    large.finish_erase(extra)
+    one[0] = 0
+    reject(large,stack_wire.encode(one,Depth.RAISE))
+    assert large.marks[0].color == 0 and large.stack_cost == 0
+    print("stack passed 3680 cases, sparse recovery and limits, 65536 positions ns",elapsed)
