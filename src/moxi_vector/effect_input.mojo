@@ -30,10 +30,24 @@ struct EffectInput(Movable):
         self.histogram.start()
         self.histogram.ready = not len(self._keys)
 
-    def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
-        if (tiles <= 0 or book.current_layer != self._layer or book.revision != self._revision
+    def _validate(self, book: Studio) raises:
+        if (book.current_layer != self._layer or book.revision != self._revision
                 or book.pixel_target >= 0):
             raise Error("Invalid effect input or changed layer")
+
+    def sample(self, book: Studio, x: Int, y: Int) raises -> UInt32:
+        """Sample layer-local input with the same prefix as the histogram."""
+        self._validate(book)
+        ref plane = book.planes[book.layers[self._layer].plane]
+        if not plane.contains(x,y):
+            return 0
+        var rgba = plane.sample(x,y,False)
+        return self._prefix.apply(rgba) if (rgba & 255) != 0 else 0
+
+    def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
+        if tiles <= 0:
+            raise Error("Invalid effect input or changed layer")
+        self._validate(book)
         ref plane = book.planes[book.layers[self._layer].plane]
         for _ in range(min(tiles,len(self._keys))):
             var box = plane.stored_bounds(self._keys.pop())

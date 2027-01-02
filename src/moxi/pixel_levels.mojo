@@ -1,5 +1,5 @@
 """Build channel curves for straight, encoded 8-bit sRGB levels."""
-from std.math import pow
+from std.math import log, pow
 
 
 comptime RGB = 0
@@ -9,6 +9,14 @@ comptime BLUE = 3
 comptime CHANNELS = BLUE+1
 comptime MIN_GAMMA = 10
 comptime MAX_GAMMA = 1000
+
+
+@fieldwise_init
+struct LevelPoint(ImplicitlyCopyable, Equatable):
+    var value: Int
+    comptime BLACK = Self(0)
+    comptime GRAY = Self(1)
+    comptime WHITE = Self(2)
 
 
 struct LevelRange(ImplicitlyCopyable, Equatable):
@@ -74,6 +82,38 @@ struct PixelLevels(ImplicitlyCopyable, Equatable):
             self.blue = value
         else:
             self.rgb = value
+
+    def pick(mut self, point: LevelPoint, color: UInt32) -> Bool:
+        """Set all three inputs from one straight, unadjusted RGBA sample.
+
+        Reject the whole pick if any component would cross an endpoint
+        or require an unsupported gamma. Preserve output ranges and the
+        master curve. A valid pick can leave the settings unchanged.
+        """
+        if not (color & 255):
+            return False
+        var updated = self
+        for channel in range(RED,CHANNELS):
+            var curve = self[channel]
+            var sample = Int((color >> UInt32(8*(CHANNELS-channel))) & 255)
+            if point == LevelPoint.BLACK:
+                curve.black = sample
+            elif point == LevelPoint.WHITE:
+                curve.white = sample
+            elif point == LevelPoint.GRAY:
+                if not curve.black < sample < curve.white:
+                    return False
+                # Solve x^(100/gamma) = 128/255 before output mapping.
+                var x = Float64(sample-curve.black)/Float64(curve.white-curve.black)
+                var gamma = 100.0*log(x)/log(Float64(128)/255)
+                curve.gamma = Int(gamma+0.5)
+            else:
+                return False
+            if not curve.valid():
+                return False
+            updated[channel] = curve
+        self = updated
+        return True
 
     def append_curves(self, mut table: List[Int]) raises:
         """Apply the individual curve before the combined one, rounding once.

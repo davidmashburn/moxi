@@ -1,7 +1,7 @@
 """Auto white balance uses the original, weighted channel distributions."""
 from moxi.pixel_adjustment import PixelAdjustment, LEVELS
 from moxi.pixel_histogram import PixelHistogram
-from moxi.pixel_levels import PixelLevels, LevelRange
+from moxi.pixel_levels import PixelLevels, LevelRange, LevelPoint
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import MAX_SIDE, PixelPlane, TILE_BYTES
 
@@ -54,7 +54,48 @@ def endpoints():
             assert spec.red == LevelRange(16,64)
 
 
+def eyedroppers() raises:
+    var spec = PixelLevels()
+    spec.rgb = LevelRange(2,251,120,30,240)
+    spec.blue = LevelRange(0,255,173,220,8)
+    var base = spec
+    assert spec.pick(LevelPoint.BLACK,0x11223301)
+    assert spec.pick(LevelPoint.WHITE,0xDDEEFF80)
+    assert spec.red == LevelRange(17,221)
+    assert spec.green == LevelRange(34,238)
+    assert spec.blue == LevelRange(51,255,173,220,8)
+    assert spec.rgb == base.rgb
+    var original = spec
+    for point in [LevelPoint.BLACK,LevelPoint.WHITE,LevelPoint.GRAY,LevelPoint(-1)]:
+        assert not spec.pick(point,0x70707000)
+    assert not spec.pick(LevelPoint.BLACK,0x2244FFFF)
+    assert not spec.pick(LevelPoint.WHITE,0xF04433FF)
+    assert not spec.pick(LevelPoint.GRAY,0x8050FFFF)
+    assert not spec.pick(LevelPoint.GRAY,0x8050FEFF)
+    assert not spec.pick(LevelPoint(3),0x304050FF)
+    assert spec == original
+    assert spec.pick(LevelPoint.GRAY,0x4488CCFF)
+    assert spec.rgb == base.rgb
+    assert spec.blue.low == 220 and spec.blue.high == 8
+    assert abs(spec.red.map(68)-128) < 1
+    assert abs(spec.green.map(136)-128) < 1
+    assert abs(spec.blue.map(204)-114) < 2
+    assert spec.red.gamma > spec.green.gamma > spec.blue.gamma
+    for i in range(256):
+        var levels = PixelLevels()
+        var color = UInt32(i)*UInt32(0x01010100) | 255
+        if levels.pick(LevelPoint.GRAY,color):
+            assert 1 <= i <= 238 and levels.red == levels.green == levels.blue
+            assert abs(levels.red.map(Float64(i))-128) <= 5
+            assert levels.pick(LevelPoint.GRAY,color)
+        else:
+            assert i == 0 or i >= 239
+            assert levels == PixelLevels()
+    print("Passed black, white and gray points, all-or-none picks and 256 gray inputs")
+
+
 def main() raises:
+    eyedroppers()
     endpoints()
     var plane = PixelPlane(MAX_SIDE,MAX_SIDE,12*TILE_BYTES)
     plane.begin()

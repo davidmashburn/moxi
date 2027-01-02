@@ -28,6 +28,10 @@ def main() raises:
 
     book.set_mask(1,LayerMask(ChannelRef(mask^)))
     var read = EffectInput(book,stack,2)
+    assert read.sample(book,1,2) == 0xDFBF7FFF
+    assert read.sample(book,-1,2) == 0
+    assert read.sample(book,5,2) == 0
+    assert read.sample(book,MAX_SIDE-1,MAX_SIDE-1) == 0x1FDFBF80
     assert not read.advance(book,1)
     var spec = PixelLevels()
     assert not read.histogram.ready and not read.histogram.balance(spec)
@@ -45,6 +49,7 @@ def main() raises:
     spec_mix.red = MixRow(0,0,100)
     stack.replace(1,PixelEffect(spec_mix))
     var remixed = EffectInput(book,stack,2)
+    assert remixed.sample(book,1,2) == 0x7FBF7FFF
     assert remixed.advance(book,2)
     assert remixed.histogram.weight(RED,127) == 255*255
     assert remixed.histogram.weight(RED,191) == 128*255
@@ -57,4 +62,10 @@ def main() raises:
     except:
         refused = True
     assert refused and not stale.histogram.ready
+    refused = False
+    try:
+        _ = stale.sample(book,1,2)
+    except:
+        refused = True
+    assert refused
     print("Passed sparse layer statistics, alpha, mask independence, effect order and stale work")
