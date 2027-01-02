@@ -7,7 +7,7 @@ from moxi.pixel_nib import PixelNib
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.pixel_tone import OFF
 from .airbrush import Airbrush, DEFAULT_SPACING, MOTION_ONLY, SprayClock
-from .ink import pressure_response, LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT
+from .ink import pressure_response, speed_scale, LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT
 from .pixel_angle import NibSettings, interpolate, PEN, FOLLOW
 from .tilt import TiltNib
 from .symmetry import Mirror, BrushImage, MIN_SPOKES, MAX_SPOKES, MAX_TILT
@@ -67,6 +67,37 @@ struct OpacityPressure(ImplicitlyCopyable):
         return UInt8(Int(percent*255/100+0.5+1e-9))
 
 
+struct _Motion(ImplicitlyCopyable):
+    """Measure the unfiltered pointer once, before spacing or symmetry."""
+    var scale: Float64
+    var x: Float64
+    var y: Float64
+    var time: Float64
+    var started: Bool
+    var response: Float64
+
+    def __init__(out self, scale: Float64):
+        self.scale = scale
+        self.x = 0
+        self.y = 0
+        self.time = 0
+        self.started = False
+        self.response = 1
+
+    def sample(mut self, x: Float64, y: Float64, time: Float64, speed: Float64) -> Float64:
+        # An unmeasured tap starts at pressure alone. A stationary packet
+        # (including a lift) retains the most recent moving diameter.
+        if self.started and (x != self.x or y != self.y):
+            var dx = x-self.x
+            var dy = y-self.y
+            self.response = speed_scale(sqrt(dx*dx+dy*dy)*self.scale,time-self.time,speed)
+        self.x = x
+        self.y = y
+        self.time = time
+        self.started = True
+        return self.response
+
+
 struct PixelSymmetry(Movable):
     """Freeze the transforms on pointer down. Each tip has its own trail.
 
@@ -81,6 +112,8 @@ struct PixelSymmetry(Movable):
     var _last: PixelNib
     var _air: Airbrush
     var _clock: SprayClock
+    var _motion: _Motion
+    var _response: Float64
     var _size: SizePressure
     var _fade: BrushFade
     var _distance: Float64
@@ -127,6 +160,8 @@ struct PixelSymmetry(Movable):
         self._jitter = jitter
         self._opacity = opacity
         self._stamping = stamping
+        self._motion = _Motion(scale)
+        self._response = 1
         self._size = size
         self._lag = min(Float64(MAX_SIDE),Float64(steady)/scale)
         self._started = False
@@ -147,17 +182,21 @@ struct PixelSymmetry(Movable):
 
     def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
              pressure: Float64 = 1, end: Bool = False, now: UInt64 = 0,
-             pen: TiltNib = TiltNib.fallback()) raises:
+             pen: TiltNib = TiltNib.fallback(), time: Float64 = 0) raises:
         """Filter once before spacing, snapping or reflecting. Send end on lift.
 
         Drag a tip behind the pointer at a fixed screen distance. Interpolate
         pressure at the trailing position so splitting a straight ramp into
         more events does not widen it. The last sample uses the exact input
-        endpoint, still subject to normal dab spacing.
+        endpoint, still subject to normal dab spacing. Input time is in
+        seconds, independent of the monotonic spray clock in nanoseconds.
         """
         if not (abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16 and isfinite(pressure)):
             plane.cancel()
             raise Error("Invalid brush sample")
+        var response: Float64 = 1
+        if self._size.speed != 0:
+            response = self._motion.sample(x,y,time,self._size.speed)
         var p = max(0.0,min(1.0,pressure))
         # Some hosts reset the pen axes on lift. Finish a pending
         # stabilized segment with the last measured orientation.
@@ -179,6 +218,9 @@ struct PixelSymmetry(Movable):
                 v = self._y+dy*t
                 p = self._pressure+(p-self._pressure)*t
                 nib = interpolate(self._last,nib,t,self._directed)
+        # A hold inside the stabilizer radius repeats the previous tip.
+        # Only a new segment can change its response.
+        self._response = response
         _ = self._place(plane,u,v,p,now,nib)
         if end:
             self._air.rate = MOTION_ONLY
@@ -189,6 +231,8 @@ struct PixelSymmetry(Movable):
             plane.cancel()
             raise Error("Invalid guide point")
         if start:
+            self._response = 1
+            self._motion = _Motion(self._motion.scale)
             self._started = False
             for i in range(len(self._tips)):
                 self._tips[i].lift()
@@ -292,7 +336,7 @@ struct PixelSymmetry(Movable):
         # an integer boundary would put the copy one pixel too far over.
         # Interpolate raw pressure up to the dab before applying the
         # response curve. A subdivision must not change a spaced mark.
-        var size = self._size.size(pressure)
+        var size = self._size.size(pressure,self._response)
         if self._stamping:
             var strength = self._opacity.strength(pressure)
             # Timed dabs use their position along the current segment.

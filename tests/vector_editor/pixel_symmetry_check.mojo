@@ -327,6 +327,69 @@ def speed_response() raises:
             assert size.size(0,factor) == 0.25
 
 
+def moving_tips() raises:
+    var ink = PixelBrush.start(16,255,pencil=True)
+    var plane = PixelPlane(384,64,32*TILE_BYTES)
+    var other = PixelPlane(384,64,32*TILE_BYTES)
+    var thin = SizePressure(speed=1)
+    # One long event or four shorter events at the same speed. Raw
+    # pressure still controls opacity, even while speed halves diameter.
+    var spaced = PixelSymmetry(ink,Mirror.X,192,0,spacing=200,size=thin,opacity=OpacityPressure(0))
+    var split = PixelSymmetry(ink,Mirror.X,192,0,spacing=200,size=thin,opacity=OpacityPressure(0))
+    plane.begin()
+    other.begin()
+    spaced.draw(plane,16,32,0,time=1)
+    spaced.draw(plane,144,32,1,end=True,time=1+128.0/600)
+    for i in range(5):
+        var d = Float64(i)*32
+        split.draw(other,16+d,32,d/128,end=i==4,time=1+d/600)
+    for y in range(64):
+        for x in range(384):
+            assert plane.sample(x,y) == other.sample(x,y)
+            assert plane.sample(x,y) == plane.sample(383-x,y)
+    assert plane.sample(81,32) == 128 and not plane.sample(82,32)
+    assert plane.sample(147,32) == 255 and not plane.sample(148,32)
+    plane.cancel()
+    other.cancel()
+    # At 1800 pt/s Fast Thin reaches 25%, Fast Bold 75%. The first
+    # contact and an untimed segment use pressure alone. A stationary
+    # lift must not leave a full-sized blob at the narrow end.
+    for speed in [Float64(1),Float64(-1)]:
+        var radius = 2 if speed > 0 else 6
+        for zoom in [Float64(0.25),Float64(1),Float64(4)]:
+            var pen = PixelSymmetry(ink,Mirror.OFF,0,0,scale=zoom,size=SizePressure(speed=speed))
+            plane.begin()
+            pen.draw(plane,16,32,time=1)
+            pen.draw(plane,80,32,time=1)
+            pen.draw(plane,144,32,time=1+64*zoom/1800)
+            pen.draw(plane,144,32,end=True,time=2)
+            assert plane.sample(16,39) == 255 and plane.sample(80,39) == 255
+            assert plane.sample(144,31+radius) and not plane.sample(144,32+radius)
+            plane.cancel()
+    # The spray clock advances in frames. A small raw movement within
+    # the steady radius must not change the repeated tip at x=80.
+    var air = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=200,steady=8,size=thin,air=Airbrush(128,10))
+    plane.begin()
+    air.draw(plane,16,32,now=1,time=1)
+    air.draw(plane,88,32,now=1,time=1.12)
+    air.draw(plane,87,32,now=100_000_001,time=2)
+    air.hold(plane,200_000_001)
+    assert plane.sample(83,32) > 128 and not plane.sample(84,32)
+    plane.cancel()
+    plane.install_mask(LayerMask(ChannelRef(PixelChannel(384,64,True))))
+    var mask = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=200,size=SizePressure(minimum=50,speed=1))
+    plane.begin()
+    plane.begin_mask(False)
+    mask.draw(plane,16,32,time=1)
+    mask.draw(plane,80,32,time=1+64.0/600)
+    mask.draw(plane,112,32,time=Float64("nan"))
+    _ = mask.guide_point(plane,208,32,True)
+    var stroke = plane.seal_mask()
+    assert stroke.coverage(85,32,0) and not stroke.coverage(86,32,0)
+    assert stroke.coverage(119,32,0) == 255 and stroke.coverage(215,32,0) == 255
+    plane.cancel()
+
+
 def size_response() raises:
     var ink = PixelBrush.start(16,0xFF,pencil=True)
     var plane = PixelPlane(192,64,16*TILE_BYTES)
@@ -485,6 +548,7 @@ def opacity_response() raises:
 
 
 def main() raises:
+    moving_tips()
     speed_response()
     opacity_response()
     textured_tips()
@@ -498,4 +562,4 @@ def main() raises:
     pressure()
     mask()
     refusals()
-    print("Pixel symmetry passed opacity, textures, pressure curves, minimum size, stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")
+    print("Pixel symmetry passed speed, opacity, textures, pressure curves, minimum size, stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")
