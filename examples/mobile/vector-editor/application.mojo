@@ -930,7 +930,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 settings.handles.dragging = False
                 settings.grips.dragging = False
             # These previews live entirely in page coordinates.
-            if not self.pixel.job and not self.along and not self.blending and not self.stamps and not (self.redraw and
+            if self.anchors_draft:
+                if self.anchors_draft.value()[].cancel_drag(self.studio):
+                    self.refresh_path_preview()
+            elif not self.pixel.job and not self.along and not self.blending and not self.stamps and not (self.redraw and
                     (self.redraw.value()[].edges or (self.redraw.value()[].corners and not self.redraw.value()[].active))):
                 self.cancel()
         if self.studio.active:

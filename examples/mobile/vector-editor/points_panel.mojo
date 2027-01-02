@@ -380,6 +380,28 @@ struct PointsPanel(Movable):
         except:
             self.message = "Select the path again"
 
+    def cancel_drag(mut self, book: Studio) -> Bool:
+        # A resize and a cancelled pointer restore the same snapshot.
+        if not self.active:
+            return False
+        self.active = False
+        if self.rounding:
+            if self.old_size == self.rounding.value().size:
+                return False
+            self.rounding.value().size = self.old_size
+            self.update_corners(book)
+            return True
+        if self.turning:
+            self.turning.value().pivot = self.old_pivot
+            self.update_turn(book)
+            return True
+        if self.pulling:
+            self.pulling.value().restore(self.edit)
+            self.pulling = None
+            return True
+        self.rollback(book)
+        return self.mode == MOVE or self.mode == SCULPT
+
     def sample(mut self, book: Studio, p: InkSample, scale: Float64, stylus: Bool,
                begin: Bool, end: Bool, cancel: Bool, measured: Bool = False) -> Bool:
         var delta = book.offset(self.slot)
@@ -429,35 +451,26 @@ struct PointsPanel(Movable):
             return False
         if not self.active or p.id != self.pointer or stylus != self.stylus:
             return False
-        self.active = not (end or cancel)
+        if cancel or not p.valid():
+            return self.cancel_drag(book)
+        self.active = not end
         if self.rounding:
-            var size = self.old_size
-            if cancel or not p.valid():
-                self.active = False
-            else:
-                var g = self.rounding.value().sites[self.grip].grip
-                size = g.adjust(size,v.x-self.start.x,v.y-self.start.y)
+            var g = self.rounding.value().sites[self.grip].grip
+            var size = g.adjust(self.old_size,v.x-self.start.x,v.y-self.start.y)
             if size == self.rounding.value().size:
                 return False
             self.rounding.value().size = size
             self.update_corners(book)
             return True
         if self.turning:
-            if cancel or not p.valid():
-                self.active = False
-                self.turning.value().pivot = self.old_pivot
-            else:
-                self.turning.value().pivot = v
+            self.turning.value().pivot = v
             self.update_turn(book)
             return True
         if self.pulling:
             var dx = v.x-self.start.x
             var dy = v.y-self.start.y
             self.dragged = self.dragged or (dx*dx+dy*dy)*scale*scale >= 9
-            if cancel or not p.valid():
-                self.active = False
-                self.pulling.value().restore(self.edit)
-            elif self.dragged:
+            if self.dragged:
                 try:
                     self.pulling.value().preview(self.edit,dx,dy)
                     if end:
@@ -468,10 +481,6 @@ struct PointsPanel(Movable):
             if not self.active:
                 self.pulling = None
             return True
-        if cancel or not p.valid():
-            self.active = False
-            self.rollback(book)
-            return self.mode == MOVE or self.mode == SCULPT
         var dx = v.x-self.start.x
         var dy = v.y-self.start.y
         self.dragged = self.dragged or (dx*dx+dy*dy)*scale*scale >= 9

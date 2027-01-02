@@ -502,6 +502,16 @@ def half_length() raises:
     assert abs(d.edit.path._knots[1].x-40) < 1e-9 and book.curves[0]._knots == before
     d.action(book,pts.HALF_LENGTH)
     assert d.message == "No selected edge to split" and d.edit.path.count() == 5
+    assert not d.cancel_drag(book)
+    var split = d.edit.path._knots.copy()
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.MOVE)
+    _ = d.sample(book,InkSample(27,40,0),1,True,True,False,False)
+    assert d.sample(book,InkSample(27,40,12),1,True,False,False,False)
+    assert d.active and d.edit.path._knots[1].y == 12
+    assert d.cancel_drag(book)
+    assert not d.sample(book,InkSample(27,30,27),2,True,False,True,False)
+    assert not d.active and d.edit.path._knots == split and d.edit.changed == 5
     d.action(book,pts.RESET)
     assert not d.edit.changed and d.edit.path._knots == before
 
