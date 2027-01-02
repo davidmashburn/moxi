@@ -2088,6 +2088,21 @@ int main(void) {
     moxi_app_reset();
     expected_fitted_image = 1;
     assert(!frame(0) && scene_bitmaps == 1 && !expected_fitted_image && ink_cursor == ink_records);
+    // One 8x8 grayscale block from tests/jpeg_fixtures.py with DC -32.
+    import_cursor = ink_cursor = ink_records = 0;
+    streamed_size = snprintf(streamed_svg, sizeof streamed_svg,
+        "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
+        "<image width='8' height='8' href='data:image/jpeg;base64,"
+        "/9j/2wBDAAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+        "CAgICAgICAgICAgICAgICAj/wAALCAAIAAgBAREA/8QAMwAAAAAMAAAAAAAAAAAAAAAAAAEC"
+        "AwQFBgcICQoLEAADAAAAAAAAAAAAAAAAAAAAAfD/2gAIAQEAAD8AZ8//2Q=="
+        "'/></svg>");
+    assert(moxi_app_import_paths(42) && ink_records > 0);
+    ink_cursor = 0;
+    moxi_app_reset();
+    const uint8_t jpeg_pixel[] = {96, 96, 96, 255};
+    check_effect_pixel(jpeg_pixel, ink_records);
+    assert(ink_cursor == ink_records);
     check_speed_brush();
     ink_cursor = ink_records = 0;
     const char *ordinary = "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"

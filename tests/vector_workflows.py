@@ -8618,6 +8618,35 @@ def exercise(page, args):
     expect_red((180,240,210,210),(280,240,32,32))
     print("Passed scaled SVG image placement, painting, undo and editable reopen")
 
+    # Baseline and progressive scans encode the same portrait. Both
+    # must rotate before fitting, and export the same lossless pixels.
+    def photo_svg(data):
+        return (SVG+b'<image width="1024" height="652" href="data:image/jpeg;base64,'
+                +base64.b64encode(data)+b'"/></svg>')
+
+    load(photo_svg(baseline),"Pixels · Layer 2")
+    photo_copy = export()
+    assert b"data:image/png;base64," in photo_copy
+    load(photo_svg(progressive),"Pixels · Layer 2")
+    expect_red((180,240,183,183),(955,480,76,76))
+    assert export() == photo_copy
+    click("Red")
+    drag(120,240,250,240)
+    expect_red((180,240,210,210))
+    capture("svg-jpeg")
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open artwork")
+    chooser.value.set_files(dict(name="Partial.svg",mimeType="image/svg+xml",
+                                 buffer=photo_svg(progressive[:-2])))
+    expect(page.get_by_text("Cannot import this SVG.",exact=False)).to_be_visible()
+    page.reload()
+    expect(button("Undo")).to_be_enabled()
+    expect_red((180,240,210,210),(955,480,76,76))
+    click("Undo")
+    assert export() == photo_copy
+    print("Passed embedded JPEG orientation, progressive scans, paint and failed import recovery")
+
     # The editable file keeps the entire original plane and alpha lock,
     # including when no visible image is available to reconstruct it.
     load(editable)
