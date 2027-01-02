@@ -693,8 +693,8 @@ locked layer can supply a sample. **Raw layer** reads the original pixels
 before masks, effects and layer opacity. Tap the source point and paint,
 or choose **Registered** to copy the same spot on the page even when
 the layers have moved. **Source** returns to picking a point. Changing
-the source layer clears the offset. Fixed, Heal and Perspective use the
-active layer and ask for a fresh point when leaving a different layer.
+the source layer clears the offset. **Fixed** and **Heal** use the active
+layer and ask for a fresh point when leaving a different layer.
 
 Choose **Clone → Fixed** to stamp the same patch all along a stroke.
 The crosshair stays put. Drag **Brush spacing** toward 200% for separate
@@ -705,10 +705,16 @@ copies build up opacity. **Fixed** clears the aligned offset. Choose
 
 Choose **Clone → Perspective** to copy a texture along a receding surface.
 Tap four corners of a rectangle as it appears in the picture, going
-around its edges in either direction. Tap a source on the active layer,
-then paint on the same side of the horizon. The crosshair tracks the
+around its edges in either direction. Tap a source, then paint on
+the same side of the horizon. The crosshair tracks the
 projected source as you draw. A row of bricks, for example, narrows as
 you copy it toward the vanishing point.
+
+To keep the original texture intact, paint on a new pixel layer above
+it. In **Perspective**, tap **From this layer** until the original image
+appears as **Raw layer** with its layer number. Pick the source on the
+image. Switching source layers keeps the four corners and asks for a
+new sample. **Registered** is available only in **Exact**.
 
 **Aligned** carries the first placement across strokes. **Source** picks
 a new sample on the same plane. **Redraw** starts the four corners over.
