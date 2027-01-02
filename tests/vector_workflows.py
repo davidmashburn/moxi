@@ -15673,12 +15673,19 @@ def exercise(page, args):
         click("Start")
         button("Path color").fill("#000000")
         drag(240,296,440,296)
-        click("Add stop")
+        page.mouse.click(290,300)
+        expect(button("Stop position")).to_have_value("0.25")
+        expect(button("Path color")).to_have_value("#404040")
         button("Path color").fill("#ff0000")
-        drag(340,296,290,296)
-        click("Add stop")
+        if radial:
+            page.mouse.click(244,396)
+            drag(240,396,240,446)
+            capture("disk-two-axes")
+        else:
+            page.mouse.click(390,296)
+        expect(button("Stop position")).to_have_value("0.75")
+        expect(button("Path color")).to_have_value("#ff5555" if radial else "#ffaaaa")
         button("Path color").fill("#0000ff")
-        button("Stop position").fill("0.75")
         click("Reverse","Reverse","Apply","Done")
         expect_red((290,296,248,255),(340,296,121,132),(390,296,0,5))
         name = "disk-stops" if radial else "line-stops"

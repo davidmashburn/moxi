@@ -40,6 +40,8 @@ struct Grip(ImplicitlyCopyable, Equatable):
     comptime DRAW = Self(3)
     comptime AXIS = Self(4)
     comptime STOP = Self(5)
+    comptime CROSS_STOP = Self(6)
+    comptime INSERT = Self(7)
 
 
 struct PaintPanel(ImplicitlyCopyable):
@@ -59,6 +61,7 @@ struct PaintPanel(ImplicitlyCopyable):
     var before: Gradient
     var origin_x: Float64
     var origin_y: Float64
+    var insert_at: Float64
 
     def __init__(out self, book: Studio, slot: Int):
         self.slot = slot
@@ -80,6 +83,7 @@ struct PaintPanel(ImplicitlyCopyable):
         self.before = Gradient()
         self.origin_x = 0
         self.origin_y = 0
+        self.insert_at = 0
 
     def editing_ramp(self) -> Bool:
         return self.value.filled and not self.editing_border and self.value.ramp.end != 0
@@ -105,6 +109,32 @@ struct PaintPanel(ImplicitlyCopyable):
         if i >= 0 and i < s.count():
             s.offsets[i] = max(s.at(i-1)+STOP_GAP,min(s.at(i+1)-STOP_GAP,offset))
 
+    def add_sample(mut self, t: Float64):
+        try:
+            var first = self.value.color
+            self.interior = self.value.ramp.insert_sample(first,t)
+            self.last = False
+        except:
+            return
+
+    def axis_hit(self, dx: Float64, dy: Float64, scale: Float64) -> Float64:
+        # Resolve overlapping hit bands on a skewed disk by screen distance.
+        var r = self.before
+        var best = -1.0
+        var radius = 10.0 if self.stylus else 16.0
+        var limit = radius*radius
+        for axis in range(2 if r.radial else 1):
+            var ux = r.sx if axis else r.u-r.x
+            var uy = r.sy if axis else r.v-r.y
+            var t = (dx*ux+dy*uy)/(ux*ux+uy*uy)
+            var ex = dx-t*ux
+            var ey = dy-t*uy
+            var dist = (ex*ex+ey*ey)*scale*scale
+            if t > 0 and t < 1 and dist < limit:
+                best = t
+                limit = dist
+        return best
+
     def drag(mut self, id: Int, stylus: Bool, begin: Bool, end: Bool, cancel: Bool,
              x: Float64, y: Float64, scale: Float64) -> Bool:
         if not self.editing_ramp():
@@ -128,6 +158,7 @@ struct PaintPanel(ImplicitlyCopyable):
             self.grip = Grip.DRAW
             var nearest = min(a,b)
             var hit = -1
+            var cross = False
             for i in range(self.before.stops.count()):
                 var t = self.before.stops.offsets[i]
                 var hx = dx-t*(self.before.u-self.before.x)
@@ -136,6 +167,15 @@ struct PaintPanel(ImplicitlyCopyable):
                 if dist < nearest:
                     hit = i
                     nearest = dist
+                    cross = False
+                if self.before.radial:
+                    hx = dx-t*self.before.sx
+                    hy = dy-t*self.before.sy
+                    dist = hx*hx+hy*hy
+                    if dist < nearest:
+                        hit = i
+                        nearest = dist
+                        cross = True
             if self.before.radial:
                 var rx = dx-self.before.sx
                 var ry = dy-self.before.sy
@@ -148,20 +188,36 @@ struct PaintPanel(ImplicitlyCopyable):
             if hit >= 0 and nearest*scale*scale <= 22*22:
                 self.last = False
                 self.interior = hit
-                self.grip = Grip.STOP
+                self.grip = Grip.CROSS_STOP if cross else Grip.STOP
             elif min(a,b)*scale*scale <= 22*22:
                 self.interior = -1
                 self.last = b < a
                 self.grip = Grip.SECOND if self.last else Grip.FIRST
+            elif self.before.stops.count() < MAX_INTERIOR:
+                self.insert_at = self.axis_hit(dx,dy,scale)
+                if self.insert_at > 0:
+                    self.grip = Grip.INSERT
             return True
         if self.grip == Grip.NONE or id != self.pointer or stylus != self.stylus:
             return False
         var r = self.before
-        if self.grip == Grip.STOP:
+        if self.grip == Grip.INSERT:
+            # A tap samples at contact. Once the gesture becomes a draw,
+            # returning to the starting point cannot accidentally add a stop.
+            var mx = x-self.origin_x
+            var my = y-self.origin_y
+            if cancel or (mx*mx+my*my)*scale*scale <= 25:
+                if end and not cancel:
+                    self.add_sample(self.insert_at)
+                if end or cancel:
+                    self.grip = Grip.NONE
+                return True
+            self.grip = Grip.DRAW
+        if self.grip == Grip.STOP or self.grip == Grip.CROSS_STOP:
             self.value.ramp = self.before
             if not cancel:
-                var ux = r.u-r.x
-                var uy = r.v-r.y
+                var ux = r.sx if self.grip == Grip.CROSS_STOP else r.u-r.x
+                var uy = r.sy if self.grip == Grip.CROSS_STOP else r.v-r.y
                 self.move_stop(r.stops.offsets[self.interior]+((x-self.origin_x)*ux+(y-self.origin_y)*uy)/(ux*ux+uy*uy))
             if end or cancel:
                 self.grip = Grip.NONE
@@ -227,11 +283,12 @@ struct PaintPanel(ImplicitlyCopyable):
             h.ellipse(e-5,f-5,10,10,r.end)
         for i in range(r.stops.count()):
             var t = Float32(r.stops.offsets[i])
-            var u = a+(c-a)*t
-            var v = b+(d-b)*t
-            h.rect(u-9,v-9,18,18,3,UInt32(0x3160FFFF if self.interior == i else 0x182438FF))
-            h.rect(u-6,v-6,12,12,2,0xFFFFFFFF)
-            h.rect(u-4,v-4,8,8,1,r.stops.colors[i])
+            for axis in range(2 if r.radial else 1):
+                var u = a+(Float32(r.sx)*scale if axis else c-a)*t
+                var v = b+(Float32(r.sy)*scale if axis else d-b)*t
+                h.rect(u-9,v-9,18,18,3,UInt32(0x3160FFFF if self.interior == i else 0x182438FF))
+                h.rect(u-6,v-6,12,12,2,0xFFFFFFFF)
+                h.rect(u-4,v-4,8,8,1,r.stops.colors[i])
         h.rect(a-11,b-11,22,22,3,UInt32(0x182438FF if self.last or self.interior >= 0 else 0x3160FFFF))
         h.rect(a-8,b-8,16,16,2,0xFFFFFFFF)
         h.rect(a-6,b-6,12,12,1,self.value.color | 255)
@@ -313,14 +370,7 @@ struct PaintPanel(ImplicitlyCopyable):
             var s = self.value.ramp.stops
             if i >= 0 and s.count() < MAX_INTERIOR:
                 var t = (s.at(i-1)+s.at(i))*0.5
-                var color = self.value.ramp.color_at(self.value.color,t)
-                try:
-                    var alpha = UInt32(self.value.ramp.opacity_at(i,0.5)+0.5)
-                    self.value.ramp.stops.insert(i,t,color | 255,alpha)
-                    self.interior = i
-                    self.last = False
-                except:
-                    return
+                self.add_sample(t)
         elif id == NEXT_STOP and self.editing_ramp():
             var n = self.value.ramp.stops.count()
             if n:

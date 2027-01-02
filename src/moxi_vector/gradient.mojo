@@ -183,6 +183,16 @@ struct Gradient(ImplicitlyCopyable, Equatable):
             color |= UInt32(a+(b-a)*t+0.5) << shift
         return color
 
+    def insert_sample(mut self, first: UInt32, offset: Float64) raises -> Int:
+        """Split the local blend, keeping stop opacity independent of fill alpha."""
+        if not self.valid() or not (offset > 0 and offset < 1):
+            raise Error("Invalid gradient sample")
+        var i = self.interval(offset)
+        var color = self.color_at(first,offset)
+        var alpha = UInt32(self.opacity_at(i,self.fraction(i,offset))+0.5)
+        self.stops.insert(i,offset,color | 255,alpha)
+        return i
+
     def shifted(self, dx: Float64, dy: Float64) -> Self:
         if not self.end:
             return self

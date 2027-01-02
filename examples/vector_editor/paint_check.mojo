@@ -172,7 +172,49 @@ def saved_styles() raises:
     print("PASS saved paint, six stops, anisotropic fit, stroke, open refusal and all corrupt bytes",len(data))
 
 
+def tap_stops() raises:
+    var book = fixture()
+    var panel = ui.PaintPanel(book,0)
+    var ramp = Gradient(0xFFFFFFFF,10,10,110,10,True,60,80)
+    ramp.stops.set_alpha(0,40)
+    ramp.stops.set_alpha(1,240)
+    panel.value = PathPaint(0x00000033,1,True,0,ramp)
+    # Secondary axis at 25%, with a perpendicular miss and five points of drift.
+    assert panel.drag(1,True,True,False,False,27,28.5,2)
+    assert panel.grip == ui.Grip.INSERT and panel.value.ramp == ramp
+    assert panel.drag(1,True,False,True,False,29,30,2)
+    var s = panel.value.ramp.stops
+    assert panel.interior == 0 and s.at(0) == 0.25
+    assert s.alpha(1) == 90 and s.colors[0] == 0x404040FF
+    assert s.alpha(0) == 40 and s.alpha(2) == 240
+    assert panel.drag(2,False,True,False,False,25,30,2)
+    assert panel.grip == ui.Grip.CROSS_STOP
+    assert panel.drag(2,False,False,False,False,40,50,2)
+    assert panel.value.ramp.stops.at(0) == 0.5
+    # Stylus takes over and cancels the finger move. Stale finger up is ignored.
+    assert panel.drag(2,True,True,False,False,85,10,2)
+    assert not panel.drag(2,False,False,True,False,40,50,2)
+    assert panel.drag(2,True,False,False,True,85,10,2)
+    assert panel.value.ramp.stops == s and panel.grip == ui.Grip.NONE
+    assert panel.drag(3,True,True,False,False,85,10,2)
+    assert panel.drag(3,True,False,False,False,85,30,2)
+    assert panel.grip == ui.Grip.DRAW and panel.value.ramp.x == 85
+    assert panel.drag(3,True,False,True,False,85,10,2)
+    assert panel.value.ramp.stops == s and panel.value.ramp.x == 10
+    assert panel.drag(4,True,True,False,False,85,16,2)
+    assert panel.grip == ui.Grip.DRAW
+    assert panel.drag(4,True,False,True,False,85,16,2)
+    assert panel.value.ramp.stops == s
+    assert panel.drag(5,False,True,False,False,85,16,2)
+    assert panel.drag(5,False,False,True,False,85,16,2)
+    assert panel.interior == 1 and panel.value.ramp.stops.at(1) == 0.75
+    assert panel.value.ramp.stops.alpha(2) == 190
+    assert panel.value.ramp.stops.colors[1] == 0xBFBFBFFF
+    print("Passed gradient axis taps, skewed disk, opacity, cancellation and redraw")
+
+
 def main() raises:
+    tap_stops()
     saved_styles()
     var book = fixture()
     var cold = fixture()
