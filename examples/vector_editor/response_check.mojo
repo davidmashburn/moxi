@@ -19,9 +19,15 @@ def run(tip: BrushTip, zoom: Float64) raises:
     var ink = LiveInk(brush)
     ink.begin()
     assert ink.append(samples[0]) and ink.points[0].width == 12
-    assert ink.append_prediction(samples[1]) and ink.predicted_points[0].width == 7
+    assert ink.append_prediction(samples[1])
+    var width = ink.predicted_points[0].width
+    if tip == BrushTip.ANGLED:
+        assert abs(width*width-49*0.28) < 1e-12
+    else:
+        assert width == 7
     assert ink.points[0].width == 12
-    for i in range(1,4):
+    assert ink.append(samples[1]) and ink.points[1].width == width
+    for i in range(2,4):
         assert ink.append(samples[i])
     assert len(ink.predictions) == 0
     assert brush.response(samples[0],samples[1],samples[2]) == 7

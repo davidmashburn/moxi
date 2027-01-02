@@ -233,9 +233,36 @@ def check_angle_nib() raises:
     print("PASS adjustable nib width, angle, pressure, taps, corrections and replay")
 
 
+def check_angle_predictions() raises:
+    var brush = InkBrush(20,4,BrushTip.ANGLED,speed=0.6)
+    brush.nib = AngleNib(0,10)
+    var live = LiveInk(brush)
+    var replay = LiveInk(brush)
+    live.begin()
+    replay.begin()
+    var first = InkSample(0,0,0)
+    assert_true(live.append(first) and replay.append(first))
+    for i in range(1,LiveInk.MAX_PREDICTIONS+1):
+        var p = InkSample(i,Float64(i*10),Float64(i//2*10),0.75,Float64(i)/120)
+        assert_true(live.append_prediction(p) and replay.append(p))
+        assert_equal(live.points[0].width,Float64(20))
+        for j in range(i):
+            equal_vertex(live.predicted_points[j],replay.points[j+1])
+            var a = live.points[0] if j == 0 else live.predicted_points[j-1]
+            var quad = ink_quad(a,replay.points[j+1])
+            equal_vertex(live.predicted_quads[j].a,quad.a)
+            equal_vertex(live.predicted_quads[j].b,quad.b)
+            equal_vertex(live.predicted_quads[j].c,quad.c)
+            equal_vertex(live.predicted_quads[j].d,quad.d)
+    assert_true(live.append(InkSample(1,1,2)))
+    assert_equal(len(live.predicted_quads)+len(live.predicted_points),0)
+    print("PASS projected predictions, speed, turns, quads and actual isolation")
+
+
 def main() raises:
     check_presets()
     check_angle_nib()
+    check_angle_predictions()
     check_lifecycle()
     benchmark(1, True)
     benchmark(100, False)

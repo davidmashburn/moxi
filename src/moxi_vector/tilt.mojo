@@ -49,15 +49,13 @@ def tilt_nib(altitude: Float64, azimuth: Float64, flags: UInt32) -> TiltNib:
     return TiltNib(cos(azimuth), sin(azimuth), amount)
 
 
-def _width_response(
-    base: Float64, dx: Float64, dy: Float64, nib: TiltNib, prediction: Bool
+def tilt_width(
+    base: Float64, dx: Float64, dy: Float64, nib: TiltNib
 ) -> Float64:
     var length2 = dx * dx + dy * dy
     if length2 <= 1e-12:
         return base  # Match Angle contact/zero-tangent behavior exactly.
-    var fixed_gain2: Float64 = 1
-    if not prediction:
-        fixed_gain2 = AngleNib.default_gain2(dx, dy, length2)
+    var fixed_gain2 = AngleNib.default_gain2(dx, dy, length2)
     if nib.weight == 0:
         return base * sqrt(fixed_gain2)  # Same arithmetic as frozen Angle.
     var cross = dx * nib.axis_y - dy * nib.axis_x
@@ -70,18 +68,11 @@ def _width_response(
     )
 
 
-def tilt_width(
-    base: Float64, dx: Float64, dy: Float64, nib: TiltNib
-) -> Float64:
-    return _width_response(base, dx, dy, nib, False)
-
-
 def tilt_prediction_width(
     base: Float64, dx: Float64, dy: Float64, nib: TiltNib
 ) -> Float64:
-    # Exact frozen Angle predictions are round. Blend to that baseline rather
-    # than to projected actual Angle, avoiding a discontinuity at TILT_OFF.
-    return _width_response(base, dx, dy, nib, True)
+    # Keep the public preview entry point aligned with actual widths.
+    return tilt_width(base, dx, dy, nib)
 
 
 struct TiltState(Movable):
@@ -180,8 +171,7 @@ struct TiltState(Movable):
         return True
 
     def _prediction_width(self, mut ink: LiveInk, index: Int):
-        # Angle predictions currently use round pressure widths. Exact
-        # fallback retains that behavior; valid tilt predicts the new response.
+        # LiveInk already projected the fixed nib on the same tangent.
         var nib = self.predicted[index]
         if nib.weight == 0:
             return

@@ -435,6 +435,14 @@ struct LiveInk(ImplicitlyCopyable):
             if not self.append_prediction(predicted[i]):
                 break
 
+    def _predicted_vertex(self, a: InkSample, p: InkSample, b: InkSample) -> InkVertex:
+        var width = self.brush.response(a,p,b,prediction=True)
+        if self.brush.tip == BrushTip.ANGLED:
+            var dx = b.x-a.x
+            var dy = b.y-a.y
+            width *= sqrt(self.brush.nib.gain2(dx,dy,dx*dx+dy*dy))
+        return InkVertex(p.x,p.y,width)
+
     def append_prediction(mut self, sample: InkSample) -> Bool:
         """Append one display-only event in O(1); False means invalid/full."""
         if self.state != InkState.ACTIVE or len(self.points) == 0:
@@ -448,7 +456,16 @@ struct LiveInk(ImplicitlyCopyable):
             prior = self.predictions[len(self.predictions)-1]
         if sample.time < prior.time:
             return False
-        var point = InkVertex(sample.x,sample.y,self.brush.response(prior,sample,sample,prediction=True))
+        # A new neighbor also changes the previous prediction's tangent.
+        # Leave actual points untouched, including the last real contact.
+        if self.brush.tip == BrushTip.ANGLED and len(self.predictions):
+            var i = len(self.predictions)-1
+            var a = self.predictions[i-1] if i else self.samples[len(self.samples)-1]
+            var start = self.predicted_points[i-1] if i else self.points[len(self.points)-1]
+            previous = self._predicted_vertex(a,prior,sample)
+            self.predicted_points[i] = previous
+            self.predicted_quads[i] = ink_quad(start,previous)
+        var point = self._predicted_vertex(prior,sample,sample)
         self.predictions.append(sample)
         self.predicted_points.append(point)
         self.predicted_quads.append(ink_quad(previous, point))

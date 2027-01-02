@@ -155,7 +155,9 @@ def check_kernel() raises:
         left = tilt_prediction_width(22, 1, 0, tilt_nib(limit - 1e-8, 0, 5))
         right = tilt_prediction_width(22, 1, 0, tilt_nib(limit + 1e-8, 0, 5))
         close(left, right, 1e-10)
-    exact(tilt_prediction_width(22, 1, 0, tilt_nib(TILT_OFF, 0, 5)), 22)
+    var upright = tilt_nib(TILT_OFF, 0, 5)
+    exact(tilt_prediction_width(22, 1, 0, upright), tilt_width(22, 1, 0, upright))
+    close(tilt_prediction_width(22, 1, 0, upright), 22*sqrt(0.28))
     var invalid = bitcast[DType.float64](UInt64(0x7FF8000000000000))
     for a in [Float64(-1.0), PI / 2, Float64(2.0), invalid]:
         exact(tilt_nib(a, 0, 5).weight, 0)
@@ -358,7 +360,7 @@ def check_predictions() raises:
             var source = fixture(40 + j, 80, 6)
             close(
                 live.predicted_points[j].width,
-                tilt_prediction_width(
+                tilt_width(
                     live.brush.pressure_width(p.pressure),
                     b.x - a.x,
                     b.y - a.y,
