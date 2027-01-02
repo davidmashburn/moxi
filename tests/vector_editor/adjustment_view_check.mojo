@@ -1,6 +1,6 @@
 """A zoomed adjustment should show the current view before background tiles."""
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, TILE_BYTES
-from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, COLORIZE, EQUALIZE
+from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, COLORIZE, EQUALIZE, BLUR, SHARPEN
 from moxi.pixel_marquee import PixelMarquee
 from moxi_vector.studio import PixelOrigin
 from moxi_vector.visibility import InkBounds
@@ -107,7 +107,65 @@ def picking():
     print("Passed Levels contact ownership, outside releases, cancellation and reselection")
 
 
+def filters(gaussian: Bool, sharpen: Bool) raises:
+    # Each gap can receive blur from both sides. Keep a partial end tile,
+    # then force the view to move before the first batch has drained.
+    var width = TILE_SIDE*18+3
+    var plane = PixelPlane(width,3,38*TILE_BYTES)
+    plane.begin()
+    for i in range(0,19,2):
+        var x = i*TILE_SIDE
+        plane.put(x,0,0x802080FF)
+        plane.put(x+1,0,0x30FFE0FF)
+        plane.put(min(width-1,x+TILE_SIDE-1),1,0x4F394280)
+    plane.install_initial()
+    var kind = SHARPEN if sharpen else BLUR
+    var amount = 100 if sharpen else 4
+    plane.begin()
+    var original = PixelAdjustment(plane,kind,amount,gaussian=gaussian)
+    assert original.advance(plane,128)
+    var expected = List[UInt32]()
+    for y in range(3):
+        for x in range(width):
+            expected.append(plane.sample(x,y))
+    plane.cancel()
+    plane.begin()
+    var edit = PixelAdjustment(plane,kind,amount,gaussian=gaussian)
+    var last = Float64(width-3)
+    edit.prioritize(plane,last-0.125,0,last+3,1,False)
+    assert not edit.advance(plane,2)
+    assert plane.sample(width-3,0) == expected[width-3] and expected[width-3] != 0x802080FF
+    if not sharpen:
+        assert plane.sample(width-4,0) == expected[width-4] and expected[width-4] != 0
+    assert plane.sample(0,0) == 0x802080FF
+    # Enqueue several neighbors, pan to a different one with a single
+    # remaining unit of work, then pan back to an already completed tile.
+    edit.prioritize(plane,2*TILE_SIDE,0,9*TILE_SIDE,1,True)
+    assert not edit.advance(plane,1)
+    var target = (10 if sharpen else 9)*TILE_SIDE
+    edit.prioritize(plane,Float64(target),0,Float64(target)+0.125,0.5,True)
+    assert not edit.advance(plane,1)
+    assert plane.sample(target,0) == expected[target]
+    assert expected[target] != plane.sample(target,0,False)
+    edit.prioritize(plane,last,0,last+3,3,True)
+    var steps = 0
+    while not edit.advance(plane,1):
+        edit.prioritize(plane,last,0,last+3,3,False)
+        steps += 1
+        assert steps < 40 and not edit.finished_filter(plane)
+    assert edit.finished_filter(plane)
+    for y in range(3):
+        for x in range(width):
+            assert plane.sample(x,y) == expected[y*width+x]
+    plane.cancel()
+    assert plane.sample(0,0) == 0x802080FF and plane.sample(width-4,0) == 0
+
+
 def main() raises:
+    filters(False,False)
+    filters(True,False)
+    filters(False,True)
+    print("Passed visible blur spread, Gaussian and sharpen priority, mid-batch pan and exact final pixels")
     picking()
     divider()
     directions()

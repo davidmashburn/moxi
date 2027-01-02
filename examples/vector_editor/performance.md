@@ -1068,6 +1068,23 @@ Work time sums the calls to the scheduler and excludes drawing, time
 between frames and publishing the result. The earlier visible change
 can cost some CPU time, as it did for Invert.
 
+Blur also prioritizes empty tiles next to stored pixels. Sharpen only
+visits stored tiles. After a pan, queued blur tiles in the new view get
+priority even if their source tile has already been visited.
+
+For these filters the benchmark centers the view on a channel transition
+at (1932, 1081). Blurring a linear ramp can leave its center unchanged.
+These are medians of 12 alternating pairs on the M4, with and without
+view priority. All pairs matched at the center and corner and wrote
+2,040 tiles. The view updated earlier, with slightly higher total work
+time in these runs.
+
+| Filter | First callback to change the sample, ordinary → prioritized | Total work, ordinary → prioritized |
+| --- | ---: | ---: |
+| Box blur, 4 px | 147.5 → 1 | 525.58 → 546.57 ms |
+| Gaussian blur, 4 px | 222 → 1 | 909.23 → 919.47 ms |
+| Sharpen, 100% | 148.5 → 1 | 570.41 → 578.92 ms |
+
 ### Recoloring a 4K image
 
 **Gradient Map** and **Colorize** look up colors four pixels at a time

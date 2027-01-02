@@ -193,6 +193,56 @@ struct BoxFilter(Movable):
             if changed:
                 plane.put_run(box.x,y,self._row,width)
 
+    def source_index(self) -> Int:
+        return self._cursor
+
+    def _offer(mut self, key: Int):
+        if key not in self._seen:
+            self._seen[key] = True
+            self._dest.append(key)
+
+    def _neighbors[visible: Bool](mut self, plane: PixelPlane, source: TileBounds,
+                                  left: Float64 = 0, top: Float64 = 0,
+                                  right: Float64 = 0, bottom: Float64 = 0):
+        for y in range(max(0,source.y-TILE_SIDE),min(plane.height,source.y+2*TILE_SIDE),TILE_SIDE):
+            comptime if visible:
+                if Float64(y) >= bottom or Float64(min(plane.height,y+TILE_SIDE)) <= top:
+                    continue
+            for x in range(max(0,source.x-TILE_SIDE),min(plane.width,source.x+2*TILE_SIDE),TILE_SIDE):
+                comptime if visible:
+                    if Float64(x) >= right or Float64(min(plane.width,x+TILE_SIDE)) <= left:
+                        continue
+                self._offer((y//TILE_SIDE)*_STRIDE+x//TILE_SIDE)
+
+    def focus_blur(mut self, plane: PixelPlane, keys: List[Int], left: Float64, top: Float64,
+                   right: Float64, bottom: Float64, moved: Bool) raises:
+        """Queue visible output tiles, including empty tiles bordering stored ones."""
+        if (not moved and (self._cursor or len(self._seen))) or not (left < right and top < bottom):
+            return
+        if left <= 0 and top <= 0 and right >= Float64(plane.width) and bottom >= Float64(plane.height):
+            return
+        # A pan can make an already queued neighbor more urgent. Partition
+        # in place. The stack pops from the end, so put offscreen tiles first.
+        var off = 0
+        for i in range(len(self._dest)):
+            var key = self._dest[i]
+            var x = key%_STRIDE*TILE_SIDE
+            var y = key//_STRIDE*TILE_SIDE
+            if (Float64(x) >= right or Float64(y) >= bottom or Float64(min(plane.width,x+TILE_SIDE)) <= left
+                    or Float64(min(plane.height,y+TILE_SIDE)) <= top):
+                self._dest[i] = self._dest[off]
+                self._dest[off] = key
+                off += 1
+
+        # Every earlier source has already offered all its neighbors.
+        # Later, ordinary traversal skips whatever we enqueue here.
+        for i in range(self._cursor,len(keys)):
+            var source = plane.stored_bounds(keys[i])
+            if (Float64(source.x-TILE_SIDE) >= right or Float64(source.y-TILE_SIDE) >= bottom
+                    or Float64(source.right+TILE_SIDE) <= left or Float64(source.bottom+TILE_SIDE) <= top):
+                continue
+            self._neighbors[True](plane,source,left,top,right,bottom)
+
     def advance(mut self, mut plane: PixelPlane, keys: List[Int], tiles: Int) raises -> Bool:
         """Only blur can spread color into previously absent tiles."""
         comptime assert MAX_RADIUS <= TILE_SIDE
@@ -206,12 +256,7 @@ struct BoxFilter(Movable):
                     if plane.may_paint(source):
                         self._apply(plane,source)
                     continue
-                for y in range(max(0,source.y-TILE_SIDE),min(plane.height,source.y+2*TILE_SIDE),TILE_SIDE):
-                    for x in range(max(0,source.x-TILE_SIDE),min(plane.width,source.x+2*TILE_SIDE),TILE_SIDE):
-                        var key = (y//TILE_SIDE)*_STRIDE+x//TILE_SIDE
-                        if key not in self._seen:
-                            self._seen[key] = True
-                            self._dest.append(key)
+                self._neighbors[False](plane,source)
                 if not len(self._dest):
                     continue
             var key = self._dest.pop()

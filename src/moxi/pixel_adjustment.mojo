@@ -367,17 +367,24 @@ struct PixelAdjustment(Movable):
         """Move visible source tiles ahead of unvisited ones without copying pixels.
 
         Only the suffix can change during a scan. A new adjustment or histogram
-        pass starts at zero. Neighborhood filters own their own traversal.
+        pass starts at zero. Sharpen only visits stored tiles, whereas blur
+        can also affect previously empty neighbors.
         """
-        if self._window or (self._next and not moved):
+        var first = self._next
+        if self._window:
+            if self.kind == BLUR:
+                self._window.value().focus_blur(plane,self._keys,left,top,right,bottom,moved)
+                return
+            first = self._window.value().source_index()
+        if first and not moved:
             return
         self._visible_end = len(self._keys)
         if (not (left < right and top < bottom)
                 or (left <= 0 and top <= 0 and right >= Float64(plane.width)
                     and bottom >= Float64(plane.height))):
             return
-        self._visible_end = self._next
-        for i in range(self._next,len(self._keys)):
+        self._visible_end = first
+        for i in range(first,len(self._keys)):
             var box = plane.stored_bounds(self._keys[i])
             if (Float64(box.x) < right and Float64(box.y) < bottom
                     and Float64(box.right) > left and Float64(box.bottom) > top):
