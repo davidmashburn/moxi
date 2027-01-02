@@ -4,7 +4,7 @@ import opacity_panel
 from moxi import app_host as h
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
-from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, FULL_OPACITY, BRIGHTNESS,
+from moxi.pixel_effects import (LayerEffects, PixelEffect, PixelEffects, MAX_EFFECTS, FULL_OPACITY, BRIGHTNESS,
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES, MIXER)
 from curve_tools import CurvePanel
 from moxi.pixel_curves import PixelCurves
@@ -42,6 +42,12 @@ comptime BAKE = PICK+CHOICES
 comptime OPACITY = BAKE+1
 comptime BLEND = 1460
 comptime MODE = BLEND+1
+comptime REUSE = MODE+BlendMode.COUNT
+comptime DUPLICATE = REUSE+1
+comptime COPY_ONE = DUPLICATE+1
+comptime COPY_ALL = COPY_ONE+1
+comptime PASTE = COPY_ALL+1
+comptime REPLACE_ALL = PASTE+1
 
 
 def _name(kind: Int) -> String:
@@ -85,6 +91,8 @@ struct EffectPanel(Movable):
     var index: Int
     var picking: Bool
     var choosing_mode: Bool
+    var reusing: Bool
+    var copied: Int
     var editing: Bool
     var original: Bool
     var source_kelvin: Bool
@@ -108,6 +116,8 @@ struct EffectPanel(Movable):
         self.draft = stack
         self.index = max(0,len(stack)-1)
         self.choosing_mode = False
+        self.reusing = False
+        self.copied = 0
         self.picking = not len(stack)
         self.editing = False
         self.original = False
@@ -121,7 +131,7 @@ struct EffectPanel(Movable):
 
     def can_bake(self) -> Bool:
         return (not self.original and not self.picking and not self.editing and not self.choosing_mode
-                and not self.bake and len(self.initial) > 0 and self.draft == self.initial)
+                and not self.reusing and not self.bake and len(self.initial) > 0 and self.draft == self.initial)
 
     def begin_bake(mut self, book: Studio) raises:
         if (not self.confirming or not self.can_bake() or book.current_layer != self.layer
@@ -154,7 +164,35 @@ struct EffectPanel(Movable):
         stack.replace(self.index,PixelEffect(spec,enabled=item.enabled,opacity=item.opacity,mode=item.mode))
         self.draft = LayerEffects(stack)
 
-    def change(mut self, book: Studio, mut curves: Optional[CurvePanel], id: Int32, x: Float32) raises:
+    def _reuse(mut self, mut saved: PixelEffects, id: Int32) raises:
+        var count = len(self.draft)
+        if id == BACK:
+            self.reusing = False
+            return
+        if id == COPY_ALL or id == COPY_ONE:
+            saved = self.draft.recipe() if id == COPY_ALL else self.draft.recipe().single(self.index)
+            self.copied = len(saved)
+        elif id == DUPLICATE and count < MAX_EFFECTS:
+            var items = self.draft.recipe()
+            self.draft = LayerEffects(items.inserting(self.index+1,items.single(self.index)))
+            self.index += 1
+            self.original = False
+        elif id == PASTE and len(saved) and count+len(saved) <= MAX_EFFECTS:
+            self.draft = LayerEffects(self.draft.recipe().inserting(count,saved))
+            self.index = len(self.draft)-1
+            self.original = False
+            self.picking = False
+        elif id == REPLACE_ALL and len(saved):
+            self.draft = LayerEffects(saved)
+            self.index = len(saved)-1
+            self.original = False
+        else:
+            return
+        self.reusing = False
+
+    def change(mut self, book: Studio, mut curves: Optional[CurvePanel], mut saved: PixelEffects,
+               id: Int32, x: Float32) raises:
+        self.copied = 0
         if self.bake:
             return
         if self.confirming:
@@ -172,6 +210,9 @@ struct EffectPanel(Movable):
                 self.draft = LayerEffects(recipe)
                 self.original = False
                 self.choosing_mode = False
+            return
+        if self.reusing or (self.picking and id == PASTE):
+            self._reuse(saved,id)
             return
         if id == BAKE:
             self.confirming = self.can_bake()
@@ -248,6 +289,9 @@ struct EffectPanel(Movable):
                 else:
                     return
                 stack.replace(self.index,item)
+            elif id == REUSE:
+                self.reusing = True
+                return
             elif id == BLEND:
                 self.choosing_mode = True
                 return
@@ -288,6 +332,10 @@ struct EffectPanel(Movable):
             return "Baking effects…"
         if self.confirming:
             return "Bake entire layer?"
+        if self.reusing:
+            return "Reuse effects"
+        if self.copied:
+            return String("Copied ",self.copied," effect" if self.copied == 1 else " effects")
         if self.choosing_mode:
             return "Effect blend mode"
         if self.original:
@@ -296,9 +344,9 @@ struct EffectPanel(Movable):
             return "Add effect · Whole layer"
         return String("Layer effects · ",len(self.draft),"/",MAX_EFFECTS)
 
-    def controls(self, mut curves: Optional[CurvePanel], left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+    def controls(self, mut curves: Optional[CurvePanel], saved: Int, left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
-        var show_opacity = len(self.draft) > 0 and not self.picking and not self.editing and not self.confirming
+        var show_opacity = len(self.draft) > 0 and not self.picking and not self.editing and not self.confirming and not self.reusing
         var compact = rail < 460
         var top = bottom-Float32(244 if self.picking or (compact and show_opacity) else 194 if show_opacity else 144)
         if self.choosing_mode:
@@ -312,8 +360,31 @@ struct EffectPanel(Movable):
                 h.button(BACK,left,top+100,rail,44,"Back","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(BACK,True,False)
             return
+        if self.reusing:
+            var cell = (rail+4)/3
+            var fits = saved > 0 and saved+len(self.draft) <= MAX_EFFECTS
+            var note = String("Copy settings to use on another layer")
+            if saved:
+                note = String(saved," copied · ",MAX_EFFECTS-len(self.draft)," free slots")
+            h.text(4,left+4,top,rail-8,44,note,14,weight=h.WEIGHT_BOLD,color=paper)
+            for i in range(6):
+                var id = Int32(DUPLICATE+i if i < 5 else BACK)
+                var label = ("Duplicate" if id == DUPLICATE else "Copy one" if id == COPY_ONE
+                             else "Copy all" if id == COPY_ALL else "Append" if id == PASTE
+                             else "Replace all" if id == REPLACE_ALL else "Back")
+                var enabled = (len(self.draft) < MAX_EFFECTS if id == DUPLICATE else fits if id == PASTE
+                               else saved > 0 if id == REPLACE_ALL else True)
+                h.button(id,left+cell*Float32(i%3),bottom-94+50*Float32(i//3),cell-4,44,
+                         label,"",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(id,enabled,False)
+            return
         if self.picking:
-            h.text(4,left+4,top,rail-84,44,"Add effect to entire layer",14,weight=h.WEIGHT_BOLD,color=paper)
+            if saved:
+                h.text(4,left+4,top,rail-170,44,"Add effect",14,weight=h.WEIGHT_BOLD,color=paper)
+                h.button(PASTE,left+rail-164,top,84,44,String("Paste ",saved),"",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(PASTE,saved+len(self.draft) <= MAX_EFFECTS,False)
+            else:
+                h.text(4,left+4,top,rail-84,44,"Add effect to entire layer",14,weight=h.WEIGHT_BOLD,color=paper)
             h.button(BACK,left+rail-76,top,76,44,"Back","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(BACK,True,False)
             var cell = (rail+4)/3
@@ -422,11 +493,13 @@ struct EffectPanel(Movable):
         h.button(BAKE,left+3*cell,top+100,cell-4,44,"Bake","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(BAKE,self.can_bake(),False)
         if show_opacity:
-            var width = rail if compact else Float32(164)
+            var width = rail-80 if compact else Float32(156)
             h.button(BLEND,left,top+150,width,44,String("Blend · ",opacity_panel.label(item.mode)),
                      "",h.STYLE_TOOL,panel,paper,14)
             h.control_state(BLEND,True,False)
-            var inset = Float32(0 if compact else 168)
+            h.button(REUSE,left+width+4,top+150,76,44,"Reuse","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(REUSE,True,False)
+            var inset = Float32(0 if compact else 240)
             h.text(5,left+inset+4,bottom-44,110,44,String("Opacity ",item.opacity,"%"),14,color=paper)
             h.slider(OPACITY,left+inset+116,bottom-44,rail-inset-116,44,"Effect opacity",
                      Float32(item.opacity)/Float32(FULL_OPACITY),accent,panel)

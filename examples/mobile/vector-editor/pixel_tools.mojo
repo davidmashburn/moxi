@@ -1,6 +1,7 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
 from bounds_tools import BoundsPanel, BOUNDS
 from effect_tools import EffectPanel
+from moxi.pixel_effects import PixelEffects
 from moxi.host_pixels import BitmapPlacement
 from moxi.pixel_overview_cache import OverviewCache
 from std.memory import OwnedPointer
@@ -754,10 +755,10 @@ struct PixelJob(Movable):
                 break
         return False
 
-    def controls(mut self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
+    def controls(mut self, tool: gradients.GradientTool, saved: Int, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.filters:
-            self.filters.value().controls(self.curves,left,bottom,rail,chrome,panel,paper,accent)
+            self.filters.value().controls(self.curves,saved,left,bottom,rail,chrome,panel,paper,accent)
         elif self.guided:
             h.rect(left-8,bottom,rail+16,60,12,chrome)
         elif self.trace:
@@ -1274,6 +1275,7 @@ struct CloneTool(ImplicitlyCopyable):
 
 
 struct PixelTools(Movable):
+    var copied_effects: PixelEffects
     var overviews: OwnedPointer[OverviewCache[BitmapPlacement]]
     var quick: Optional[OwnedPointer[QuickMask]]
     var quick_drawing: Bool
@@ -1318,6 +1320,7 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.copied_effects = PixelEffects()
         self.overviews = OwnedPointer(OverviewCache[BitmapPlacement](BitmapPlacement(0,0,1,0,0,False)))
         self.quick = None
         self.quick_drawing = False

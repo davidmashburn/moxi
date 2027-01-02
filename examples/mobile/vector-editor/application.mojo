@@ -1699,7 +1699,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                    or self.pixel.job.value()[].guided
                                    or self.pixel.job.value()[].trace
                                    or self.pixel.job.value()[].edges or self.pixel.job.value()[].filters):
-                self.pixel.job.value()[].controls(self.pixel.gradient,left,bottom,rail,style.alpha_locked,
+                self.pixel.job.value()[].controls(self.pixel.gradient,len(self.pixel.copied_effects),left,bottom,rail,style.alpha_locked,
                                                  CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
@@ -6568,7 +6568,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                 self.pixel.job = None
                                 self.layer_epoch += 1
                         else:
-                            filters.change(self.studio,job.curves,id,x)
+                            filters.change(self.studio,job.curves,self.pixel.copied_effects,id,x)
                         return
                     if (self.pixel.job.value()[].gradient and not self.pixel.job.value()[].writer
                             and self.pixel.gradient.change_preview(id,x,self.studio.color)):
