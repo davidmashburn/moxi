@@ -828,10 +828,9 @@ struct PixelJob(Movable):
         var bake = self.filters and self.filters.value().confirming
         var action = rail/2-2
         if self.gradient:
-            action = (rail-8)/3
-            h.button(gradients.LIGHT,left+action+4,bottom+8,action,44,"Linear RGB","",h.STYLE_TOOL,
-                     accent if tool.linear_light else panel,chrome if tool.linear_light else paper,14)
-            h.control_state(gradients.LIGHT,not self.writer and not tool.axis.dragging(),tool.linear_light)
+            action = (rail-12-gradients.LIGHT_EXTRA)/4
+            tool.color_controls(left+action+4,bottom+8,action,not self.writer and not tool.axis.dragging(),
+                                chrome,panel,paper,accent)
         h.button(STOP_JOB,left,bottom+8,action,44,"Cancel bake" if bake and not self.ready else "Cancel",
                  "",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)

@@ -4939,6 +4939,69 @@ def exercise(page, args):
     expect_red((166,204,32,32),(200,204,210,210),(205,250,28,28),(282,310,210,210))
     print("Passed pixel rectangle, inverse fill, ellipse, cancellation, brush, eraser and replay")
 
+    # Follow both hue arcs on the same drag and preserve the selected
+    # colors when swapping the stops. Sample off the on-canvas handle.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Red","Pixel brush","Fill","Gradient","Blue","Set end","Red")
+    drag(160,240,260,240)
+    expect(button("Apply")).to_be_enabled()
+    click("Linear RGB","HSV")
+    expect(button("Linear RGB")).to_have_attribute("aria-pressed","false")
+    expect(button("HSV CCW")).to_have_attribute("aria-pressed","true")
+    def expect_hues(*samples):
+        page.wait_for_function("""samples => {
+            const ctx = document.querySelector("canvas").getContext("2d");
+            return samples.every(([x,...rgb]) => {
+                const p = ctx.getImageData(x,222,1,1).data;
+                return rgb.every((v,i) => Math.abs(v-p[i]) <= 6);
+            });
+        }""",arg=samples)
+    expect_hues((185,206,212,56),(210,66,213,55),(235,53,214,185))
+    click("Reverse")
+    expect(button("HSV CW")).to_have_attribute("aria-pressed","true")
+    expect_hues((185,53,214,185),(210,66,213,55),(235,206,212,56))
+    click("Reverse","HSV CCW")
+    purple = [(185,212,56,129),(210,201,55,213),(235,105,53,214)]
+    expect_hues(*purple)
+    click("HSV CW")
+    expect(button("HSV")).to_have_attribute("aria-pressed","false")
+    expect_red((210,222,128,133))
+    click("HSV","Linear RGB")
+    expect_red((210,222,154,160))
+    click("HSV","HSV CCW","Fade")
+    expect_red((210,222,118,123))
+    click("Fade")
+    expect_hues(*purple)
+    page.set_viewport_size(dict(width=320,height=640))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    click("HSV CW","HSV")
+    for option in ("Cancel","Linear RGB","HSV CCW","Apply"):
+        expect(button(option)).to_be_in_viewport()
+    capture("pixel-gradient-hsv-compact")
+    click("HSV CCW")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_hues(*purple)
+    expect(button("Apply")).to_be_enabled()
+    capture("pixel-gradient-hsv")
+    click("Apply")
+    expect_hues(*purple)
+    click("Undo")
+    expect_red((210,222,32,32))
+    click("Redo")
+    reload()
+    expect_hues(*purple)
+    click("Red","Pixel brush","Fill","Gradient","Set end")
+    drag(160,240,260,240)
+    click("HSV")
+    expect_hues((210,57,189,210))
+    capture("pixel-gradient-rainbow")
+    click("Cancel")
+    expect_hues(*purple)
+    print("Passed directional HSV, reverse, fade, compact, undo, reload and rainbow cancellation")
+
     # Keep the same axis while changing the transition for this paint.
     load(PAIR)
     click("Layers, layer 1")
@@ -5058,6 +5121,7 @@ def exercise(page, args):
     expect(button("Linear")).to_be_disabled()
     expect(button("Gradient midpoint")).to_be_disabled()
     expect(button("Straight")).to_be_disabled()
+    expect(button("HSV")).to_be_disabled()
     expect(button("Linear RGB")).to_be_disabled()
     expect_red((210,222,128,133),(300,222,52,52))
     page.mouse.up()

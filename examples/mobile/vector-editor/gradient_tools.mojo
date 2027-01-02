@@ -4,6 +4,7 @@ from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
 from moxi.pixel_gradient import STRAIGHT, CURVED, SINE, SPHERE_INCREASING, SPHERE_DECREASING, STEP
+from moxi.pixel_gradient import ENCODED_RGB, LINEAR_RGB, HSV_CCW, HSV_CW
 from moxi.pixel_gradient import EXTEND, REPEAT, REFLECT, GradientRamp
 from moxi_vector.gradient_axis import GradientAxis
 from moxi_vector.ink import InkSample
@@ -23,6 +24,8 @@ comptime MIDPOINT = 1380
 comptime LIGHT = MIDPOINT+1
 comptime CENTER = LIGHT+1
 comptime TRANSITION = CENTER+1
+comptime HUE = 1499
+comptime LIGHT_EXTRA = 20
 comptime PREVIEW_HEIGHT = 102
 
 
@@ -42,7 +45,7 @@ struct GradientTool(ImplicitlyCopyable):
     var spread: Int
     var midpoint: Int
     var transition: Int
-    var linear_light: Bool
+    var mix: Int
     var second: UInt32
     var axis: GradientAxis
 
@@ -55,7 +58,7 @@ struct GradientTool(ImplicitlyCopyable):
         self.spread = EXTEND
         self.midpoint = 50
         self.transition = STRAIGHT
-        self.linear_light = False
+        self.mix = ENCODED_RGB
         self.second = 0xFFFFFFFF
         self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
 
@@ -88,6 +91,11 @@ struct GradientTool(ImplicitlyCopyable):
             self.fade = not self.fade
         elif id == REVERSE:
             self.reverse = not self.reverse
+            # Traverse the same arc from the other end.
+            if self.mix == HSV_CCW:
+                self.mix = HSV_CW
+            elif self.mix == HSV_CW:
+                self.mix = HSV_CCW
         elif id == SPREAD:
             self.spread = (self.spread+1)%(REFLECT+1)
 
@@ -102,7 +110,9 @@ struct GradientTool(ImplicitlyCopyable):
         elif id == TRANSITION:
             self.transition = (self.transition+1)%(STEP+1)
         elif id == LIGHT:
-            self.linear_light = not self.linear_light
+            self.mix = ENCODED_RGB if self.mix == LINEAR_RGB else LINEAR_RGB
+        elif id == HUE:
+            self.mix = HSV_CW if self.mix == HSV_CCW else ENCODED_RGB if self.mix == HSV_CW else HSV_CCW
         elif SHAPE <= Int(id) <= SPREAD:
             self.change(id,color)
         else:
@@ -117,7 +127,8 @@ struct GradientTool(ImplicitlyCopyable):
                             self.axis.end.x-Float64(origin.x),self.axis.end.y-Float64(origin.y),
                             last if self.reverse else first,first if self.reverse else last,
                             shape=self.shape,spread=self.spread,
-                            midpoint=self.midpoint,linear_light=self.linear_light,transition=self.transition)
+                            midpoint=self.midpoint,transition=self.transition,
+                            mix=ENCODED_RGB if self.fade else self.mix)
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32,
                 foreground: UInt32):
@@ -169,6 +180,18 @@ struct GradientTool(ImplicitlyCopyable):
         self._option(SHAPE,left+span,top,span-4,idle,chrome,panel,paper,accent)
         self._option(FADE,left+2*span,top,span-4,idle,chrome,panel,paper,accent)
         self._option(SET_END,left+3*span,top,span-4,idle,chrome,panel,paper,accent)
+
+    def color_controls(self, left: Float32, y: Float32, width: Float32, enabled: Bool,
+                       chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var linear = self.mix == LINEAR_RGB
+        var hsv = self.mix == HSV_CCW or self.mix == HSV_CW
+        var label = "HSV CCW" if self.mix == HSV_CCW else "HSV CW" if hsv else "HSV"
+        h.button(LIGHT,left,y,width+LIGHT_EXTRA,44,"Linear RGB","",h.STYLE_TOOL,
+                 accent if linear else panel,chrome if linear else paper,14)
+        h.control_state(LIGHT,enabled,linear)
+        h.button(HUE,left+width+LIGHT_EXTRA+4,y,width,44,label,"",h.STYLE_TOOL,
+                 accent if hsv else panel,chrome if hsv else paper,14)
+        h.control_state(HUE,enabled,hsv)
 
     def preview(self, left: Float32, bottom: Float32, rail: Float32, enabled: Bool,
                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):

@@ -673,6 +673,15 @@ and white meet at a lighter gray (188 instead of 128 on a scale of
 0–255). Opacity stays the same. A fade to transparent uses a single
 color, so switching color spaces has no effect on it.
 
+Tap **HSV** to travel around the color wheel. With red at the start
+and blue at the end, **HSV CCW** (counterclockwise) goes through green.
+Tap again for **HSV CW** (clockwise) to go through magenta. One more
+tap restores the default RGB mix. **Reverse** follows the same colors
+in the opposite direction. To make a rainbow, use **Set end** with
+the starting color, then choose either HSV direction. Equal hues
+make a full turn. Gray stops use red’s angle on the wheel.
+**Fade** keeps a single color in every mode.
+
 Tap **Extend** to repeat the ramp,
 then **Repeat** to reflect each alternate copy. The angular shapes
 already cover the full turn. Choose **Apply** for a single undo step.
