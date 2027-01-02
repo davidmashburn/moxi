@@ -322,7 +322,9 @@ def interior() raises:
 
 
 def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_light: Bool = False,
-            transition: Int = STRAIGHT, mix: Int = ENCODED_RGB) raises:
+            transition: Int = STRAIGHT, mix: Int = ENCODED_RGB,
+            u: Float64 = 62.5, v: Float64 = 73.5,
+            stops: List[GradientStop] = List[GradientStop]()) raises:
     var a = PixelPlane(133,71,16*TILE_BYTES)
     var b = PixelPlane(133,71,16*TILE_BYTES)
     a.begin()
@@ -339,9 +341,9 @@ def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_li
     mask.inverted = shape == RADIAL or shape == SQUARE
     a.begin(alpha_locked=locked,selection=mask)
     b.begin(alpha_locked=locked,selection=mask)
-    var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,
+    var ramp = GradientRamp(17.25,37,u,v,0xCC3344D9,0x1768FF00,
                             shape=shape,spread=spread,midpoint=midpoint,linear_light=linear_light,
-                            transition=transition,mix=mix)
+                            transition=transition,mix=mix,stops=stops)
     var job = PixelGradient(a,ramp)
     while not job.advance(a,1):
         pass
@@ -423,6 +425,13 @@ def main() raises:
                 compare(locked,shape,spread,23)
                 compare(locked,shape,spread,37,False,SINE,HSV_CCW if locked else HSV_CW)
                 compare(locked,shape,spread,76,True)
+        # Exercise lazy row/column reuse on partial tiles. The compound
+        # mask exposes different columns on different rows. Axis-aligned
+        # handles on the other four shapes must still sample both axes.
+        var stops: List[GradientStop] = [GradientStop(33,0x00BB2200),GradientStop(75,0xEFCC00FF)]
+        for shape in [LINEAR,BILINEAR,RADIAL,SQUARE,CONE,SWEEP]:
+            compare(locked,shape,REFLECT,21,False,SINE,HSV_CCW,-12,37,stops)
+            compare(locked,shape,REPEAT,66,False,STEP,LINEAR_RGB,17.25,3,stops)
         for mode in range(CURVED,STEP+1):
             compare(locked,RADIAL,REPEAT,31,True,mode)
             compare(locked,LINEAR,EXTEND,75,False,mode)

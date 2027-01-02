@@ -344,6 +344,9 @@ struct GradientRamp(ImplicitlyCopyable):
             color |= UInt32(a+(b-a)*t+0.5) << shift
         return color
 
+    def _axial(self) -> Bool:
+        return not self.radial and (self._shape == LINEAR or self._shape == BILINEAR)
+
     def _empty(self, box: TileBounds) -> Bool:
         """Cull clamped transparent tails before subdividing a sparse sheet."""
         if self.spread != EXTEND or ((self.first & 255) and (self.last & 255)):
@@ -381,6 +384,7 @@ struct PixelGradient(Movable):
     var _keys: List[Int]
     var _stack: List[TileBounds]
     var _row: List[UInt32]
+    var _columns: List[UInt32]
     var _visited: Int
 
     def __init__(out self, plane: PixelPlane, ramp: GradientRamp) raises:
@@ -390,6 +394,9 @@ struct PixelGradient(Movable):
         self._keys = List[Int]()
         self._stack = List[TileBounds]()
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
+        self._columns = List[UInt32]()
+        if ramp._axial() and ramp._dy == 0:
+            self._columns = List[UInt32](length=TILE_SIDE,fill=0)
         self._visited = 0
         if (ramp.first | ramp.last | ramp._inner_alpha) & 255:
             if plane._alpha_locked:
@@ -415,6 +422,20 @@ struct PixelGradient(Movable):
         return True
 
     def _paint(mut self, mut plane: PixelPlane, box: TileBounds) raises:
+        if len(self._columns):
+            self._paint_rows[True,False](plane,box)
+        elif self._ramp._axial() and self._ramp._dx == 0:
+            self._paint_rows[False,True](plane,box)
+        else:
+            self._paint_rows[False,False](plane,box)
+
+    def _paint_rows[horizontal: Bool, vertical: Bool](
+        mut self, mut plane: PixelPlane, box: TileBounds,
+    ) raises:
+        # Reuse only source colors. Selection, alpha lock and the existing
+        # layer can differ for every pixel. Sample on demand for thin masks.
+        comptime assert TILE_SIDE <= 64
+        var ready = UInt64(0)
         var width = box.right-box.x
         var weights = MaskRow(0)
         for y in range(box.y,box.bottom):
@@ -423,15 +444,32 @@ struct PixelGradient(Movable):
                 continue
             var locked = plane.row_before_edit(box.x,y,self._row)
             var changed = False
+            var sampled = False
+            var source = UInt32(0)
             for i in range(width):
                 var old = self._row[i]
                 var weight = UInt32(level) if level >= 0 else UInt32(weights[i])
                 if not weight or (locked and not (old & 255)):
                     continue
-                var source = self._ramp.sample(box.x+i,y)
+                comptime if horizontal:
+                    var bit = UInt64(1) << UInt64(i)
+                    if not (ready & bit):
+                        self._columns[i] = self._ramp.sample(box.x+i,y)
+                        ready |= bit
+                    source = self._columns[i]
+                elif vertical:
+                    if not sampled:
+                        source = self._ramp.sample(box.x+i,y)
+                        sampled = True
+                else:
+                    source = self._ramp.sample(box.x+i,y)
                 var alpha = ((source & 255)*weight+127)//255
                 if alpha:
-                    var result = plane._over(old,source,alpha)
+                    var result: UInt32
+                    if not locked and (alpha == 255 or not (old & 255)):
+                        result = (source & 0xFFFFFF00) | alpha
+                    else:
+                        result = plane._over(old,source,alpha)
                     changed = changed or result != old
                     self._row[i] = result
             if changed:
