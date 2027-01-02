@@ -1144,7 +1144,7 @@ struct CloneTool(ImplicitlyCopyable):
         return self.alignment == ALIGNED
 
     def sources(self) -> Bool:
-        return self.active and self.method == EXACT and self.layers.available
+        return self.active and (self.method == EXACT or self.method == PERSPECTIVE) and self.layers.available
 
     def reset_source(mut self):
         self.alignment = RESTART
@@ -1156,7 +1156,7 @@ struct CloneTool(ImplicitlyCopyable):
         if id == CLONE_LAYER and self.sources():
             self.layers.advance(book)
             self.reset_source()
-        elif id == REGISTERED and self.sources() and self.layers.other():
+        elif id == REGISTERED and self.method == EXACT and self.sources() and self.layers.other():
             var enable = self.alignment != REGISTERED
             self.reset_source()
             if enable:
@@ -1193,8 +1193,11 @@ struct CloneTool(ImplicitlyCopyable):
     def select(mut self, id: Int):
         if id == self.method:
             return
-        if self.layers.other():
+        if self.layers.other() and (id == HEAL or id == FIXED):
             self.layers.source = self.layers.target
+            self.reset_source()
+        elif self.alignment == REGISTERED:
+            # Perspective needs a picked point even on a separate layer.
             self.reset_source()
         if id == FIXED:
             self.alignment = RESTART
@@ -1759,11 +1762,13 @@ struct PixelTools(Movable):
                     var other = self.clone.layers.other()
                     var registered = self.clone.alignment == REGISTERED
                     var label = String("Raw layer ",self.clone.layers.source+1) if other else String("From this layer")
-                    h.button(CLONE_LAYER,left,y,rail-118,44,label^,"",h.STYLE_TOOL,panel,paper,14)
+                    var exact = self.clone.method == EXACT
+                    h.button(CLONE_LAYER,left,y,rail-118 if exact else rail,44,label^,"",h.STYLE_TOOL,panel,paper,14)
                     h.control_state(CLONE_LAYER,idle,False)
-                    h.button(REGISTERED,left+rail-114,y,114,44,"Registered","",h.STYLE_TOOL,
-                             accent if registered else panel,chrome if registered else paper,14)
-                    h.control_state(REGISTERED,idle and other,registered)
+                    if exact:
+                        h.button(REGISTERED,left+rail-114,y,114,44,"Registered","",h.STYLE_TOOL,
+                                 accent if registered else panel,chrome if registered else paper,14)
+                        h.control_state(REGISTERED,idle and other,registered)
                     y += 50
                 start = self.clone.controls(left,y,idle,chrome,panel,paper,accent)
                 if self.compact_spacing:
