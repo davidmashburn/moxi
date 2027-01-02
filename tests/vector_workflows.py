@@ -618,6 +618,56 @@ def exercise(page, args):
     assert export()==hole
     print("Passed pivot transform, handles, mixed move, reflect hole, Back, undo, reload, editable and compact")
 
+    # The speed of this cubic is 60*sqrt(13)*(1+t*t). Half of its
+    # length lies at t^3+3t = 2. Check every handle, not just the knot.
+    asymmetric = SVG+b'<path fill="#eb7740" d="M160 260C200 200 300 180 420 260V440H160Z"/></svg>'
+    load(asymmetric)
+    original = export()
+    click("Edit")
+    page.mouse.click(160,316)
+    click("Path","Points","Clear","Align","Insert")
+    expect(button("Half length")).to_be_disabled()
+    drag(112,269,462,369)
+    click("New only","Half length")
+    expect(page.get_by_text("Added 1 · 1 of 5 selected",exact=True)).to_be_visible()
+    expect(button("Half length")).to_be_disabled()
+    t = 2*math.sinh(math.asinh(1)/3)
+    start, first, last, end = 160+260j, 200+200j, 300+180j, 420+260j
+
+    def mix(a,b):
+        return a+t*(b-a)
+
+    a,b,c = mix(start,first),mix(first,last),mix(last,end)
+    d,e = mix(a,b),mix(b,c)
+    knot = mix(d,e)
+    expect_guide(round(knot.real)-9,round(knot.imag)+47,18,18,40)
+    capture("insert-half-length")
+    # A resize during a drag rolls back that drag, preserving the split.
+    click("Align","Move")
+    page.mouse.move(knot.real,knot.imag+56)
+    page.mouse.down()
+    page.mouse.move(knot.real,knot.imag+116,steps=4)
+    expect(button("Apply")).to_be_disabled()
+    expect_guide(round(knot.real)-9,round(knot.imag)+107,18,18,40)
+    page.set_viewport_size(dict(width=760,height=820))
+    page.wait_for_function("document.querySelector('canvas').width === 760")
+    expect(button("Apply")).to_be_enabled()
+    page.mouse.up()
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    expect_guide(round(knot.real)-9,round(knot.imag)+47,18,18,40)
+    click("Apply","Done")
+    split = export("insert-half-length")
+    controls = [start,a,d,knot,e,c,end,420+440j,160+440j]
+    check_close(numbers(paths(split)[0]),[v for p in controls for v in (p.real,p.imag)])
+    reload()
+    assert export()==split
+    click("Undo")
+    assert export()==original
+    click("Redo")
+    assert export()==split
+    print("Passed half-length curve insertion, exact split handles, undo, redo and reload")
+
     # Add working points on a selected curve without refitting its shape.
     arch = SVG+b'<path fill="#125e98" d="M160 260C160 100 480 100 480 260V440H160Z"/></svg>'
     load(arch)
@@ -673,10 +723,21 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=360,height=700))
     page.wait_for_function("document.querySelector('canvas').width === 360")
     click("Points","All","Align","Insert","New","Mid")
-    for name in ("Mid","Top","Bottom","Left","Right","New","Insert","Apply","Align"):
+    expect(button("Apply")).to_be_enabled()
+    click("Reset","All","Align","Insert","New","Half")
+    for name in ("Mid","Half","Top","Bottom","Left","Right","New","Insert","Apply","Align"):
         expect(button(name)).to_be_in_viewport()
         assert button(name).bounding_box()["width"]>=44
     capture("insert-compact")
+    page.set_viewport_size(dict(width=320,height=568))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    for name in ("Mid","Half","Left","Right","Top","Bottom","New",
+                 "Nodes","Turn","Insert","Align","Reset","Cancel","Apply"):
+        expect(button(name)).to_be_in_viewport()
+        box = button(name).bounding_box()
+        assert box["width"]>=44 and box["height"]>=44
+        assert box["x"]>=0 and box["x"]+box["width"]<=320
+    capture("insert-narrow")
     click("Apply","Done")
     page.set_viewport_size(dict(width=1024,height=768))
     page.wait_for_function("document.querySelector('canvas').width === 1024")
