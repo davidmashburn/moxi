@@ -1085,6 +1085,31 @@ time in these runs.
 | Gaussian blur, 4 px | 222 → 1 | 909.23 → 919.47 ms |
 | Sharpen, 100% | 148.5 → 1 | 570.41 → 578.92 ms |
 
+### Reading and writing filter rows
+
+Ink converts four RGBA pixels at a time between tile bytes and numeric
+colors. Runs can start anywhere in a row. The last one to three pixels
+use scalar conversion. Undo, cancellation and alpha checks still use the
+same tile history.
+
+Build `tests/vector_editor/pixel_filter_bench.mojo` with
+`mojo build -j 2 -O3 -I src`. Each run filters two 3840 × 2160 gradients
+in two-tile batches. One gradient is opaque. The other cycles through
+all 256 alpha values. Timing includes the preview through completion
+and excludes creating the source, computing the checksum and drawing.
+
+These are median milliseconds for six alternating pairs on an M4 Mac.
+Each pair matched on all eight output checksums and changed tile counts.
+The four-pixel version was faster in all 48 comparisons. For opaque box
+blur the ranges were 582–662 ms before and 309–416 ms after.
+
+| Filter | Opaque, `6bf4a31f` → four pixels | Varying alpha, `6bf4a31f` → four pixels |
+| --- | ---: | ---: |
+| Box blur, 4 px | 631 → 348 | 641 → 326 |
+| Sharpen, 100% | 702 → 401 | 684 → 384 |
+| Gaussian blur, 4 px | 1,065 → 749 | 1,146 → 778 |
+| Gaussian blur, 16 px | 2,972 → 2,572 | 3,005 → 2,597 |
+
 ### Recoloring a 4K image
 
 **Gradient Map** and **Colorize** look up colors four pixels at a time

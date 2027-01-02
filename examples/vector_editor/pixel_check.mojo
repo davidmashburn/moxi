@@ -540,6 +540,54 @@ def check_seams() raises:
     assert plane.redo() and plane.sample(256,256) == 66049
 
 
+def check_row_spans() raises:
+    # Every valid start and length, including unaligned vector loads,
+    # a partial final tile and tails with zero to three scalar samples.
+    var plane = PixelPlane(125,64,4*TILE_BYTES)
+    var baseline = UInt32(0x132495A8)
+    var values = List[UInt32]()
+    for i in range(64):
+        values.append(UInt32((i+1)*0x03020100) | UInt32((i*85)&255))
+    plane.begin()
+    for x in range(125):
+        plane.put(x,63,baseline)
+    plane.install_initial()
+    for left in range(125):
+        var width = min(64-left%64,125-left)
+        for n in range(1,width+1):
+            plane.begin()
+            plane.put_run(left,63,values,n,require_changes=True)
+            var row = List[UInt32](length=64,fill=0)
+            _ = plane.row_before_edit(left-left%64,63,row)
+            for i in range(64):
+                assert row[i] == (baseline if left-left%64+i < 125 else 0)
+            _ = plane.preview_run(left,63,n,row)
+            for i in range(n):
+                assert row[i] == values[i] and plane.sample(left+i,63) == values[i]
+            if n < 64:
+                assert row[n] == (baseline if left-left%64+n < 125 else 0)
+            if left:
+                assert plane.sample(left-1,63) == baseline
+            if left+n < 125:
+                assert plane.sample(left+n,63) == baseline
+            plane.cancel()
+    plane.begin()
+    plane.put_run(0,63,values,64)
+    plane.put_run(64,63,values,61)
+    assert plane.commit()
+    plane.begin()
+    for left in range(125):
+        var width = min(64-left%64,125-left)
+        var actual = List[UInt32](length=width,fill=0)
+        _ = plane.preview_run(left,63,width,actual)
+        for i in range(width):
+            assert actual[i] == values[left%64+i]
+    plane.cancel()
+    assert plane.undo() and plane.sample(124,63) == baseline
+    assert plane.redo() and plane.sample(124,63) == values[60]
+    print("Passed aligned, unaligned, partial and committed RGBA runs")
+
+
 def check_runs() raises:
     var plane = PixelPlane(67,2,2*TILE_BYTES)
     var values: List[UInt32] = [0x11223300,0x445566FF,0]
@@ -968,6 +1016,7 @@ def main() raises:
     check_sparse()
     check_limits()
     check_seams()
+    check_row_spans()
     check_runs()
     check_paint()
     if len(argv()) > 1:

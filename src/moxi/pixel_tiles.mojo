@@ -43,6 +43,39 @@ def _store(mut dest: List[UInt8], offset: Int, rgba: UInt32):
     dest[offset+2] = UInt8((rgba >> 8) & 255)
     dest[offset+3] = UInt8(rgba & 255)
 
+
+@always_inline
+def _rgba4(raw: SIMD[DType.uint8,16]) -> SIMD[DType.uint32,4]:
+    """Consecutive RGBA bytes to numeric colors, independent of byte order."""
+    var samples = SIMD[DType.uint32,4](0)
+    comptime for k in range(4):
+        samples[k] = ((UInt32(raw[k*4]) << 24) | (UInt32(raw[k*4+1]) << 16)
+                      | (UInt32(raw[k*4+2]) << 8) | UInt32(raw[k*4+3]))
+    return samples
+
+
+def _read_colors(data: List[UInt8], offset: Int, n: Int, mut colors: List[UInt32]):
+    assert 0 <= n <= len(colors) and 0 <= offset <= len(data)-4*n
+    for i in range(0,n-3,4):
+        var raw = data.unsafe_ptr().unsafe_load[width=16](offset+4*i)
+        colors.unsafe_ptr().unsafe_store[width=4](i,_rgba4(raw))
+    for i in range(n-n%4,n):
+        colors[i] = _sample(data,offset+4*i)
+
+
+def _write_colors(mut data: List[UInt8], offset: Int, n: Int, colors: List[UInt32]):
+    assert 0 <= n <= len(colors) and 0 <= offset <= len(data)-4*n
+    for i in range(0,n-3,4):
+        var values = colors.unsafe_ptr().unsafe_load[width=4](i)
+        var raw = SIMD[DType.uint8,16](0)
+        comptime for k in range(4):
+            comptime for c in range(4):
+                raw[k*4+c] = UInt8((values[k] >> UInt32(24-8*c)) & 255)
+        data.unsafe_ptr().unsafe_store[width=16](offset+4*i,raw)
+    for i in range(n-n%4,n):
+        _store(data,offset+4*i,colors[i])
+
+
 @fieldwise_init
 struct _Change(Movable):
     var key: Int
@@ -200,10 +233,7 @@ def _compare_row[against_tile: Bool](new: List[UInt8], old: List[UInt8], row: In
             low = UInt64(bits.reduce_add())
             bits = SIMD[DType.uint32,4](0)
         # Compare raw words for coverage, but expose numeric RGBA on all hosts.
-        var samples = SIMD[DType.uint32,4](0)
-        comptime for k in range(4):
-            samples[k] = ((UInt32(raw[k*4]) << 24) | (UInt32(raw[k*4+1]) << 16)
-                          | (UInt32(raw[k*4+2]) << 8) | UInt32(raw[k*4+3]))
+        var samples = _rgba4(raw)
         difference |= samples ^ colors.unsafe_ptr().unsafe_load[width=4](4*j)
         colors.unsafe_ptr().unsafe_store[width=4](4*j,samples)
     return low | (UInt64(bits.reduce_add()) << 32), difference.reduce_or() == 0
@@ -1024,8 +1054,7 @@ struct PixelPlane(Movable):
         self._changed(key)
         self._pending[i].rows |= UInt64(1) << UInt64(y % TILE_SIDE)
         ref dest = self._pending[i].data
-        for j in range(n):
-            _store(dest,offset+j*4,values[j])
+        _write_colors(dest,offset,n,values)
 
     def may_paint(self, box: TileBounds) -> Bool:
         """Conservatively reject whole tiles outside the paint selection."""
@@ -1286,12 +1315,10 @@ struct PixelPlane(Movable):
         var index = self._index.get(key,-1) if preview else -1
         if index >= 0:
             ref pending = self._pending[index].data
-            for i in range(n):
-                colors[i] = _sample(pending,offset+i*4)
+            _read_colors(pending,offset,n,colors)
         elif key in self._tiles:
             ref data = self._tiles[key][]
-            for i in range(n):
-                colors[i] = _sample(data,offset+i*4)
+            _read_colors(data,offset,n,colors)
         else:
             for i in range(n):
                 colors[i] = 0
