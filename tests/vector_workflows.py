@@ -6479,11 +6479,59 @@ def exercise(page, args):
     expect_red((544,414,32,32),(25,100,32,32),(991,675,32,32))
     print("Passed high zoom preview, cancellation, offscreen adjustment, reload and undo")
 
+    # The divider is exactly on a tile edge that cuts through a screen
+    # sample. No stale column should remain after moving either way.
+    click("Layers, layer 2","Zoom")
+    button("Zoom percent").fill("88")
+    click("Apply")
+    expect(button("Fit")).to_be_visible()
+    click("Pixel brush","Adjust","Invert RGB")
+    expect(button("Apply")).to_be_enabled()
+    for cut,edge,position,value in [(0.25,286,0.99,32),(0.75,737,0.01,223)]:
+        nib_value("Split position",(cut-0.05)/0.9)
+        expect_red((edge-6,210,32,32),(edge+6,210,223,223))
+        nib_value("Split position",position)
+        expect_red(*[(x,210,value,value) for x in range(edge-6,edge+7)])
+    click("Cancel","Pixel brush","Fit")
+
     # Compare with the current effects still applied to both versions.
     click("Layers, layer 2","Effects","Invert RGB","Apply")
     expect_red((180,240,223,223),(640,240,223,223))
     click("Pixel brush","Adjust","Invert RGB","Split")
     expect_red((180,240,223,223),(640,240,32,32))
+    # Count tile uploads, excluding the host's composited layer image.
+    # Once ready, a short sweep should only touch the columns it crosses.
+    expect(button("Apply")).to_be_enabled()
+    counts = button("Split position").evaluate("""async slider => {
+        const proto = CanvasRenderingContext2D.prototype, upload = proto.putImageData;
+        let tiles = 0;
+        proto.putImageData = function(...args) {
+            if (args[0].width <= 66) ++tiles;
+            return upload.apply(this,args);
+        };
+        const runs = [];
+        try {
+            await new Promise(requestAnimationFrame);
+            for (const position of [0.5,0.51,0.52,0.52,0.49]) {
+                tiles = 0;
+                slider.valueAsNumber = position;
+                slider.dispatchEvent(new Event('input',{bubbles:true}));
+                await new Promise(requestAnimationFrame);
+                runs.push(tiles);
+            }
+        } finally {
+            proto.putImageData = upload;
+        }
+        return runs;
+    }""")
+    assert counts == [0,22,11,0,22], counts
+    expect_red((496,240,223,223),(507,240,32,32),(535,240,32,32))
+    # A different adjustment must replace the cached right side.
+    click("Brightness")
+    expect(button("Apply")).to_be_enabled()
+    expect_red((496,240,223,223),(507,240,178,178))
+    click("Invert RGB")
+    expect_red((496,240,223,223),(507,240,32,32))
     click("Original")
     expect_red((180,240,223,223),(640,240,223,223))
     click("Preview")
@@ -6535,6 +6583,12 @@ def exercise(page, args):
     click("Adjust","Clear")
     expect_red((180,240,28,28),(242,240,32,32))
     # The cleared half of a split must reveal the vector artwork below.
+    nib_value("Split position",0.140625)
+    expect_red((170,240,32,32),(193,240,28,28),(242,240,32,32))
+    nib_value("Split position",0.22)
+    expect_red((170,240,32,32),(193,240,32,32),(225,240,32,32))
+    nib_value("Split position",0.1)
+    expect_red((134,240,32,32),(170,240,28,28),(225,240,28,28))
     nib_value("Split position",0.140625)
     expect_red((170,240,32,32),(193,240,28,28),(242,240,32,32))
     capture("adjust-split-clear")

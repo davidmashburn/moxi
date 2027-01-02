@@ -1848,7 +1848,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
             # A lookup on a key just enumerated in a read-only directory.
             assert False, "Pixel tile disappeared during drawing"
 
-    def paint_active_view(mut self, layer: Int):
+    def paint_active_view(mut self, layer: Int, split: Float32):
+        if split > 0:
+            self.paint_comparison(layer,split)
+            return
         # A host can immediately request the same view after dropping
         # its surfaces under memory pressure. Keep this redraw uncached.
         if self.layer_epoch == self.pixel.released_epoch:
@@ -1870,39 +1873,58 @@ struct App(h.HostedApp, docs.HostedDocuments):
             assert False, "Pixel tile disappeared during drawing"
         self.paint_plane(layer,True)
 
-    def paint_comparison(self, layer: Int, position: Float32):
+    def paint_comparison(self, layer: Int, position: Float32, previous: Optional[Float32] = None):
         # Clip the two sources independently. A transparent preview pixel
         # must reveal the layer below, never the unadjusted pixel.
         var origin = self.studio.layers[layer].origin
         var x = Float64(origin.x)
         var y = Float64(origin.y)
-        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,origin.x,origin.y,False)
-        var cut = self.viewport.x0+Float64(position)*(self.viewport.x1-self.viewport.x0)
+        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,origin.x,origin.y,Bool(previous))
+        var width = self.viewport.x1-self.viewport.x0
+        var cut = self.viewport.x0+Float64(position)*width
+        # On an intact surface only the newly revealed side changes. Cull
+        # to the swept strip, but clip at the new edge so the entire old
+        # seam is replaced, including any partially covered device samples.
+        var start = self.viewport.x0
+        var stop = self.viewport.x1
+        if previous:
+            var old = self.viewport.x0+Float64(previous.value())*width
+            # Tile edges snap to device samples while the clip can cut
+            # through one. Include the neighbor across the old edge as
+            # well, allowing for the diagonal of a rotated sample.
+            var pad = 2.0/Float64(self.page.scale)
+            start = max(start,old-pad) if old < cut else cut
+            stop = min(stop,old+pad) if old > cut else cut
         var top = self.page.y+Float32(self.viewport.y0)*self.page.scale
         var height = Float32(self.viewport.y1-self.viewport.y0)*self.page.scale
         for side in range(2):
             var left = self.viewport.x0 if side == 0 else cut
             var right = cut if side == 0 else self.viewport.x1
-            if left >= right:
+            var first = max(left,start)
+            var last = min(right,stop)
+            if first >= last:
                 continue
             h.clip(self.page.x+Float32(left)*self.page.scale,top,Float32(right-left)*self.page.scale,height,0)
             try:
                 self.studio.planes[self.studio.layers[layer].plane].visit_tiles(
-                    target,left-x,self.viewport.y0-y,right-x,self.viewport.y1-y,side == 1)
+                    target,first-x,self.viewport.y0-y,last-x,self.viewport.y1-y,side == 1)
             except:
                 assert False, "Pixel tile disappeared during comparison"
             h.pop_clip()
 
     def paint_active_pixels(mut self, layer: Int):
-        # Keep the active preview cache and its pending damage untouched.
+        var split = Float32(0)
         if self.pixel.job:
             ref comparison = self.pixel.job.value()[].comparison
             if comparison.original():
                 self.paint_plane(layer,False)
                 return
             if comparison.split():
-                self.paint_comparison(layer,comparison.fraction())
-                return
+                split = comparison.fraction()
+                if not self.pixel.job.value()[].ready:
+                    # Let the adjustment finish before retaining either side.
+                    self.paint_comparison(layer,split)
+                    return
         if self.pixel.dragging or (self.pixel.job and self.pixel.job.value()[].ready
                 and (self.pixel.job.value()[].turn or self.pixel.job.value()[].filters)):
             # Preserve the committed image during a move, transform or effects preview.
@@ -1912,17 +1934,33 @@ struct App(h.HostedApp, docs.HostedDocuments):
         # Only this layer uses the active image. Its count advances once per
         # update, independent of the lower and upper vector ordinals.
         var previous = self.pixel.cache_count if self.pixel.cache_epoch == self.layer_epoch else 0
-        var count = previous+Int(previous == 0 or self.studio.planes[index].needs_repaint())
+        var dirty = self.studio.planes[index].needs_repaint()
+        var prior = self.pixel.cache_split if previous else Float32(0)
         self.page.push(inverse=True)
+        if previous and ((prior > 0 and split == 0) or (dirty and (prior > 0 or split > 0))):
+            # The damage directory describes a full preview. A commit can
+            # discard pending tiles without dirtying them, so rebuild after
+            # a split even when Apply removed all traces of the adjustment.
+            if h.begin_active_ink_layer(self.layer_epoch,0) < 0:
+                self.page.pop()
+                self.paint_active_view(layer,split)
+                return
+            _ = h.end_active_ink_layer(0)
+            self.pixel.cache_count = 0
+            previous = 0
+        var count = previous+Int(previous == 0 or dirty or prior != split)
         var skip = h.begin_active_ink_layer(self.layer_epoch,count)
         if skip < 0:
             self.page.pop()
-            self.paint_active_view(layer)
+            self.paint_active_view(layer,split)
             return
         if skip < count:
             self.page.push()
             if skip == 0:
-                self.paint_active_view(layer)
+                self.paint_active_view(layer,split)
+            elif split > 0:
+                assert skip == previous, "Unexpected split cache prefix"
+                self.paint_comparison(layer,split,prior)
             else:
                 var origin = self.studio.layers[layer].origin
                 var x = Float64(origin.x)
@@ -1941,9 +1979,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.studio.planes[index].presented()
             self.pixel.cache_epoch = self.layer_epoch
             self.pixel.cache_count = count
+            self.pixel.cache_split = split
         else:
             # No image was published. Redraw directly and keep damage.
-            self.paint_active_view(layer)
+            self.paint_active_view(layer,split)
 
     def paint_range(self, first: Int, stop: Int, var skip: Int,
                     limited: Bool = False, inside_group: Bool = False,

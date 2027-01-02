@@ -1389,6 +1389,28 @@ against `src` at `6ae8f7c2` and the updated sources. The cropped
 fixtures check all four channels across block boundaries, including
 hidden RGB retained in editable layers and cleared in projections.
 
+## Moving the adjustment divider
+
+Once an adjustment is ready, dragging **Split** reuses the active layer
+image. Ink resends the columns of tiles crossed by the divider plus a margin
+of two screen points at the old edge. The margin clears partially clipped
+pixels when a tile boundary falls between device samples. Ink replaces
+those tiles up to the new edge, including transparent
+pixels. It keeps one extra number for the previous position. Switching back
+to the full preview or changing the adjustment rebuilds the image. While
+tiles are still being computed or the host cannot supply a surface, Ink
+draws both visible regions directly.
+
+On a 1,024 × 652 opaque layer at 100%, Chrome and WebKit each went from
+187 tile uploads to 11 for a typical seven-pixel move. A step across or close to
+a tile boundary needed 22. Repeating the same position needed zero.
+The measurement counted canvas tile uploads while advancing the slider
+from 50% through 62% in steps of 0.8 percentage points, twice. It excludes
+compositing the cached image and gives no device frame-time estimate.
+
+The adjustment workflow in `tests/vector_workflows.py` checks both directions,
+a stationary divider, changes to the adjustment and clearing over artwork.
+
 ## Bitmap previews at low zoom
 
 Ink reduces each visible 64 × 64 bitmap tile after applying its mask and
