@@ -863,10 +863,11 @@ still requires a pixel patch. Both paths preserve alpha, including
 hidden RGB in transparent pixels, and need space for undo.
 
 Whole-layer **Grayscale** and **Threshold** also take seven bytes each.
-Both use the same rounded luma as Colorize. Grayscale mixes that value
-into each channel by the chosen percentage. Threshold includes the
-cutoff in the white range. A selection still needs a pixel patch, even
-if it reaches every tile.
+Grayscale mixes the same rounded luma as Colorize into each channel
+by the chosen percentage. Threshold stores both inclusive endpoints
+and the channel to test. The default is luma with an upper endpoint
+of 255. A selection still needs a pixel patch, even if it reaches
+every tile.
 
 ### Removing a paper color from a 4K scan
 

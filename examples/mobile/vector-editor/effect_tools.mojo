@@ -18,6 +18,7 @@ from moxi_vector.studio import Studio, BakeEffects
 from recovery import Recovery
 import pixel_wire
 import exposure_tools as exposure
+import threshold_tools as cutoff
 import colorize_tools as tint
 import temperature_tools as kelvin
 
@@ -286,6 +287,8 @@ struct EffectPanel(Movable):
                     item = PixelEffect(mixer,enabled=item.enabled,opacity=item.opacity,mode=item.mode)
                 elif item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
                     exposure.change(item.amount,item.black,id,x)
+                elif item.kind == THRESHOLD:
+                    cutoff.change(item.amount,item.threshold,id,x)
                 elif item.kind == COLORIZE:
                     tint.change(item.colorize,id,x)
                 elif item.kind == TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
@@ -451,6 +454,10 @@ struct EffectPanel(Movable):
                 top = bottom-294
                 h.rect(left-8,top-8,rail+16,308,12,chrome)
                 mixer_tools.controls(item.mixer(),self.level_channel,True,left,bottom,rail,chrome,panel,paper,accent)
+            elif item.kind == THRESHOLD:
+                top = bottom-cutoff.height(rail)-50
+                h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
+                cutoff.controls(item.amount,item.threshold,True,True,left,bottom,rail,chrome,panel,paper,accent)
             elif item.kind == COLORIZE:
                 top = bottom-244
                 h.rect(left-8,top-8,rail+16,258,12,chrome)
@@ -470,7 +477,7 @@ struct EffectPanel(Movable):
                 h.control_state(LOWER,item.amount > low,False)
                 h.button(RAISE,left+rail-52,top+50,52,44,"+1","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(RAISE,item.amount < high,False)
-                var prefix = "Levels " if item.kind == POSTERIZE else "Cutoff " if item.kind == THRESHOLD else "Amount "
+                var prefix = "Levels " if item.kind == POSTERIZE else "Amount "
                 h.text(5,left+60,top+50,rail-120,44,String(prefix,_value(item)),14,color=paper)
                 h.slider(AMOUNT,left,top+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(high-low),accent,panel)
                 h.control_state(AMOUNT,True,False)
@@ -489,6 +496,8 @@ struct EffectPanel(Movable):
                 title += " · Off"
             elif item.kind == EXPOSURE:
                 title += String(" ",exposure.ev(item.amount))
+            elif item.kind == THRESHOLD:
+                title += String(" ",cutoff.summary(item.amount,item.threshold))
             elif item.kind == COLORIZE:
                 title += String(" ",item.colorize.hue,"°")
             elif item.kind == TEMPERATURE:

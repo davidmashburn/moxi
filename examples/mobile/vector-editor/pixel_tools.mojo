@@ -8,6 +8,8 @@ from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from selection_tools import SelectionJob, SelectionSlots
+from moxi.pixel_threshold import ThresholdOptions
+import threshold_tools as cutoff
 import colorize_tools as tint
 from moxi.pixel_colorize import PixelColorize
 import color_to_alpha_tools as matte
@@ -276,6 +278,7 @@ struct PixelJob(Movable):
     var gradient: Optional[PixelGradient]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
+    var range_open: Bool
     var original_temperature: Bool
     var level_channel: Int
     # The same graph can drive a pixel adjustment or a layer effect.
@@ -295,6 +298,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.bounds = None
         self.resample = None
+        self.range_open = False
         self.original_temperature = False
         self.level_channel = levels.RGB
         self.curves = None
@@ -585,6 +589,7 @@ struct PixelJob(Movable):
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
                       adjustment_label(effect.kind)," ",
+                      cutoff.summary(effect.amount,effect.threshold) if effect.kind == adjust.THRESHOLD else
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
 
     def preview_curves(mut self, mut book: Studio, region: PixelMarquee) raises:
@@ -630,8 +635,16 @@ struct PixelJob(Movable):
         var mixer = PixelMixer()
         var temperature = PixelTemperature()
         var removal = ColorToAlpha()
+        var threshold = ThresholdOptions()
         var colorize = PixelColorize()
-        if kind == adjust.COLORIZE and tint.HUE <= Int(id) <= tint.RESET:
+        if kind == adjust.THRESHOLD and (id == cutoff.OPEN or id == cutoff.BACK):
+            self.range_open = id == cutoff.OPEN
+            return
+        if kind == adjust.THRESHOLD and (id == STRENGTH or cutoff.CHANNEL <= Int(id) <= cutoff.LAST):
+            amount = self.effect.value().amount
+            threshold = self.effect.value().threshold
+            cutoff.change(amount,threshold,Int32(cutoff.LOW) if id == STRENGTH else id,value)
+        elif kind == adjust.COLORIZE and tint.HUE <= Int(id) <= tint.RESET:
             colorize = self.effect.value().colorize
             tint.change(colorize,id,value)
             amount = 0
@@ -688,6 +701,7 @@ struct PixelJob(Movable):
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
+                and threshold == self.effect.value().threshold
                 and colorize == self.effect.value().colorize
                 and temperature == self.effect.value().temperature and removal == self.effect.value().removal
                 and mixer == self.effect.value().mixer and kind == self.effect.value().kind):
@@ -703,7 +717,8 @@ struct PixelJob(Movable):
             self.effect.value().equalize_strength(amount)
         else:
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
-                                                 temperature=temperature,removal=removal,colorize=colorize)
+                                                 temperature=temperature,removal=removal,colorize=colorize,
+                                                 threshold=threshold)
 
     def reading_input(self) -> Bool:
         return self.filters and self.filters.value().reading()
@@ -810,6 +825,16 @@ struct PixelJob(Movable):
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.THRESHOLD and self.range_open:
+            ref settings = self.effect.value()
+            var top = bottom-cutoff.height(rail)-50
+            h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
+            h.text(4,left+4,top,rail-128,44,cutoff.summary(settings.amount,settings.threshold),
+                   14,weight=h.WEIGHT_BOLD,color=paper)
+            h.button(cutoff.BACK,left+rail-120,top,120,44,"Adjustments","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(cutoff.BACK,not self.writer,False)
+            cutoff.controls(settings.amount,settings.threshold,False,not self.writer,
+                            left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.COLORIZE:
             tint.controls(self.effect.value().colorize,not self.writer,left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.COLOR_TO_ALPHA:
@@ -852,7 +877,10 @@ struct PixelJob(Movable):
             var value = Float32(effect.amount-low)/Float32(adjust.maximum(effect.kind)-low)
             var poster = effect.kind == adjust.POSTERIZE
             var inset = Float32(130 if poster else 66)
-            var end = Float32(48 if poster else 0)
+            var end = Float32(48 if poster else 84 if effect.kind == adjust.THRESHOLD else 0)
+            if effect.kind == adjust.THRESHOLD:
+                h.button(cutoff.OPEN,left+rail-80,bottom-44,80,44,"Range","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(cutoff.OPEN,not self.writer,False)
             if poster:
                 h.button(FEWER_LEVELS,left,bottom-44,44,44,"−1","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(FEWER_LEVELS,not self.writer and effect.amount > low,False)

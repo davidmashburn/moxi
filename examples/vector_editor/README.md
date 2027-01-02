@@ -805,6 +805,12 @@ as editable effects. Try moving **Hue** before **Threshold** to see how
 color changes affect the black and white result. A hue shift after
 Threshold leaves black and white unchanged.
 
+Choose **Threshold → Edit** to isolate a range. Set **Cutoff** and **High**
+to the same number to isolate one value. For example, choose **Green**
+and set both ends to 64. Pixels with a green component of 64 turn white
+and the rest turn black. Adjust the effect opacity to mix that result
+with the original colors.
+
 Choose **Colorize → Edit** for a single tint. Try **Sepia** for a warm
 print or **Blue** for a cool wash. Drag **Hue** to choose the color,
 **Sat** to change its strength and **Light** to move toward black or
@@ -874,11 +880,17 @@ To simplify colors in just part of an image, select it and choose
 **Adjust → Posterize**. Set 2–256 levels per channel. The preview starts
 at four. **Apply** changes the selected pixels and keeps alpha intact.
 
-**Grayscale** uses Rec. 709 luma weights. **Threshold** turns pixels white
-at or above the chosen luma (0–255) and black below it. Both keep alpha
-and use seven recovery bytes each when applied to the whole layer.
-With a selection, Ink saves the changed pixels. **Clear** reduces alpha while retaining the hidden color
-and requires unlocked alpha.
+**Grayscale** uses Rec. 709 luma weights. **Threshold** starts with the
+same luma and turns values at or above the cutoff white. To narrow the
+white range, tap **Range** and lower **High**. Both endpoints count.
+Values outside the range turn black. Choose **Red**, **Green** or **Blue**
+to test one channel, **Value** for the largest RGB component, or **Alpha**
+for opacity. Even when testing alpha, Ink keeps the original opacity
+and leaves fully transparent pixels untouched.
+
+Both adjustments use seven recovery bytes when applied to the whole
+layer. With a selection, Ink saves the changed pixels. **Clear** reduces
+alpha while retaining the hidden color and requires unlocked alpha.
 
 Choose **To alpha** to lift a drawing off colored paper. Put a colored
 vector shape beneath a scan, unlock the pixel layer’s alpha and try
