@@ -31,7 +31,65 @@ def check(s: BezierSegment) raises:
         assert abs(chords(reverse,backward)/total+fraction-1) < 2e-9
 
 
+def divide() raises:
+    var book = Studio()
+    var p = import_svg_path("M0 0C240 -30 -90 -80 100 10V130H0Z M20 40V70H70V40Z",filled=True)
+    p._knots[3].outgoing = BezierKind.CUBIC
+    p._knots[3].out_x = -140
+    p.even_odd = True
+    book.append_curve(p^,0x445599FF,2,0,filled=True)
+    var d = AnchorSet(book.curves[0],6)
+    d.select(True)
+    d.toggle(70,70,1)
+    assert insert_points(d,book,0,Insertion.EQUAL_LENGTH,True,5) == 24
+    assert d.count == 24 and d.path.count() == 32 and d.focus == 26
+    assert d.path._knots[19].loop == 20 and d.path._knots[31].loop == 12
+    assert d.path.even_odd and d.path.closed and book.curves[0].count() == 8
+    for i in range(4):
+        var old = book.curves[0].segment(i)
+        var step = chords(old,1)/5
+        var start: Float64 = 0
+        for j in range(5):
+            var part = d.path.segment(5*i+j)
+            assert part.kind == old.kind and d.chosen[5*i+j] == (j != 0)
+            assert abs(chords(part,1)-step) < 1e-6
+            var end: Float64 = 1.0 if j == 4 else parameter(old,Insertion.EQUAL_LENGTH,Float64(j+1)/5)
+            for k in range(17):
+                var u = Float64(k)/16
+                var a = old.at(start+(end-start)*u)
+                var b = part.at(u)
+                assert abs(a.x-b.x) < 1e-10 and abs(a.y-b.y) < 1e-10
+            start = end
+    var line = import_svg_path("M0 0C0 0 0 0 128 0L128 0L256 0")
+    book.append_curve(line^,0x113377FF,2,0)
+    var stretch = AnchorSet(book.curves[1],3)
+    stretch.select(True)
+    assert insert_points(stretch,book,1,Insertion.EQUAL_LENGTH,False,32) == 62
+    assert stretch.count == 66 and stretch.focus == 65 and not stretch.path.closed
+    for j in range(33):
+        assert abs(stretch.path._knots[j].x-4*Float64(j)) < 1e-7
+        assert stretch.path._knots[33+j].x == 128+4*Float64(j)
+    var before = stretch.path._knots.copy()
+    for parts in [0,1,33]:
+        var rejected = False
+        try:
+            _ = insert_points(stretch,book,1,Insertion.EQUAL_LENGTH,False,parts)
+        except:
+            rejected = True
+        assert rejected and stretch.path._knots == before and stretch.count == 66
+    assert insert_points(stretch,book,1,Insertion.EQUAL_LENGTH,False,32) == 1984
+    before = stretch.path._knots.copy()
+    var too_many = False
+    try:
+        _ = insert_points(stretch,book,1,Insertion.EQUAL_LENGTH,True,2)
+    except:
+        too_many = True
+    assert too_many and stretch.path._knots == before and stretch.count == 2050
+    assert stretch.focus == 2049 and stretch.changed == 2050 and stretch._basis == before
+
+
 def main() raises:
+    divide()
     var path = import_svg_path("M0 0C0 0 0 0 80 0L80 40L80 40C80 40 80 40 80 40")
     var s = path.segment(0)
     assert s.at(parameter(s,Insertion.MIDPOINT)).x == 10

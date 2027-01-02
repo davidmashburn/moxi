@@ -1,9 +1,12 @@
-"""Add a working point to each selected edge without refitting the curve."""
+"""Add working points to selected edges without refitting the curves."""
 from .anchor_set import AnchorSet
 from .arc_length import cubic_parameter
 from .bezier import BezierKind, BezierKnot, BezierPath, BezierSegment, _subdivide, axis_roots
 from .ink import InkVertex
 from .studio import MAX_PATH_KNOTS, Studio, measure_curve
+
+
+comptime MAX_EDGE_PARTS = 32
 
 
 @fieldwise_init
@@ -14,17 +17,18 @@ struct Insertion(ImplicitlyCopyable, Equatable):
     comptime RIGHT = Self(2)
     comptime TOP = Self(3)
     comptime BOTTOM = Self(4)
-    comptime HALF_LENGTH = Self(5)
+    comptime EQUAL_LENGTH = Self(5)
+    comptime HALF_LENGTH = Self.EQUAL_LENGTH
 
 
-def parameter(s: BezierSegment, mode: Insertion) -> Float64:
-    if mode == Insertion.HALF_LENGTH and s.kind == BezierKind.CUBIC:
-        return cubic_parameter(s,0.5)
-    if mode == Insertion.MIDPOINT or mode == Insertion.HALF_LENGTH:
+def parameter(s: BezierSegment, mode: Insertion, fraction: Float64 = 0.5) -> Float64:
+    if mode == Insertion.EQUAL_LENGTH and s.kind == BezierKind.CUBIC:
+        return cubic_parameter(s,fraction)
+    if mode == Insertion.MIDPOINT or mode == Insertion.EQUAL_LENGTH:
         if (s.p0.x == s.p3.x and s.p0.y == s.p3.y
                 and (s.kind == BezierKind.LINE or (s.p0.x == s.p1.x == s.p2.x and s.p0.y == s.p1.y == s.p2.y))):
             return 0
-        return 0.5
+        return fraction if mode == Insertion.EQUAL_LENGTH else 0.5
     if s.kind == BezierKind.LINE:
         return 0
     var vertical = mode == Insertion.TOP or mode == Insertion.BOTTOM
@@ -51,7 +55,9 @@ def parameter(s: BezierSegment, mode: Insertion) -> Float64:
 
 
 def insert_points(mut draft: AnchorSet, book: Studio, slot: Int,
-                  mode: Insertion, new_only: Bool) raises -> Int:
+                  mode: Insertion, new_only: Bool, parts: Int = 2) raises -> Int:
+    if not 2 <= parts <= MAX_EDGE_PARTS or (parts != 2 and mode != Insertion.EQUAL_LENGTH):
+        raise Error("Invalid edge division count")
     # Emit each old anchor once. A split updates its own outgoing handle
     # and the next anchor's incoming handle, wrapping within this loop.
     ref path = draft.path
@@ -70,32 +76,45 @@ def insert_points(mut draft: AnchorSet, book: Studio, slot: Int,
             old.in_x = incoming.x
             old.in_y = incoming.y
             pending = False
-        var at = result.count()
         if i == draft.focus:
-            focus = at
+            focus = result.count()
         result.append_knot(old)
         selected.append(draft.chosen[i] and not new_only)
         if i < path.segment_count() and draft.chosen[i] and draft.chosen[path.next_index(i)]:
             var s = path._segment(i)
-            var t = parameter(s,mode)
-            if t > 0:
+            var rest = s
+            var previous: Float64 = 0
+            for j in range(1,parts):
+                # Measure against the original curve. The remaining cubic
+                # spans [previous,1], so its local parameter is different.
+                var cut = parameter(s,mode,Float64(j)/Float64(parts))
+                if not cut and j == 1:
+                    break
+                if not previous < cut < 1.0:
+                    raise Error("Cannot distinguish division points")
+                if j == 1 and path.count()+added+parts-1 > MAX_PATH_KNOTS:
+                    raise Error("Too many division points")
                 if s.kind == BezierKind.LINE:
-                    var middle = s.at(t)
+                    var middle = s.at(cut)
                     result.append_knot(BezierKnot.anchor(middle.x,middle.y))
                 else:
-                    var left,right = _subdivide(s,t)
+                    var left,right = _subdivide(rest,(cut-previous)/(1-previous))
+                    var at = result.count()-1
                     result._knots[at].out_x = left.p1.x
                     result._knots[at].out_y = left.p1.y
                     result.append_knot(BezierKnot(left.p3.x,left.p3.y,left.p2.x,left.p2.y,
                                                   right.p1.x,right.p1.y,BezierKind.CUBIC))
-                    if closing:
-                        result._knots[start].in_x = right.p2.x
-                        result._knots[start].in_y = right.p2.y
-                    else:
-                        pending = True
-                        incoming = right.p2
+                    rest = right
+                previous = cut
                 selected.append(True)
                 added += 1
+            if previous and s.kind == BezierKind.CUBIC:
+                if closing:
+                    result._knots[start].in_x = rest.p2.x
+                    result._knots[start].in_y = rest.p2.y
+                else:
+                    pending = True
+                    incoming = rest.p2
         if closing and path.compound():
             result.close_loop(start)
             start = result.count()
