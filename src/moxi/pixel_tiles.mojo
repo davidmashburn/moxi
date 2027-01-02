@@ -366,6 +366,25 @@ def _difference(
     return data^
 
 
+def _toggle_span(mut dest: List[UInt8], source: List[UInt8], delta: List[UInt8],
+                 var first: Int, end: Int, p: Int):
+    # A contiguous span needs no per-lane mask. The destination already
+    # holds a private copy of all the other pixels in the row.
+    assert 0 <= first < end <= len(dest) and len(dest) == len(source)
+    assert 0 <= p <= len(delta)-4 and (end-first)%4 == 0
+    var bytes = delta.unsafe_ptr().unsafe_load[width=4](p)
+    var word = bitcast[DType.uint32,1](bytes)
+    var block = bitcast[DType.uint8,16](SIMD[DType.uint32,4](word))
+    while first+16 <= end:
+        var prior = source.unsafe_ptr().unsafe_load[width=16](first)
+        dest.unsafe_ptr().unsafe_store[width=16](first,prior ^ block)
+        first += 16
+    while first < end:
+        var prior = source.unsafe_ptr().unsafe_load[width=4](first)
+        dest.unsafe_ptr().unsafe_store[width=4](first,prior ^ bytes)
+        first += 4
+
+
 def _toggle_row(mut dest: List[UInt8], source: List[UInt8], delta: List[UInt8],
                 base: Int, p: Int, var mask: UInt64):
     # The same four bytes in every selected lane. Keep them in tile
@@ -408,8 +427,7 @@ def _toggle(source: List[UInt8], delta: List[UInt8]) -> _Tile:
         var end = base+4*Int(delta[p+2])
         p += 3
         if tag & _SHARED:
-            var run = ~UInt64(0) >> UInt64(64-(end-first)//4)
-            _toggle_row(result,source,delta,base,p,run << UInt64((first-base)//4))
+            _toggle_span(result,source,delta,first,end,p)
             p += 4
             continue
         _xor(result,first,source[first:end],delta[p:p+end-first])

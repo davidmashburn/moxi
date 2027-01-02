@@ -691,6 +691,37 @@ def check_split_history() raises:
     assert rails.sample(17,17) == 0x01020300 and painted.sample(17,17) == 18*256
 
 
+def check_uniform_spans() raises:
+    # Cover every length, both edges, unaligned starts and partial SIMD
+    # groups. Different input colors share the same reversible difference.
+    var plane = PixelPlane(64,64,3*TILE_BYTES)
+    plane.begin()
+    for y in range(64):
+        for x in range(64):
+            plane.put(x,y,UInt32(1+x+64*y)*0x010100)
+    assert plane.commit()
+    var original = plane.duplicate(TILE_BYTES)
+    for from_right in [False,True]:
+        plane.begin()
+        for y in range(64):
+            var start = 63-y if from_right else 0
+            for x in range(start,start+y+1):
+                plane.put(x,y,original.sample(x,y) ^ 0xFF034500)
+        assert plane.commit() and plane.payload_bytes() == TILE_BYTES+64*7
+        var painted = plane.duplicate(TILE_BYTES)
+        assert plane.undo()
+        for y in range(64):
+            for x in range(64):
+                assert plane.sample(x,y) == original.sample(x,y)
+        assert plane.redo()
+        for y in range(64):
+            for x in range(64):
+                var inside = x >= 63-y if from_right else x <= y
+                var value = original.sample(x,y) ^ (UInt32(0xFF034500) if inside else 0)
+                assert plane.sample(x,y) == value and painted.sample(x,y) == value
+        assert plane.undo()
+
+
 def check_shared_history() raises:
     # A shared difference is reversible across distinct input colors,
     # including hidden RGB. Mix contiguous, scattered and literal rows.
@@ -921,6 +952,7 @@ def measure() raises:
 
 def main() raises:
     check_split_history()
+    check_uniform_spans()
     check_shared_history()
     check_masked_component()
     check_component_history()

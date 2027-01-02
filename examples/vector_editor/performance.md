@@ -786,6 +786,16 @@ as above.
 | Middle | 793 → 28 | 3,452 → 38 | 3,317 → 131 |
 | Last | 1,503 → 25 | 3,443 → 21 | 4,951 → 114 |
 
+### Undoing narrow spans
+
+When adjacent pixels have the same color difference, Undo and Redo
+now apply it only across the changed span of the copied row. Gaps
+still use a bitmap. In 12 paired runs of the long stroke fixture
+against `c634329c`, the median time for an Undo and Redo pair across
+four columns per tile fell from 583 to 396 µs. A full row took
+289 µs versus 284 µs. The tile copy and history sizes are unchanged.
+These are M4 timings with the same build flags and alternating order.
+
 ### Placing a detailed 4K layer
 
 A 3,840 × 2,160 opaque gradient that used to exceed the 16 MiB limit for
