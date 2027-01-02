@@ -762,6 +762,30 @@ into a fresh plane. The benchmark compares all restored rows outside
 the timer. It excludes PNG decoding, storage I/O, drawing and host
 transfers. The results do not measure iPad latency.
 
+### Saving large RGB adjustments
+
+A detailed 4K inversion changes every opaque pixel. Saving each new
+color can exceed the 16 MiB limit for one recovery record. Ink can
+instead save the exact output byte for each of the 256 possible inputs.
+Replaying an exposure or gamma edit then needs no floating-point math.
+Fully transparent samples keep their hidden RGB. Alpha stays unchanged,
+so this works with alpha lock enabled.
+
+| Whole-layer adjustment | Tables | Record size | Minimum changed tiles |
+| --- | --- | ---: | ---: |
+| Brightness, Contrast, Invert RGB, Exposure | One shared | 260 bytes | 19 |
+| Levels, Curves, Kelvin | Blue, green, red | 772 bytes | 55 |
+
+The sizes include a four-byte header. A pixel patch needs at least
+seven bytes plus 14 per changed tile. Ink chooses the tables only when
+they beat that lower bound. A selection always uses the patch because
+its coverage can vary across the layer.
+
+Recovery works through eight stored tiles at a time. It checks the
+table count and length before applying any values, stages the changes
+privately and publishes one undo step. Compact records save journal
+space. The pixel budget still has to cover the before and after tiles.
+
 ### Removing a paper color from a 4K scan
 
 A whole-layer **To alpha** edit stores an eight-byte recovery command.

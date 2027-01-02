@@ -791,6 +791,14 @@ colors up to 180° in either direction. **Saturation** moves colors toward
 gray or full saturation while keeping HSL lightness fixed. Neutral colors
 stay neutral.
 
+For large changes to the whole layer, Ink can [save a table of color
+values](performance.md#saving-large-rgb-adjustments) for **Brightness**,
+**Contrast**, **Invert RGB**, **Exposure**, **Levels**, **Curves** and
+**Kelvin**. This lets a detailed 4K image survive edits that would
+exceed the recovery record limit. Clear the selection first to use
+this option. The change is still one undo step. Use **Effects** if you
+want to adjust the settings again later.
+
 **Grayscale** uses Rec. 709 luma weights. **Threshold** turns pixels white
 at or above the chosen luma (0–255) and black below it. All these effects
 preserve alpha. **Clear** reduces alpha while retaining the hidden color
