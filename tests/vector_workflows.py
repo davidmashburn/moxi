@@ -843,7 +843,7 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=360,height=700))
     page.wait_for_function("document.querySelector('canvas').width === 360")
     click("Points","All","Align","Nodes","Corner","Equal")
-    for name in ("Corner","Smooth","Equal","Line","Curve","Nodes","Turn","Insert","Align","Apply"):
+    for name in ("Corner","Smooth","Equal","Line","Curve","Nodes","Auto","Insert","Align","Apply"):
         expect(button(name)).to_be_in_viewport()
         assert button(name).bounding_box()["width"]>=44
     capture("points-nodes-compact")

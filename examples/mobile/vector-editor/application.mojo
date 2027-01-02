@@ -5647,7 +5647,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             var transform = Bool(draft.turning) or Bool(draft.rounding) or id == pc.SHOW
             draft.action(self.studio,id,value)
             if (transform or pts.MEAN_X <= id <= pts.RESET or pts.LEFT <= id <= pts.SPACE_Y
-                    or pts.inserts_point(id) or pts.CORNER <= id <= pts.CURVE):
+                    or pts.inserts_point(id) or pts.reshapes_point(id)):
                 self.refresh_path_preview()
             return
         var slot = draft.slot

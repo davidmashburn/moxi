@@ -51,6 +51,7 @@ comptime SMOOTH = 647
 comptime SYMMETRIC = 648
 comptime LINE = 649
 comptime CURVE = 650
+comptime AUTO = 1509
 comptime SCOPE = 651
 comptime SELECT = 657
 comptime GROW = 658
@@ -63,6 +64,10 @@ comptime INVERT_ALL = GROW+PointSelection.INVERT_ALL.value
 comptime GUIDE = UInt32(0x6333D8FF)
 comptime WHITE = UInt32(0xFFFFFFFF)
 comptime REGION_LIMIT = 256
+
+
+def reshapes_point(id: Int) -> Bool:
+    return CORNER <= id <= CURVE or id == AUTO
 
 
 def inserts_point(id: Int) -> Bool:
@@ -82,6 +87,8 @@ def control(column: Int, upper: Bool, section: Int) -> Int:
         if section == ALIGN:
             return SELECT if column == 6 else LEFT+column
         return SCULPT if column == 6 else BOX+column
+    if section == HANDLES and column == 1:
+        return AUTO
     if section == INSERT and column < 2:
         return FEWER if column == 0 else MORE
     if section != SHOW and column < 3:
@@ -128,6 +135,8 @@ def label(id: Int, compact: Bool, parts: Int = 2) -> String:
         return "Move"
     if id == HANDLES:
         return "Nodes" if compact else "Handles"
+    if id == AUTO:
+        return "Auto"
     if id == CORNER:
         return "Corner"
     if id == SMOOTH:
@@ -331,10 +340,11 @@ struct PointsPanel(Movable):
                 self.scope = HandleScope.BOTH
             else:
                 self.scope = HandleScope.SINGLE
-        elif CORNER <= id <= CURVE and self.section == HANDLES:
+        elif reshapes_point(id) and self.section == HANDLES:
             try:
-                if not shape_points(self.edit,book,self.slot,PointShape(id-CORNER)):
-                    self.message = "No edge changed" if id >= LINE else "No handle changed"
+                var shape = PointShape.AUTO if id == AUTO else PointShape(id-CORNER)
+                if not shape_points(self.edit,book,self.slot,shape):
+                    self.message = "No edge changed" if LINE <= id <= CURVE else "No handle changed"
             except:
                 self.message = "Cannot reshape these points"
         elif (id == MORE or id == FEWER) and self.section == INSERT:
@@ -616,7 +626,8 @@ struct PointsPanel(Movable):
                 enabled = enabled and self.edit.count >= 2
             if id == SPACE_X or id == SPACE_Y:
                 enabled = enabled and self.edit.count >= 3
-            if id == MOVE or id == SCULPT or id == turn.SHOW or id == pc.SHOW or CORNER <= id <= SYMMETRIC:
+            if (id == MOVE or id == SCULPT or id == turn.SHOW or id == pc.SHOW
+                    or CORNER <= id <= SYMMETRIC or id == AUTO):
                 enabled = enabled and self.edit.count > 0
             if GROW <= id <= INVERT_ALL:
                 enabled = enabled and self.edit.can_step(PointSelection(id-GROW))
