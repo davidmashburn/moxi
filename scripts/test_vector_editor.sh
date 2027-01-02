@@ -117,6 +117,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_balance_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_color_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_mixer_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_exposure_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_color_to_alpha_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_input_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_history_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/pixel_row_recovery_check.mojo
