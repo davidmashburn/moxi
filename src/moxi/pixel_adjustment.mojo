@@ -134,6 +134,7 @@ struct PixelAdjustment(Movable):
     var _table: Optional[RGBTable]
     var _keys: List[Int]
     var _next: Int
+    var _visible_end: Int
     var _row: List[UInt32]
 
     def __init__(out self, plane: PixelPlane, kind: Int, amount: Int,
@@ -193,6 +194,7 @@ struct PixelAdjustment(Movable):
                          or (kind == TEMPERATURE and temperature.original == temperature.intended))
         self._keys = List[Int]() if unchanged else plane.stored_keys()
         self._next = 0
+        self._visible_end = len(self._keys)
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
         self._curve = List[Int]()
         self._table = None
@@ -350,6 +352,34 @@ struct PixelAdjustment(Movable):
         if self.kind == COLOR_TO_ALPHA and self._next == len(self._keys) and plane.whole_layer_edit():
             return self.removal
         return None
+
+    def prioritize(mut self, plane: PixelPlane, left: Float64, top: Float64,
+                   right: Float64, bottom: Float64, moved: Bool) raises:
+        """Move visible source tiles ahead of unvisited ones without copying pixels.
+
+        Only the suffix can change during a scan. A new adjustment or histogram
+        pass starts at zero. Neighborhood filters own their own traversal.
+        """
+        if self._window or (self._next and not moved):
+            return
+        self._visible_end = len(self._keys)
+        if (not (left < right and top < bottom)
+                or (left <= 0 and top <= 0 and right >= Float64(plane.width)
+                    and bottom >= Float64(plane.height))):
+            return
+        self._visible_end = self._next
+        for i in range(self._next,len(self._keys)):
+            var box = plane.stored_bounds(self._keys[i])
+            if (Float64(box.x) < right and Float64(box.y) < bottom
+                    and Float64(box.right) > left and Float64(box.bottom) > top):
+                var key = self._keys[i]
+                self._keys[i] = self._keys[self._visible_end]
+                self._keys[self._visible_end] = key
+                self._visible_end += 1
+
+    def offscreen_lookup(self, plane: PixelPlane) -> Bool:
+        return (self._next >= self._visible_end and (self._table or len(self._ramp))
+                and plane.whole_layer_edit(preserves_alpha=True))
 
     def advance(mut self, mut plane: PixelPlane, tiles: Int) raises -> Bool:
         """Skip tiles outside the effect footprint. On error discard the preview."""

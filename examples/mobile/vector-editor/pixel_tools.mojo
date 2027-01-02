@@ -63,6 +63,7 @@ import texture_panel
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
 from moxi.pixel_tiles import MAX_SIDE, PixelPlane, TileBounds
 from moxi_vector.studio import Studio, PixelOrigin
+from moxi_vector.visibility import InkBounds
 from moxi_vector.ink import InkSample
 from recovery import Recovery
 import pixel_wire
@@ -148,6 +149,7 @@ comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
 comptime FILL_ROWS = 128
 comptime ENCODE_TILES = 4
+comptime OFFSCREEN_BATCHES = 192
 comptime MAX_BATCHES = 24
 
 
@@ -280,6 +282,7 @@ struct PixelJob(Movable):
     var gradient: Optional[PixelGradient]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
+    var effect_view: InkBounds
     var methods_open: Bool
     var range_open: Bool
     var original_temperature: Bool
@@ -296,6 +299,7 @@ struct PixelJob(Movable):
         self.extraction = None
         self.fill = None
         self.search = None
+        self.effect_view = InkBounds.uncullable()
         self.effect = None
         self.ready = False
         self.writer = None
@@ -747,8 +751,30 @@ struct PixelJob(Movable):
     def reading_input(self) -> Bool:
         return self.filters and self.filters.value().reading()
 
+    def previewing_effect(self) -> Bool:
+        return self.effect and not self.writer
+
+    def advance_effect(mut self, mut plane: PixelPlane, origin: PixelOrigin, view: InkBounds,
+                       deadline: Int) raises:
+        ref edit = self.effect.value()
+        var x = Float64(origin.x)
+        var y = Float64(origin.y)
+        # Keep visible damage bounded. Once only offscreen lookups remain,
+        # use more of the same time budget with a hard stop for coarse clocks.
+        for batch in range(OFFSCREEN_BATCHES):
+            # Equalize can start a new pass within this same callback.
+            edit.prioritize(plane,view.x0-x,view.y0-y,view.x1-x,view.y1-y,view != self.effect_view)
+            self.effect_view = view
+            if edit.advance(plane,ADJUST_TILES):
+                self.ready = True
+                return
+            if Int(perf_counter_ns()) >= deadline:
+                return
+            if batch+1 >= MAX_BATCHES and not edit.offscreen_lookup(plane):
+                return
+
     def advance(mut self, mut book: Studio, mut journal: Recovery, mut marquee: MarqueeTool,
-                budget: Int) raises -> Bool:
+                budget: Int, view: InkBounds) raises -> Bool:
         if self.ready:
             # Manual controls and Apply work while the histogram fills.
             if self.reading_input():
@@ -770,6 +796,9 @@ struct PixelJob(Movable):
                     break
             return False
         var plane = book.layers[book.pixel_target].plane
+        if self.previewing_effect():
+            self.advance_effect(book.planes[plane],book.layers[book.pixel_target].origin,view,deadline)
+            return False
         for _ in range(MAX_BATCHES*4 if self.edges or self.trace else MAX_BATCHES):
             if self.trace:
                 if self.trace.value().advance():
@@ -822,10 +851,6 @@ struct PixelJob(Movable):
                     break
             elif self.gradient:
                 if self.gradient.value().advance(book.planes[plane],ADJUST_TILES):
-                    self.ready = True
-                    break
-            elif self.effect:
-                if self.effect.value().advance(book.planes[plane],ADJUST_TILES):
                     self.ready = True
                     break
             elif self.fill.value().advance(book.planes[plane],FILL_ROWS):

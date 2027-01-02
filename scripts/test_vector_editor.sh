@@ -121,6 +121,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_color_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_mixer_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_exposure_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_color_to_alpha_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/adjustment_view_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/gradient_map_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_lookup_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_removal_check.mojo

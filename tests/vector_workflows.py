@@ -6408,11 +6408,39 @@ def exercise(page, args):
     expect_red((140,240,150,172),(175,240,210,210))
     print("Passed feathered rectangle and ellipse, inversion, compact controls and replay")
 
+    # At high zoom, check the preview here and committed pixels outside the view.
+    load(PAIR)
+    entire = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
+              +png_chunk(b"IDAT",zlib.compress((b"\0"+bg*1024)*652))+png_chunk(b"IEND"))
+    click("Layers, layer 1")
+    place_png(entire)
+    click("Layers, layer 2","Zoom")
+    button("Zoom percent").fill("6400")
+    click("Apply")
+    expect(button("Fit")).to_be_visible()
+    expect_red((544,414,32,32))
+    click("Pixel brush","Adjust")
+    expect_red((544,414,77,77))
+    click("Cancel")
+    expect_red((544,414,32,32))
+    click("Adjust","Invert RGB")
+    expect_red((544,414,223,223))
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled()
+    click("Fit")
+    expect_red((544,414,223,223),(25,100,223,223),(991,675,223,223))
+    reload()
+    expect_red((544,414,223,223),(25,100,223,223),(991,675,223,223))
+    click("Undo")
+    expect_red((544,414,32,32),(25,100,32,32),(991,675,32,32))
+    print("Passed high zoom preview, cancellation, offscreen adjustment, reload and undo")
+
     # Adjustments are previews until Apply. Change a slider and switch
     # effects without compounding the preview or touching other layers.
+    # The opaque layer has 176 tiles, more than one patch encoding slice.
     load(PAIR)
     click("Layers, layer 1")
-    place_png(image)
+    place_png(entire)
     click("Pixel brush","Rectangle")
     drag(130,180,235,270)
     click("Adjust")
@@ -6472,14 +6500,16 @@ def exercise(page, args):
     click("Redo")
     expect_red((180,240,223,223))
     # Interrupt an unmasked, layer-wide adjustment after Apply while
-    # the journal record is being encoded. The redo branch must survive.
-    click("Undo","Pixel brush","Adjust")
+    # the journal record is being encoded. Hue still uses a pixel patch,
+    # whereas a whole-layer Brightness command can publish immediately.
+    # The redo branch must survive.
+    click("Undo","Pixel brush","Adjust","Hue")
     expect(button("Apply")).to_be_enabled()
-    expect_red((180,240,77,77),(242,240,77,77))
+    expect_red((180,240,96,96),(242,240,96,96))
     page.evaluate("""() => {
         window.cancelledAdjustment=false;
         const watch=new MutationObserver(() => {
-            if (document.body.textContent.includes("Saving Brightness")) {
+            if (document.body.textContent.includes("Saving Hue")) {
                 watch.disconnect();
                 document.querySelector('[title="Cancel"]').click();
                 window.cancelledAdjustment=true;

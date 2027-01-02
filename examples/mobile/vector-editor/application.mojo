@@ -795,6 +795,31 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.pointer = 0
         self.status = "Moxi Ink"
 
+    def advance_pixel_job(mut self) -> Bool:
+        try:
+            var previous = self.studio.current_layer
+            if self.pixel.job.value()[].advance(self.studio,self.journal,self.pixel.marquee,INTERACTIVE_NS,self.viewport):
+                if self.pixel.job.value()[].saved and self.journal.admission == log.ADMITTED and self.journal.writable():
+                    var slot = self.pixel.job.value()[].saved.value().slot
+                    self.status = String("Stored selection " if self.studio.selections.occupied(slot)
+                                         else "Cleared selection ",slot+1)
+                # Mask strokes already damage just the touched tiles.
+                if self.pixel.job.value()[].filters or (
+                        self.pixel.job.value()[].mask and self.pixel.mask_layer < 0):
+                    self.layer_epoch += 1
+                if previous != self.studio.current_layer:
+                    self.layer_epoch += 1
+                    self.pixel.close()
+                    self.eraser.selected = False
+                    self.status = "Copied to a new pixel layer"
+                self.pixel.job = None
+            elif not self.pixel.job.value()[].ready or self.pixel.job.value()[].reading_input():
+                return True
+        except error:
+            self.pixel.abort(self.studio)
+            self.status = String(error)
+        return False
+
     def frame(mut self, width: Float32, height: Float32, top_inset: Float32,
               bottom_inset: Float32, dt: Float32) -> Bool:
         h.begin(CHROME)
@@ -839,29 +864,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if preparing:
                     self.pixel.close()
                 self.status = String(error)
-        if self.pixel.job:
-            try:
-                var previous = self.studio.current_layer
-                if self.pixel.job.value()[].advance(self.studio,self.journal,self.pixel.marquee,INTERACTIVE_NS):
-                    if self.pixel.job.value()[].saved and self.journal.admission == log.ADMITTED and self.journal.writable():
-                        var slot = self.pixel.job.value()[].saved.value().slot
-                        self.status = String("Stored selection " if self.studio.selections.occupied(slot)
-                                             else "Cleared selection ",slot+1)
-                    # Mask strokes already damage just the touched tiles.
-                    if self.pixel.job.value()[].filters or (
-                            self.pixel.job.value()[].mask and self.pixel.mask_layer < 0):
-                        self.layer_epoch += 1
-                    if previous != self.studio.current_layer:
-                        self.layer_epoch += 1
-                        self.pixel.close()
-                        self.eraser.selected = False
-                        self.status = "Copied to a new pixel layer"
-                    self.pixel.job = None
-                elif not self.pixel.job.value()[].ready or self.pixel.job.value()[].reading_input():
-                    keep_loading = True
-            except error:
-                self.pixel.abort(self.studio)
-                self.status = String(error)
+        # Adjustment previews need this frame's camera bounds, calculated below.
+        var defer_effect = self.pixel.job and self.pixel.job.value()[].previewing_effect()
+        if self.pixel.job and not defer_effect:
+            keep_loading = self.advance_pixel_job() or keep_loading
         if loading:
             # Undo followed by append can replace a prefix at equal count.
             self.layer_epoch += 1
@@ -958,6 +964,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
         var w = min(high_x, page.x+page.width*page.scale)-min_x
         var ht = min(high_y, page.y+page.height*page.scale)-min_y
         if w > 0 and ht > 0:
+            self.viewport = InkBounds(Float64((min_x-page.x)/page.scale),Float64((min_y-page.y)/page.scale),
+                                      Float64((min_x+w-page.x)/page.scale),Float64((min_y+ht-page.y)/page.scale))
+        else:
+            self.viewport = InkBounds.empty()
+        if defer_effect and self.pixel.job:
+            keep_loading = self.advance_pixel_job() or keep_loading
+        if w > 0 and ht > 0:
             if page.view.angle != 0:
                 h.clip(0,self.paper_top,width,bottom-self.paper_top,0)
                 page.push()
@@ -966,8 +979,6 @@ struct App(h.HostedApp, docs.HostedDocuments):
             # An unfinished replay may still undo or replace any earlier mark.
             # Wait for its final revision before constructing the first image.
             if self.journal.status != log.WAITING:
-                self.viewport = InkBounds(Float64((min_x-page.x)/page.scale),Float64((min_y-page.y)/page.scale),
-                                          Float64((min_x+w-page.x)/page.scale),Float64((min_y+ht-page.y)/page.scale))
                 self.guides.draw_grid(self.viewport,page.x,page.y,page.scale)
                 # Keep the display paper and grid out of the blend backdrop.
                 var isolated = self.has_blend(0) or (self.opacity_draft and self.mode_draft != BlendMode.NORMAL)

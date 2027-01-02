@@ -942,6 +942,32 @@ four-byte color. That preserves stop opacity and avoids repeating gradient
 interpolation on another device. Smaller edits and selections use pixel
 patches. Both paths keep the original pixel alpha.
 
+### Previewing an adjustment while zoomed in
+
+The adjustment scheduler moves pending tiles that intersect the view to
+the front of its work queue. Panning reprioritizes the remaining tiles.
+Equalize still measures the whole histogram before writing any pixels.
+Once the visible tiles are finished, direct lookup filters can process
+up to 384 offscreen tiles per callback. Other work keeps the 48-tile
+limit. Both loops check the 1.5 ms deadline after each two-tile batch.
+
+Run `mojo run -j 2 -I src -I tests/vector_editor -I examples/mobile/vector-editor tests/vector_editor/adjustment_view_bench.mojo`
+from the repository root. The M4 run used 12 alternating pairs per
+filter on a 3840 × 2160 RGB gradient with a centered 16 × 12 view.
+The median callback that changed the center pixel went from 21 to 1
+for all three filters. All pairs had 2,040 pending tiles and matching
+center and corner samples at completion.
+
+| Adjustment | Median callbacks, previous → current | Median work time, previous → current |
+| --- | ---: | ---: |
+| Invert | 43 → 6 | 5.66 → 6.23 ms |
+| Brightness | 43 → 13.5 | 21.50 → 19.65 ms |
+| Colorize | 43 → 12 | 17.16 → 16.83 ms |
+
+Work time sums the calls to the scheduler and excludes drawing, time
+between frames and publishing the result. The earlier visible change
+can cost some CPU time, as it did for Invert.
+
 ### Recoloring a 4K image
 
 **Gradient Map** and **Colorize** look up colors four pixels at a time
