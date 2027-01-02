@@ -104,7 +104,7 @@ import shortcuts
 from moxi import host_documents as docs
 from moxi import host_file_export as files
 from moxi_vector.ring_detail import RingDetail
-from moxi_vector.ink import BrushTip, InkSample, InkVertex, InkQuad, ink_quad, LiveInk
+from moxi_vector.ink import AngleNib, BrushTip, InkSample, InkVertex, InkQuad, ink_quad, LiveInk
 from moxi_vector.visibility import InkBounds, VisibilityCursor, paint_position
 from moxi_vector.stacking import STACK_LIMIT
 from moxi.compositing import BlendMode
@@ -744,7 +744,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.presets.append(BrushPreset("Ink", 6, pigment(0), 0, BrushTip.ROUND, rp.Response()))
         self.presets.append(BrushPreset("Sketch", 2, pigment(1), 0.4, BrushTip.ROUND, rp.Response()))
         self.presets.append(BrushPreset("Taper", 12, pigment(0), 0.75, BrushTip.TAPER, rp.Response()))
-        self.presets.append(BrushPreset("Angle", 22, pigment(0), 0.5, BrushTip.ANGLED, rp.Response()))
+        self.presets.append(BrushPreset("Angle", 22, pigment(0), 0.5, BrushTip.ANGLED, rp.Response(angled=True)))
         self.presets.append(BrushPreset("Fill", 22, pigment(4), 0.4, BrushTip.ROUND, rp.Response()))
         self.presets.append(BrushPreset("Pen", 3, pigment(0), 0, BrushTip.ROUND, rp.Response()))
         self.presets.append(BrushPreset("Shape", 3, pigment(4), 0, BrushTip.ROUND, rp.Response()))
@@ -2759,12 +2759,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
     def width_brush(self) -> Bool:
         return favorites.supported(self.preset)
 
+    def adjustable_nib(self) -> Bool:
+        return self.preset == favorites.ANGLE or self.preset == BLOB_PRESET
+
     def brush_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
         var y = bottom-98
         if self.tuning:
-            self.favorites.controls(left,y-Float32(150 if self.preset == BLOB_PRESET and not self.wide_tune else 50),
+            self.favorites.controls(left,y-Float32(150 if self.adjustable_nib() and not self.wide_tune else 50),
                                     rail,idle,CHROME,PANEL,PAPER,ACCENT)
-            self.presets[self.preset].response.controls(left,y,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.preset == BLOB_PRESET,self.wide_tune,self.tune_page)
+            self.presets[self.preset].response.controls(left,y,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.adjustable_nib(),self.wide_tune,self.tune_page)
             return
         var lift = Float32(50 if self.compact_brushes else 0)
         var snap_height = Float32(50 if self.guides.enabled else 0)
@@ -2862,7 +2865,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 or (self.showing_layers and self.layers_left <= x < self.layers_right and y >= self.layers_top)
                 or (self.pixel.positioning and y >= self.paper_bottom-pixels.TURN_HEIGHT)
                 or (self.pixel.panel and y >= self.paper_bottom-self.pixel.panel_height())
-                or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
+                or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.adjustable_nib() and not self.wide_tune else 156) if self.tuning else
                     Float32(156 if self.compact_brushes else 106)+Float32(50 if self.guides.enabled else 0)
                     +Float32(50 if self.show_symmetry() else 0)+Float32(50 if self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET else 0)))
                 or (not self.on_pixels() and self.preset == SHAPE_PRESET and not self.focused and not self.nodes.selected
@@ -3546,6 +3549,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                            and self.studio.start(sample,self.preset == PENCIL_PRESET,profile.minimum,
                                                  profile.speed,Float64(self.page.scale),profile.steady,
                                                  profile.midpoint,profile.smooth_pressure))
+            if started and self.preset == favorites.ANGLE:
+                # Contact is a round dot. Fix the nib before the first tangent.
+                self.studio.live.brush.nib = AngleNib(profile.angle,profile.roundness)
             if started and self.guides.ring.enabled():
                 # Filtered positions would pull chords inside the guide.
                 # Only change this live stroke, leaving the brush preset intact.
@@ -5394,7 +5400,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 else:
                     self.status = "Width at half pressure"
         elif ((id == rp.ANGLE or id == rp.ROUNDNESS) and self.tuning and self.showing_brushes
-              and self.preset == BLOB_PRESET):
+              and self.adjustable_nib()):
             self.presets[self.preset].response.action(Int(id),x)
         elif (rp.SHOW <= Int(id) <= rp.DONE or id == rp.STEADY) and self.showing_brushes and self.width_brush():
             if (id == rp.SHOW and not self.tuning) or (id == rp.DONE and self.tuning):
@@ -5402,7 +5408,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.tune_page = rp.TunePage.BASIC
                 self.status = self.favorites.refresh() if self.tuning else String("Moxi Ink")
             elif self.tuning and self.tune_page == rp.TunePage.BASIC:
-                self.presets[self.preset].response.action(Int(id),x)
+                self.presets[self.preset].response.action(Int(id),x,angled=self.preset == favorites.ANGLE)
         elif id == SMOOTH:
             self.studio.smooth = Float64(h.clamp(x, 0, 1))
         elif PRESET <= Int(id) < PRESET+len(self.presets):

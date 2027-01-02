@@ -14364,6 +14364,68 @@ def exercise(page, args):
     click("Clear","1 Ink","Reset","Done","Brushes, Ink")
     print("Passed Steady, contact, jitter, cancellation, saved settings and reload")
 
+    # Angle retains a centerline with direction-dependent pressure widths.
+    load(LEAF)
+    click("Brushes, Ink","Angle")
+    page.get_by_title(re.compile("^Tune")).click()
+    def expect_angle(degrees,percent):
+        expect(page.get_by_text(f"Angle {degrees}°",exact=True)).to_be_visible()
+        for label,value in (("Nib angle",(degrees+90)/180),("Nib roundness",percent/100)):
+            expect(button(label)).to_be_visible()
+            actual = float(button(label).input_value())
+            assert math.isclose(actual,value,abs_tol=1e-6),(label,actual,value)
+    expect_angle(-30,20)
+    nib_value("Nib angle",0.5)
+    nib_value("Nib roundness",0.25)
+    click("Store","1","Reset")
+    expect_angle(-30,20)
+    click("1 Angle")
+    expect_angle(0,25)
+    for width,height in ((320,620),(600,320)):
+        page.set_viewport_size(dict(width=width,height=height))
+        expect(page.locator("canvas")).to_have_attribute("width",str(width))
+        for label in ("Nib angle","Nib roundness","Minimum pressure width","Speed response","Reset","Done"):
+            expect(button(label)).to_be_in_viewport()
+            bounds = button(label).bounding_box()
+            assert min(bounds["width"],bounds["height"]) >= 44,(label,bounds)
+        expect_angle(0,25)
+        capture(f"angle-tune-{width}")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    click("Done","Brushes, Angle")
+    page.mouse.move(300,300)
+    page.mouse.down()
+    page.mouse.move(600,300,steps=5)
+    expect_red((450,301,0,65),(450,306,235,255))
+    page.mouse.up()
+    drag(700,200,700,450)
+    expect_red((450,301,0,65),(450,306,235,255),(707,300,0,65),(715,300,235,255))
+    def angle_widths(data):
+        return [float(p.get("stroke-width")) for p in ET.fromstring(data).findall(".//{*}path")
+                if p.get("stroke-width")]
+    angled = export("angle-widths")
+    check_close(angle_widths(angled),[5.5,22])
+    click("Undo")
+    check_close(angle_widths(export()),[5.5])
+    click("Redo")
+    reload()
+    assert export()==angled
+    click("Brushes, Ink")
+    page.get_by_title(re.compile("^Tune")).click()
+    expect(button("Nib angle")).to_have_count(0)
+    click("1 Angle")
+    expect_angle(0,25)
+    click("Clear","1 Angle")
+    nib_value("Nib angle",1)
+    click("Done","Brushes, Angle")
+    drag(300,400,600,400)
+    drag(800,200,800,450)
+    turned = export()
+    check_close(angle_widths(turned),[5.5,22,22,5.5])
+    load(export(title=EDITABLE))
+    assert export()==turned
+    print("Passed adjustable Angle pen, live widths, compact controls, favorites, undo and editable replay")
+
     # Favorite brushes belong to the artist, independently of each drawing.
     load(LEAF)
     clean = export()

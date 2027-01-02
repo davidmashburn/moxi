@@ -1,5 +1,5 @@
 """Settings must round-trip independently of painting and document history."""
-from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum, TAPER_BYTES, CURVE_BYTES, TIP_BYTES
+from brush_favorites import Favorite, ANGLE, INK, supported, BYTES, BLOB_PRESET, checksum, TAPER_BYTES, CURVE_BYTES, TIP_BYTES
 import swatches as sw
 from response_panel import Response
 
@@ -132,8 +132,63 @@ def curves(item: Favorite) raises:
                 rejected(data)
 
 
+def reseal(mut data: List[UInt8]):
+    var sum = checksum(data,len(data))
+    for j in range(4):
+        data[len(data)-4+j] = UInt8((sum >> UInt32(j*8)) & 255)
+
+
+def angle_settings() raises:
+    for version in range(1,10):
+        # The original encoder wrote the same fields for every pen.
+        var r = Response()
+        r.steady = version%2 == 0
+        if version >= 3:
+            r.taper.start = 17
+        if version >= 5:
+            r.midpoint = 61
+        r.smooth_pressure = version >= 7
+        if version == 9:
+            r.taper.end_tip = 32
+        var old = Favorite(INK,0xA03080FF,17,0.3,r).encode()
+        assert Int(old[0]) == version
+        old[1] = UInt8(ANGLE)
+        reseal(old)
+        var item = Favorite.decode(old)
+        assert item.tool == ANGLE and item.response.angle == -30 and item.response.roundness == 20
+        assert item.response.taper.start == r.taper.start and item.response.taper.end_tip == r.taper.end_tip
+        assert item.response.midpoint == r.midpoint and item.response.steady == r.steady
+        assert item.response.smooth_pressure == r.smooth_pressure
+        old[3] = 0
+        reseal(old)
+        rejected(old)
+        for angle in [-90,-30,0,90]:
+            for percent in [5,20,100]:
+                item.response.angle = angle
+                item.response.roundness = percent
+                var data = item.encode()
+                assert data[0] == 10 and len(data) == TIP_BYTES
+                var restored = Favorite.decode(data)
+                assert restored.response.angle == angle and restored.response.roundness == percent
+                assert restored.encode() == data
+                for k in range(len(data)):
+                    var corrupt = data.copy()
+                    corrupt[k] ^= 1
+                    rejected(corrupt)
+                for k in [1,2,3,40,41,42,43,44,45]:
+                    var bad = data.copy()
+                    bad[k] = UInt8(INK) if k == 1 else UInt8(255)
+                    reseal(bad)
+                    rejected(bad)
+                while len(data):
+                    _ = data.pop()
+                    rejected(data)
+    print("Angle favorites, legacy widths across versions 1 through 9 and malformed records passed")
+
+
 def main() raises:
     swatch_records()
+    angle_settings()
     var r = Response()
     r.speed = -0.86
     r.minimum = 0.01
@@ -149,6 +204,8 @@ def main() raises:
                 failed = True
             assert failed
             continue
+        if tool == ANGLE:
+            continue  # Tested separately with the full v10 layout.
         var data = item.encode()
         curves(item)
         assert len(data) == BYTES

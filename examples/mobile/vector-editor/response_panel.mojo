@@ -1,5 +1,5 @@
 """Pressure and nib controls. Only widths or the resulting outline enter the drawing."""
-from moxi_vector.ink import SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT, pressure_response
+from moxi_vector.ink import ANGLE_DEGREES, ANGLE_ROUNDNESS, SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT, pressure_response
 from moxi_vector.taper import Taper, MIN_TIP, MAX_TIP
 from moxi_vector.nib import Nib
 from moxi import app_host as h
@@ -73,20 +73,20 @@ struct Response(ImplicitlyCopyable):
     var angle: Int
     var roundness: Int
 
-    def __init__(out self):
+    def __init__(out self, *, angled: Bool = False):
         self.taper = Taper()
         self.midpoint = LINEAR_PRESSURE
         self.minimum = 0.1
         self.speed = 0
         self.steady = False
         self.smooth_pressure = False
-        self.angle = -30
-        self.roundness = 100
+        self.angle = ANGLE_DEGREES
+        self.roundness = ANGLE_ROUNDNESS if angled else 100
 
     def nib(self) -> Nib:
         return Nib(self.angle,self.roundness)
 
-    def action(mut self, id: Int, value: Float32):
+    def action(mut self, id: Int, value: Float32, *, angled: Bool = False):
         var percent = Int(h.clamp(value,0,1)*100+0.5)
         if id == MIDPOINT:
             self.midpoint = MIN_MIDPOINT+Int(h.clamp(value,0,1)*Float32(MAX_MIDPOINT-MIN_MIDPOINT)+0.5)
@@ -121,7 +121,7 @@ struct Response(ImplicitlyCopyable):
         elif id == CLEAR_ENDS:
             self.taper = Taper()
         elif id == RESET:
-            self = Self()
+            self = Self(angled=angled)
 
     def nib_controls(self, x: Float32, row: Float32, rail: Float32, idle: Bool,
                      panel: UInt32, paper: UInt32, accent: UInt32):
@@ -184,17 +184,17 @@ struct Response(ImplicitlyCopyable):
         h.control_state(CURVE,idle,False)
 
     def controls(self, left: Float32, y: Float32, span: Float32, idle: Bool,
-                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, blob: Bool = False, wide: Bool = False,
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, show_nib: Bool = False, wide: Bool = False,
                  page: TunePage = TunePage.BASIC):
-        var split = blob and wide
-        var extra = Float32(100 if blob and not split else 0)
+        var split = show_nib and wide
+        var extra = Float32(100 if show_nib and not split else 0)
         var rail = min((span-8)/2,span-276) if split else span
         var x = left
         h.rect(x-8,y-8-extra,span+16,120+extra,14,chrome)
         var compact = rail < 470
         var label = Float32(92 if compact else 172)
         var right = Float32(64 if compact else 96)
-        if blob:
+        if show_nib:
             self.nib_controls(x,y-extra,rail,idle,panel,paper,accent)
             if split:
                 x += rail+8
