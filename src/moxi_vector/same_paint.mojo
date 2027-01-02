@@ -165,11 +165,10 @@ struct SamePaintScan(Movable):
             raise Error("Same-paint selection exceeds result limit")
         var delta = studio.offset(self._slot)
         var b = self._local
-        self._result.bounds = self._result.bounds.union(
-            InkBounds(
-                b.x0 + delta.x, b.y0 + delta.y, b.x1 + delta.x, b.y1 + delta.y
-            )
-        )
+        self._append(InkBounds(b.x0 + delta.x, b.y0 + delta.y, b.x1 + delta.x, b.y1 + delta.y))
+
+    def _append(mut self, box: InkBounds):
+        self._result.bounds = self._result.bounds.union(box)
         var n = len(self._result.slots)
         if n == self._result.slots.capacity():
             # Position already includes the mark being finished.
@@ -211,7 +210,8 @@ struct SamePaintScan(Movable):
 
         Checks budgets per row / vertex, including hidden and nonmatching rows.
         Each index copied at publication uses one unit of the row budget.
-        Curves use exact CurveInfo bounds, without flattened proxy materialization.
+        Valid cached bounds already include translation. On a miss use exact
+        CurveInfo bounds or resume scanning author vertices inside a long mark.
         Cancel or bump generation on all transient writes bypassing Studio.revision.
         Cache epochs are an additional guard, not a replacement for that rule.
         """
@@ -226,7 +226,8 @@ struct SamePaintScan(Movable):
             if self._slot < 0:
                 if self.position >= self.total_count:
                     break
-                var slot = studio.layers[self._layer].slots[self.position]
+                ref layer = studio.layers[self._layer]
+                var slot = layer.slots[self.position]
                 self.position += 1
                 rows += 1
                 if (
@@ -241,6 +242,11 @@ struct SamePaintScan(Movable):
                     raise Error("Same-paint selection exceeds result limit")
                 self.marks_tested += 1
                 self._slot = slot
+                if self.position <= layer.visibility.count():
+                    var box = layer.visibility.cached_bounds(self.position - 1)
+                    if box.valid():
+                        self._append(box)
+                        continue
                 self._node = 0
                 self._local = InkBounds.empty()
                 ref mark = studio.marks[slot]

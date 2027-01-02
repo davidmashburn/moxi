@@ -26,6 +26,7 @@ from moxi_vector.studio import PixelOrigin
 from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, Mark, LayerStyle, plain_svg
 from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
+from moxi_vector.same_paint import SamePaintScan
 from moxi_vector.drawing_svg import DrawingSvgSource, DrawingSvgLimits, DrawingSvgEncoder, DrawingSvgDecoder, DrawingSvgProjection, DrawingSvgPhase, DrawingSvgDocument
 
 struct MemorySink(SvgByteSink):
@@ -365,6 +366,26 @@ def mixed_plain() raises:
     clipped.marks[0].hidden = True
     check_visible(clipped)
     assert index_of(plain_svg(clipped,256,192),'<clipPath') >= 0
+
+
+def translated_selection() raises:
+    var studio = Studio()
+    var line = BezierPath()
+    line.append_line(20,35)
+    line.append_cubic(38,82,80,27,115,62)
+    studio.append_curve(line^,0x13ec8380,2,0)
+    assert_true(studio.move_marks([0],5.125,-7))
+    var expected = studio.bounds(0)
+    var loaded = decoded(encoded(studio,1,1),1)
+    for whole in [False, True]:
+        var scan = SamePaintScan(loaded.studio,0x13ec8380,1,whole_layer=whole)
+        assert_true(scan.advance(loaded.studio,1,1,1))
+        var result = scan.take_result(loaded.studio,1)
+        assert_equal(len(result.slots),1)
+        assert_equal(result.bounds.x0,expected.x0)
+        assert_equal(result.bounds.y0,expected.y0)
+        assert_equal(result.bounds.x1,expected.x1)
+        assert_equal(result.bounds.y1,expected.y1)
 
 
 def dual_paint() raises:
@@ -955,6 +976,7 @@ def main() raises:
         return
     minimal()
     sized_exports()
+    translated_selection()
     dual_paint()
     mixed_plain()
     editable_effects()

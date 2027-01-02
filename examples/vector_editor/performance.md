@@ -216,9 +216,35 @@ The editor checks the actual size before committing a single stroke. Optional ta
 
 ## Large selections
 
-**Select same** and **Select all** visit up to 131,072 layer entries and 131,072 freehand vertices per callback. A single long mark can span callbacks. Fill color and combined paint read gradient stops and use smaller limits of 16,384 entries and 16,384 vertices. Editing waits for completion or cancellation. The previous selection remains usable on cancellation.
+**Select same** and **Select all** visit up to 131,072 layer entries and 131,072 freehand vertices per callback. A single uncached long mark can span callbacks. Fill color and combined paint read gradient stops and use smaller limits of 16,384 entries and 16,384 vertices. Editing waits for completion or cancellation. The previous selection remains usable on cancellation.
 
 The result holds ordered slot indices and aggregate bounds. Original curves and pressure samples stay in place. Indices grow on demand until 4,096 matches. The next match reserves enough space for every remaining candidate, subject to the result limit. At most 4,096 existing indices move in a growth step. When capacity exceeds twice the final count, the scan copies into an exact-size list before handing it to the editor. Each copied index costs one unit of the entry budget.
+
+### Selecting long strokes
+
+After matching the paint, Ink can reuse a mark’s exact drawing bounds.
+They already include any translation. This needs no second bounds table.
+A missing or invalidated entry still takes the incremental route through
+the original vertices.
+
+The table shows median times over 12 alternating pairs on an M4 Mac.
+Both builds ran the same `same_paint_check.mojo --million` fixtures with
+`-O3 -D ASSERT=all`. The baseline used the scan from `5a9d9e07`. Each
+stroke has 256 pressure samples. Each dot has one. Timings include result
+allocation and publication and exclude scene setup, redraw and storage.
+
+| Selection | Before | With reuse | Callbacks before → after |
+| --- | ---: | ---: | ---: |
+| Same RGB, 8,192 strokes | 14.40 ms | 0.16 ms | 16 → 1 |
+| All 8,192 strokes | 14.78 ms | 0.10 ms | 16 → 1 |
+| All 8,192 strokes after releasing the cache | 15.25 ms | 15.79 ms | 16 → 16 |
+| Same RGB, one million dots | 29.42 ms | 21.11 ms | 8 → 8 |
+| All one million dots | 24.68 ms | 15.70 ms | 8 → 8 |
+
+The published results still reserve 65,536 bytes for the strokes and
+8,000,000 bytes for the dots on this 64-bit host. The largest observed
+callback for Select All on a million dots took 3.42 ms with reuse.
+These measurements do not include physical iPad input or frame timing.
 
 ### Memory and time on a million-object layer
 

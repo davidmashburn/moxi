@@ -264,10 +264,17 @@ def contracts() raises:
         invalid.append(InkVertex((Float64(1) / Float64(0)), 0, 1))
         doc.append_mark(Mark(invalid^, RGB, 0, filled))
     compare(doc, 1, 1)
-    # One giant mark must pause inside its vertices, and cancellation must release
-    # only private selection storage without changing the document or old result.
+    # One cached giant mark fits in a single row, even after translation.
+    # Its transient invalidation must restore the bounded vertex scan.
     var giant = Studio()
     giant.append_mark(Mark(points(0, 1048576), RGB))
+    assert_true(giant.move_marks([0], -135.25, 567.125))
+    for whole in [False, True]:
+        var fast = SamePaintScan(giant, RGB, GENERATION, whole_layer=whole)
+        assert_true(fast.advance(giant, GENERATION, 1, 1))
+        assert_equal(fast.points_tested, 0)
+        check_equal(oracle(giant, RGB), fast.take_result(giant, GENERATION))
+    giant.refresh_bounds(0, True)
     var giant_before = author_hash(giant)
     var partial = SamePaintScan(giant, RGB, GENERATION)
     assert_true(not partial.advance(giant, GENERATION, 131072, 131072))
@@ -566,6 +573,7 @@ def sparse_results() raises:
     for i in range(ROWS):
         doc.marks[i].color = RGB if i < MATCHES else OTHER
     doc.append_mark(Mark(points(ROWS, 8192), RGB))
+    doc.release_visibility()
     var tail = SamePaintScan(doc, RGB, GENERATION)
     assert_true(not tail.advance(doc, GENERATION, ROWS + 8, 2 * MATCHES + 8191))
     assert_equal(tail.position, ROWS + 1)
@@ -641,11 +649,47 @@ def large_scans() raises:
     cost(fills, Attribute.FILL, 65536, "near-fill", tolerance=16)
 
 
+def mixed_bounds() raises:
+    var doc = Studio()
+    doc.append_mark(Mark(points(0, 64), RGB))
+    doc.append_mark(Mark(points(1, 17), RGB, 0, True))
+    doc.append_mark(Mark(points(2, 32), RGB))
+    doc.append_mark(Mark(points(3, 100), RGB))
+    assert_true(doc.move_marks([0, 1, 2, 3], 137.5, -99.75))
+    doc.layers[0].visibility.truncate(3)
+    doc.refresh_bounds(2, True)
+    var expected = oracle(doc, RGB)
+    for whole in [False, True]:
+        var scan = SamePaintScan(doc, RGB, GENERATION, whole_layer=whole)
+        assert_true(not scan.advance(doc, GENERATION, 3, 16))
+        assert_equal(scan.points_tested, 16)
+        assert_equal(scan.hits(), 2)
+        assert_true(not scan.advance(doc, GENERATION, 2, 16))
+        assert_equal(scan.hits(), 3)
+        assert_true(scan.advance(doc, GENERATION, 1, 100))
+        assert_equal(scan.points_tested, 132)
+        check_equal(expected, scan.take_result(doc, GENERATION))
+    print("PASS mixed cached, invalidated and uncached selection bounds")
+
+
+def long_strokes() raises:
+    var doc = Studio()
+    comptime ROWS = 8192
+    for i in range(ROWS):
+        doc.append_mark(Mark(points(i,256),RGB))
+    cost(doc, Attribute.RGB, ROWS, "strokes-rgb")
+    cost(doc, Attribute.RGB, ROWS, "strokes-layer", whole_layer=True)
+    doc.release_visibility()
+    cost(doc, Attribute.RGB, ROWS, "strokes-no-cache", whole_layer=True)
+
+
 def main() raises:
     if len(argv()) > 1 and argv()[1] == "--million":
+        long_strokes()
         large_scans()
         return
     contracts()
+    mixed_bounds()
     sparse_results()
     attributes()
     similar_paints()
