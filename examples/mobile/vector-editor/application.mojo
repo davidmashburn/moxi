@@ -3247,7 +3247,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             var inside = self.paper_top <= y < self.paper_bottom and self.page.contains(x,y)
             if self.pixel.job.value()[].picker.value().released(id,source,inside,begin,end,cancel):
                 try:
-                    self.pixel.job.value()[].pick_level(self.studio,self.pixel.marquee.region,self.page.sample(id,x,y))
+                    self.pixel.job.value()[].pick_tone(self.studio,self.pixel.marquee.region,self.page.sample(id,x,y))
                 except error:
                     self.pixel.abort(self.studio)
                     self.status = String(error)

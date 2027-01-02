@@ -30,6 +30,7 @@ from moxi.pixel_warp import WarpCorners
 from scale_tools import ResampleSettings, ROTATE, SHEAR, AXIS_Y
 import level_tools
 from curve_tools import CurvePanel
+from moxi.pixel_curves import MAX_POINTS
 import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
@@ -287,7 +288,7 @@ struct PixelJob(Movable):
     var methods_open: Bool
     var range_open: Bool
     var comparison: Comparison
-    var picker: Optional[level_tools.LevelPicker]
+    var picker: Optional[level_tools.TonePicker]
     var original_temperature: Bool
     var level_channel: Int
     # The same graph can drive a pixel adjustment or a layer effect.
@@ -539,6 +540,10 @@ struct PixelJob(Movable):
 
     def title(self) -> String:
         if self.picker:
+            if self.curves and self.picker.value().retry:
+                var channel = self.picker.value().curve_channel.value()
+                if len(self.curves.value().spec[channel]) == MAX_POINTS:
+                    return "Curve full · Pick an existing point"
             return self.picker.value().title()
         if self.comparison.original():
             return "Original · Return to preview to apply"
@@ -635,19 +640,42 @@ struct PixelJob(Movable):
             return True
         if id != level_tools.PICK:
             return False
-        if ((self.previewing_effect() and self.effect.value().kind == adjust.LEVELS)
+        if self.curves:
+            if not self.writer and not self.curves.value().dragging:
+                self.comparison.cancel_drag()
+                self.picker = level_tools.TonePicker(self.curves.value().channel)
+        elif ((self.previewing_effect() and self.effect.value().kind == adjust.LEVELS)
                 or (self.filters and self.filters.value().picking_levels())):
             self.comparison.cancel_drag()
-            self.picker = level_tools.LevelPicker()
+            self.picker = level_tools.TonePicker()
         return True
 
-    def pick_level(mut self, mut book: Studio, region: PixelMarquee, point: InkSample) raises:
+    def pick_tone(mut self, mut book: Studio, region: PixelMarquee, point: InkSample) raises:
         var mode = self.picker.value().mode
         var layer = book.current_layer
         var x = Int(floor(point.x))-book.layers[layer].origin.x
         var y = Int(floor(point.y))-book.layers[layer].origin.y
         self.picker.value().retry = True
-        if self.filters:
+        if self.curves:
+            var plane = book.layers[layer].plane
+            if not book.planes[plane].contains(x,y):
+                return
+            var rgba = (self.filters.value().input.value().sample(book,x,y) if self.filters else
+                        book.planes[plane].sample(x,y,False))
+            var channel = self.picker.value().curve_channel.value()
+            var count = len(self.curves.value().spec[channel])
+            var index = self.curves.value().spec.pick(channel,rgba)
+            if index < 0:
+                return
+            self.curves.value().channel = channel
+            self.curves.value().selected = index
+            # Reselecting a point does not change the transfer function.
+            if count != len(self.curves.value().spec[channel]):
+                if self.filters:
+                    self.filters.value().edit_curve(self.curves.value().spec)
+                else:
+                    self.preview_curves(book,region)
+        elif self.filters:
             if not self.filters.value().pick_level(book,mode,x,y):
                 return
         else:

@@ -1080,6 +1080,18 @@ update the image. Dragging the endpoints changes the output for black or
 white. **Smooth** rounds the bends without overshooting adjacent points.
 Turn it off for straight segments.
 
+Use **Pick** in Curves to choose a tone directly from the canvas. Tap
+**Red**, **Green** or **Blue** and then a pixel to select its input on that
+channel. **RGB** uses the brightest component after the three channel
+curves. As with [GIMP’s Curves picker](https://docs.gimp.org/3.0/en/gimp-tool-curves.html),
+you can add a point without estimating its position on the graph.
+
+Ink selects an existing point at that input or adds one at the current
+output, rounded to a whole step. Adding a point can change the smooth
+bend nearby. Drag the point or adjust **Output** to change the tone.
+Pick reads the same source as the Levels picker, including earlier layer
+effects. Tap **Back** or press Escape to leave without picking.
+
 Use **Prev** and **Next** to select a point and the **Input** and **Output**
 sliders to position it precisely. **Add point** splits the widest gap.
 **Delete point** removes an interior point. Each channel accepts up to

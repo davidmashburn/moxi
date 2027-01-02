@@ -77,7 +77,13 @@ def directions():
 
 
 def picking():
-    var picker = level_tools.LevelPicker()
+    var curve = level_tools.TonePicker(0)
+    assert curve.curve_channel.value() == 0
+    assert not curve.released(4,nav.PEN,True,True,False,False)
+    curve.choose(level_tools.CHANNEL+2)
+    assert curve.curve_channel.value() == 2
+    assert not curve.released(4,nav.PEN,True,False,True,False)
+    var picker = level_tools.TonePicker()
     assert picker.mode == LevelPoint.BLACK
     assert not picker.released(1,nav.PEN,False,True,False,False)
     assert not picker.released(1,nav.PEN,True,False,True,False)

@@ -200,7 +200,7 @@ struct CurvePanel(ImplicitlyCopyable):
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var wide = rail >= 460
         var top = bottom-Float32(194 if wide else 294)
-        var w = rail*0.38 if wide else rail-116
+        var w = min(rail*0.38,rail-292) if wide else rail-116
         var y = top+Float32(0 if wide else 50)
         var graph = Graph(left+_PAD,y+_PAD,w-2*_PAD,Float32(194 if wide else 144)-2*_PAD)
         if graph != self.graph:
@@ -221,19 +221,19 @@ struct CurvePanel(ImplicitlyCopyable):
             h.button(id,start+Float32(i)*span,top,span-4,44,"Reset" if id == level_tools.RESET else level_tools.name(i),
                      "",h.STYLE_TOOL,accent if active else panel,chrome if active else paper,14)
             h.control_state(id,enabled,active)
-        var cell = (space+4)/Float32(5 if wide else 2)
-        for i in range(5):
-            var id = Int32(PREVIOUS+i)
+        var cell = (space+4)/Float32(6 if wide else 2)
+        for i in range(6):
+            var id = Int32(level_tools.PICK if i == 5 else PREVIOUS+i)
             var x = right+cell*Float32(i if wide else i%2)
             var row = top+50+Float32(0 if wide else i//2)*50
-            var width = space if not wide and id == SMOOTH else cell-4
             var label = String("Prev" if id == PREVIOUS else "Next" if id == NEXT else
-                               "Add point" if id == ADD else "Delete point" if id == DELETE else "Smooth")
+                               "Add point" if id == ADD else "Delete point" if id == DELETE else
+                               "Pick" if id == level_tools.PICK else "Smooth")
             var icon = String(icons.INSERT if id == ADD else icons.DELETE if id == DELETE else "")
             var active = id == SMOOTH and curve.smooth
             var allow = (self.selected > 0 if id == PREVIOUS else self.selected+1 < len(curve) if id == NEXT
                          else len(curve) < MAX_POINTS if id == ADD else middle if id == DELETE else True)
-            h.button(id,x,row,width,44,label,icon,h.STYLE_TOOL,accent if active else panel,
+            h.button(id,x,row,cell-4,44,label,icon,h.STYLE_TOOL,accent if active else panel,
                      chrome if active else paper,13)
             h.control_state(id,enabled and allow,active)
         for i in range(2):

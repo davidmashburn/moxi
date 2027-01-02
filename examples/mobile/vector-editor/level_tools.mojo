@@ -1,4 +1,4 @@
-"""Controls for one channel of a multi-channel Levels preview."""
+"""Levels controls and canvas sampling for Levels and Curves."""
 from std.math import log10, pow
 from moxi import app_host as h
 from moxi.pixel_histogram import PixelHistogram, BINS, OPAQUE
@@ -20,13 +20,15 @@ comptime POINT = PICK+1
 comptime BACK = POINT+3
 
 
-struct LevelPicker(ImplicitlyCopyable):
+struct TonePicker(ImplicitlyCopyable):
+    var curve_channel: Optional[Int]
     var mode: levels.LevelPoint
     var retry: Bool
     var _source: Int
     var _id: Int
 
-    def __init__(out self):
+    def __init__(out self, curve_channel: Optional[Int] = None):
+        self.curve_channel = curve_channel
         self.mode = levels.LevelPoint.BLACK
         self.retry = False
         self._source = nav.IDLE
@@ -36,7 +38,12 @@ struct LevelPicker(ImplicitlyCopyable):
         self._source = nav.IDLE
 
     def choose(mut self, id: Int32):
-        if POINT <= Int(id) < BACK:
+        if self.curve_channel:
+            if CHANNEL <= Int(id) < RESET:
+                self.cancel()
+                self.curve_channel = Int(id)-CHANNEL
+                self.retry = False
+        elif POINT <= Int(id) < BACK:
             self.cancel()
             self.mode = levels.LevelPoint(Int(id)-POINT)
             self.retry = False
@@ -57,6 +64,10 @@ struct LevelPicker(ImplicitlyCopyable):
         return False
 
     def title(self) -> String:
+        if self.curve_channel:
+            if self.retry:
+                return "Try a pixel with color"
+            return String("Pick an input · ",name(self.curve_channel.value()))
         if self.retry:
             return "Try another pixel inside the range"
         return ("Pick black point" if self.mode == levels.LevelPoint.BLACK else
@@ -65,6 +76,15 @@ struct LevelPicker(ImplicitlyCopyable):
     def controls(self, left: Float32, bottom: Float32, rail: Float32,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         h.rect(left-8,bottom,rail+16,60,12,chrome)
+        if self.curve_channel:
+            var cell = (rail+4)/Float32(levels.CHANNELS+1)
+            for i in range(levels.CHANNELS+1):
+                var id = Int32(BACK if i == levels.CHANNELS else CHANNEL+i)
+                var active = self.curve_channel.value() == i
+                h.button(id,left+Float32(i)*cell,bottom+8,cell-4,44,"Back" if id == BACK else name(i),
+                         "",h.STYLE_TOOL,accent if active else panel,chrome if active else paper,14)
+                h.control_state(id,True,active)
+            return
         var stride = (rail+4)/4
         for i in range(4):
             var id = Int32(POINT+i)
