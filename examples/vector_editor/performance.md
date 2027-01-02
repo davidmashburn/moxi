@@ -719,15 +719,44 @@ The same test builds a preview on 32,766 samples with two missing shoulders. Acr
 
 The portable `PixelPlane` stores 64 × 64 straight sRGB RGBA8 tiles. An untouched layer has no pixel buffers. An edit that changes one pixel needs at most one extra 16 KiB buffer per touched tile, including repeated visits. All-zero tiles disappear on commit. Erasing alpha preserves hidden RGB, so only clearing all four channels releases the current tile. Undo can still retain the previous version. The payload budget counts current, staged and historical tile bytes. It excludes index entries, allocator overhead, drawing caches and other layers. A gesture that exceeds the limit cancels without dropping redo. There is no disk paging in this store yet.
 
-Run `mojo build -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/pixel_check.mojo -o /tmp/pixel-check` and run the result with `--measure`. The fixture touches 256 widely separated tiles of a 1,048,576 × 1,048,576 plane, then repaints one sample per tile. Current pixels and undo together occupy 8 MiB of payload after both edits. Nine local M4 processes gave these elapsed times.
+Build `examples/vector_editor/pixel_check.mojo` with
+`mojo build -j 2 -O3 -D ASSERT=all -I src` and run the result with
+`--measure`. The fixture touches 256 widely separated tiles of a
+1,048,576 × 1,048,576 plane, then repaints one sample per tile. The
+two edits now retain 4 MiB of current pixels and 1,792 bytes of Undo
+data, down from 8 MiB total. The second edit still needs a 4 MiB
+working copy until commit.
 
-| Operation | Median µs | Range µs |
-| --- | ---: | ---: |
-| First writes and commit | 370 | 355–383 |
-| Repaint with alpha and commit | 411 | 398–428 |
-| Undo and redo pair, average of 100 | 8.92 | 8.84–9.24 |
+### Long thin strokes
 
-These measurements exercise the core in isolation. They do not measure resident memory, document I/O, rendering or pen latency on iPad.
+After the first edit on a layer, a stroke that changes 65 to 256 tiles
+can store differences for up to 256 changed pixels per occupied tile.
+A tile with more changes keeps its previous version. The cap limits
+how many tiles Undo and Redo have to reconstruct. Longer strokes
+keep whole versions throughout.
+
+Build `tests/vector_editor/pixel_stroke_history_check.mojo` with the
+same flags and `-I examples/mobile/vector-editor`. Run it with
+`--measure` to paint over a solid 16,384 × 64 strip. The table gives
+medians of 12 paired Apple M4 runs against `e88562cc`, alternating
+which build ran first. Each process timed one commit per case and
+averaged 16 warm Undo and Redo pairs. The last row uses the widely
+spaced fixture above, which includes painting in the commit column
+and averages 100 pairs.
+
+| Change in each of 256 tiles | Added history bytes, before → after | Commit µs | Undo + Redo µs |
+| --- | ---: | ---: | ---: |
+| Top left pixel | 4,194,304 → 1,792 | 31 → 110 | 15 → 219 |
+| Full row halfway down | 4,194,304 → 1,792 | 3,230 → 3,176 | 13 → 227 |
+| Four columns | 4,194,304 → 114,688 | 27 → 551 | 13 → 479 |
+| Full tile | 4,194,304 → 4,194,304 | 28 → 59 | 13 → 14 |
+| Widely spaced repaint | 4,194,304 → 1,792 | 524 → 541 | 14 → 223 |
+
+Keeping whole tiles lets Undo swap pointers. Rebuilding the four
+columns took the most time per pair, with a maximum process mean
+of 751 µs. All four strip cases still produced 3,591-byte recovery payloads
+before record framing. These tests exclude file I/O and rendering.
+They do not measure resident memory or iPad latency.
 
 ### Placing a detailed 4K layer
 

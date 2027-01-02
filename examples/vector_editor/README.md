@@ -1001,6 +1001,12 @@ can use 12,291 bytes per tile instead of 16,384. Undo and redo take
 at a time with 16 KiB of scratch space. Edits that do not fit these
 formats keep whole tiles.
 
+For [long strokes](performance.md#long-thin-strokes) that change 65 to
+256 tiles, Ink can still keep differences on tiles where up to 256
+pixels changed. A one-pixel line across 256 solid tiles can add as
+little as 1,792 bytes to Undo. Changing more than 256 tiles in one
+stroke keeps whole versions for the entire stroke.
+
 Saving a copy can free room for edits when history occupies most of the
 budget. Older versions of Ink may run out of room replaying a long history.
 
