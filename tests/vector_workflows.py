@@ -8647,6 +8647,59 @@ def exercise(page, args):
     assert export() == photo_copy
     print("Passed embedded JPEG orientation, progressive scans, paint and failed import recovery")
 
+    # A 4K gradient needs over 24 MiB of shared-alpha spans. Vertical
+    # prediction keeps the placement within one 16 MiB recovery record.
+    def graded_image():
+        width, height = 3840, 2160
+        header = struct.pack(">IIBBBBB",width,height,8,6,0,0,0)
+        compressor = zlib.compressobj()
+        rows = []
+        for y in range(256):
+            period = bytes(v for x in range(256)
+                           for v in (x,(x+2*y)&255,(x-y)&255,255))
+            rows.append(b"\0"+period*(width//256))
+        payload = b"".join(compressor.compress(rows[y%256]) for y in range(height))
+        return (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
+                +png_chunk(b"IDAT",payload+compressor.flush())+png_chunk(b"IEND"))
+
+    def check_gradient():
+        # Inspect channels on both sides of tile seams, away from the stroke.
+        page.wait_for_function("""() => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            for (const x of [447,448,895,896]) {
+                for (const y of [191,192,383,384]) {
+                    const [r,g,b,a] = ctx.getImageData(x,y+56,1,1).data;
+                    if (r !== (x & 255) || g !== ((x+2*y) & 255)
+                        || b !== ((x-y) & 255) || a !== 255) return false;
+                }
+            }
+            return true;
+        }""")
+
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(graded_image())
+    expect(button("Pixel brush")).to_be_enabled(timeout=30000)
+    expect_red((180,240,180,180),(420,240,164,164))
+    check_gradient()
+    click("Red")
+    drag(120,240,250,240)
+    expect_red((180,240,210,210),(420,240,164,164))
+    capture("placed-4k")
+    reload()
+    check_gradient()
+    expect_red((180,240,210,210),(420,240,164,164))
+    click("Undo")
+    expect_red((180,240,180,180))
+    click("Undo")
+    expect_red((180,240,28,28))
+    click("Redo")
+    expect_red((180,240,180,180))
+    click("Redo")
+    expect_red((180,240,210,210))
+    check_gradient()
+    print("Passed detailed 4K image placement, painting, reload and undo")
+
     # The editable file keeps the entire original plane and alpha lock,
     # including when no visible image is available to reconstruct it.
     load(editable)
