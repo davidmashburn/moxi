@@ -762,6 +762,41 @@ into a fresh plane. The benchmark compares all restored rows outside
 the timer. It excludes PNG decoding, storage I/O, drawing and host
 transfers. The results do not measure iPad latency.
 
+### Removing a paper color from a 4K scan
+
+A whole-layer **To alpha** edit stores an eight-byte recovery command.
+It identifies the layer, RGB color and two thresholds. On reload Ink
+repeats the calculation in batches of eight tiles and publishes the
+result only when complete. A selection still needs a pixel patch. That
+patch must fit the 16 MiB record limit. Both paths still need memory
+for the before and after tiles. At 3840 × 2160, two dense copies use
+63.75 MiB of the 64 MiB pixel budget.
+
+With the default thresholds, fully covered rows can use a shorter
+calculation for white and black. For example, removing white subtracts
+the smallest channel from all three, then rescales the remaining range.
+The scalar and row paths must agree down to the byte, including hidden
+colors, so older commands replay identically.
+
+| Synthetic scan | Scalar preview | Row preview | Forced pixel patch, bytes |
+| --- | ---: | ---: | ---: |
+| Grayscale gradient | 190.14 ms | 122.56 ms | 9,621,960 |
+| RGB gradient | 189.53 ms | 126.27 ms | 32,760,690 |
+
+Run `mojo run -j 2 -D ASSERT=all -I src tests/vector_editor/pixel_removal_bench.mojo`.
+To compare with the scalar path, use the same probe with the sources
+from `e5e2aef0`. Both runs remove white. The preview timer includes
+preparing the edit and producing all pending tiles. The probe separately
+forces the patch encoder without its seven-byte header or normal size
+limit. The RGB patch would exceed that limit.
+
+These are medians from four processes per version on an M4 Mac, six
+trials after one warm-up per input per process. The order was scalar,
+row, row, scalar, repeated twice. Shared load varied considerably.
+Individual RGB previews ranged from 147 to 374 ms for scalar and 102 to
+227 ms for rows. Timings exclude drawing, UI scheduling, storage I/O
+and replay. iPad performance remains unmeasured.
+
 ### Resizing a sparse layer
 
 Exact dimensions can shrink a whole layer to a single pixel. For Smooth

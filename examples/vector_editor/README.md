@@ -796,6 +796,32 @@ at or above the chosen luma (0–255) and black below it. All these effects
 preserve alpha. **Clear** reduces alpha while retaining the hidden color
 and requires unlocked alpha.
 
+Choose **To alpha** to lift a drawing off colored paper. Put a colored
+vector shape beneath a scan, unlock the pixel layer’s alpha and try
+**White**. White areas reveal the shape. A gray edge becomes translucent
+black instead of leaving a pale rim. For light lettering on a dark page,
+try **Black**. For colored paper, pick its color as the current ink before
+opening **Adjust**, then choose **Ink color**. The swatch shows the RGB
+values Ink will remove.
+
+Start with **Transparent** at 0 and **Opaque** at 255. Raise Transparent
+a little to lose faint paper texture. Lower Opaque to keep more of the
+ink solid. **Reset** restores white and both defaults. **Cancel** keeps
+the original pixels. **Apply** commits one undoable edit on this layer.
+
+The controls follow [GIMP’s Color to Alpha](https://docs.gimp.org/3.0/en/gimp-filter-color-to-alpha.html).
+Ink works in encoded sRGB bytes. Each channel measures distance from the
+chosen color toward 0 or 255. The channel that needs the most opacity
+sets the result. At the defaults, putting the drawing back over the same
+paper color reproduces its appearance to within rounding. The adjustment
+respects existing transparency and the selection, including feathered
+edges. It leaves the RGB values of fully transparent pixels intact.
+
+On a large scan, clear the selection first if you want to change the
+whole layer. Ink can then [save the settings](performance.md#removing-a-paper-color-from-a-4k-scan)
+in the recovery log. Selected edits save changed pixels and can hit
+the record size limit.
+
 **Blur** averages a square neighborhood up to 16 pixels in each direction.
 It softens the outline too, unless alpha is locked. **Sharpen** raises
 local contrast by adding up to 200% of the difference from a 5×5 average.
