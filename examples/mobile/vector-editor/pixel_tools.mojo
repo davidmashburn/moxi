@@ -1595,7 +1595,7 @@ struct PixelTools(Movable):
         if self.mirror.air.expanded:
             return Float32(mirrors.HEIGHT)
         if self.mirror.expanded:
-            return Float32(mirrors.HEIGHT+50*Int(self.compact_spacing))
+            return Float32(mirrors.HEIGHT+50+50*Int(self.compact_spacing))
         if self.quick or self.mask_layer >= 0:
             return Float32(TOOL_HEIGHT+50*Int(self.compact_mask)+50*Int(self.compact_spacing))
         if self.marquee.picking_color():
@@ -1913,7 +1913,7 @@ struct PixelTools(Movable):
     def quick_to(mut self, point: InkSample, end: Bool, pen: TiltNib = TiltNib.fallback()) raises:
         ref q = self.quick.value()[]
         if self.tips:
-            self.tips.value().draw(q.plane,point.x,point.y,point.pressure,end,UInt64(perf_counter_ns()),pen)
+            self.tips.value().draw(q.plane,point.x,point.y,point.pressure,end,UInt64(perf_counter_ns()),pen,point.time)
         else:
             self.stroke.draw(q.plane,point.x,point.y,point.pressure)
         if end:
@@ -2008,7 +2008,7 @@ struct PixelTools(Movable):
         if self.heal:
             self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
         elif self.tips:
-            self.tips.value().draw(book.planes[plane],x,y,point.pressure,end,UInt64(perf_counter_ns()),pen)
+            self.tips.value().draw(book.planes[plane],x,y,point.pressure,end,UInt64(perf_counter_ns()),pen,point.time)
         elif self.stroke.cloning and self.clone.layers.other():
             self.clone.layers.draw(book,self.stroke,x,y,point.pressure)
         else:

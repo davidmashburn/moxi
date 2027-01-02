@@ -3,6 +3,7 @@ from moxi import app_host as h
 from moxi_vector.pixel_symmetry import MAX_STEADY, SizePressure
 from moxi_vector.ink import SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE
 from moxi_vector.symmetry import Mirror
+from response_panel import speed_setting, speed_label
 import spokes
 import tip_panel as tip
 import spray_panel as spray
@@ -18,6 +19,8 @@ comptime LINEAR = SOFT+1
 comptime FIRM = LINEAR+1
 comptime MINIMUM = FIRM+1
 comptime MINIMUM_LABEL = MINIMUM+1
+comptime SPEED = 1483
+comptime RESET_SPEED = SPEED+1
 comptime HEIGHT = 202
 
 
@@ -86,6 +89,10 @@ struct PixelMirror(ImplicitlyCopyable):
             self.size.midpoint = _midpoint(Int(id))
         elif id == MINIMUM:
             self.size.minimum = Int(h.clamp(x,0,1)*100+0.5)
+        elif id == SPEED:
+            self.size.speed = speed_setting(Int(h.clamp(x,0,1)*100+0.5))
+        elif id == RESET_SPEED:
+            self.size.speed = 0
         elif Int(id) == STEADY:
             self.steady = Int(h.clamp(x,0,1)*MAX_STEADY+0.5)
         elif MODE <= Int(id) < DONE:
@@ -120,6 +127,13 @@ struct PixelMirror(ImplicitlyCopyable):
         var row = bottom-194
         var top = row-50 if compact else row
         var span = rail if compact else (rail-12)/2
+        var speed = speed_label(self.size.speed,False) if self.size.speed != 0 else String("Speed off")
+        h.text(8,left,top-50,130,44,speed^,14,color=paper)
+        h.slider(SPEED,left+130,top-50,rail-198,44,"Brush speed response",
+                 Float32(0.5+self.size.speed*0.5),accent,panel)
+        h.control_state(SPEED,idle,False)
+        h.button(RESET_SPEED,left+rail-64,top-50,64,44,"Neutral","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(RESET_SPEED,idle and self.size.speed != 0,False)
         h.text(5,left,top,80,44,"Pressure",14,color=paper)
         var step = (span-76)/3
         for key in range(SOFT,FIRM+1):

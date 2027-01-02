@@ -27,6 +27,19 @@ comptime ANGLE = 383
 comptime ROUNDNESS = 384
 
 
+def speed_setting(percent: Int) -> Float64:
+    """Leave a small dead zone around the center to turn speed off."""
+    return Float64(percent-50)/50 if abs(percent-50) > 2 else 0
+
+
+def speed_label(speed: Float64, compact: Bool) -> String:
+    var mode = "Thin" if speed > 0 else "Bold" if speed < 0 else "Off"
+    var label = String("" if compact else "Fast · ",mode)
+    if speed != 0:
+        label += String(" ",Int(100*abs(speed)+0.5),"%")
+    return label^
+
+
 @fieldwise_init
 struct TunePage(ImplicitlyCopyable, Equatable):
     var value: Int
@@ -86,7 +99,7 @@ struct Response(ImplicitlyCopyable):
         elif id == MINIMUM:
             self.minimum = Float64(max(1,percent))/100
         elif id == SPEED:
-            self.speed = Float64(percent-50)/50 if abs(percent-50) > 2 else 0
+            self.speed = speed_setting(percent)
         elif id == ANGLE:
             self.angle = Int(h.clamp(value,0,1)*180+0.5)-90
         elif id == ROUNDNESS:
@@ -251,10 +264,7 @@ struct Response(ImplicitlyCopyable):
         h.button(CURVE,x,y,button,44,"Curve","",h.STYLE_TOOL,accent if curved else panel,chrome if curved else paper,14)
         h.control_state(CURVE,idle,curved)
         var pressure = String("" if compact else "Min ",Int(100*self.minimum+0.5),"%")
-        var mode = "Thin" if self.speed > 0 else "Bold" if self.speed < 0 else "Off"
-        var speed = String("" if compact else "Fast · ",mode)
-        if self.speed != 0:
-            speed += String(" ",Int(100*abs(self.speed)+0.5),"%")
+        var speed = speed_label(self.speed,compact)
         if compact:
             h.text(12,x+button+4,y+4,label-button-4,16,"Min",12,color=paper)
         h.text(4,x+button+4,y+Float32(19 if compact else 0),label-button-4,Float32(22 if compact else 44),

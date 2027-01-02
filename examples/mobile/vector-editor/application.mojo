@@ -6664,7 +6664,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.cancel()
             elif kind == h.TOUCH_UPDATE or kind == h.POINTER_MOVE or kind == h.TOUCH_END or kind == h.POINTER_UP:
                 if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing:
-                    self.pixel_to(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
+                    self.pixel_to(self.pointer_sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
                 if self.guides.rulers.active:
                     self.guides.rulers.drag(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
@@ -6697,7 +6697,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     def pointer_sample(self, id: Int, x: Float32, y: Float32) -> InkSample:
         # Mouse and touch callbacks have no hardware timestamp.
         var time: Float64 = 0
-        if self.presets[self.preset].response.speed != 0:
+        if (self.pixel.mirror.size.speed if self.on_pixels() else self.presets[self.preset].response.speed) != 0:
             time = Float64(perf_counter_ns())*1e-9
         return self.page.sample(id,x,y,1,time)
 
