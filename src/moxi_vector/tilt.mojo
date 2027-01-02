@@ -7,7 +7,7 @@ It does not claim to render the physical oriented elliptical nib footprint.
 """
 from std.utils import StaticTuple
 from std.math import sin, cos, sqrt, isfinite
-from moxi_vector.ink import InkSample, LiveInk, InkState, BrushTip, ink_quad
+from moxi_vector.ink import AngleNib, InkSample, LiveInk, InkState, BrushTip, ink_quad
 
 comptime PENCIL: UInt32 = 1
 comptime HAS_TILT: UInt32 = 4
@@ -57,8 +57,7 @@ def _width_response(
         return base  # Match Angle contact/zero-tangent behavior exactly.
     var fixed_gain2: Float64 = 1
     if not prediction:
-        var fixed = 0.5 * dx + 0.8660254037844386 * dy
-        fixed_gain2 = 0.04 + 0.96 * fixed * fixed / length2
+        fixed_gain2 = AngleNib.default_gain2(dx, dy, length2)
     if nib.weight == 0:
         return base * sqrt(fixed_gain2)  # Same arithmetic as frozen Angle.
     var cross = dx * nib.axis_y - dy * nib.axis_x

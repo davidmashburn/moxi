@@ -3,7 +3,7 @@ from std.collections import List
 from std.math import sin, cos, isfinite
 from std.testing import assert_equal, assert_true
 from std.time import perf_counter_ns
-from moxi_vector.ink import BrushTip, InkSample, InkBrush, InkVertex, InkQuad, InkState, LiveInk, ink_quad, rebuild_ink
+from moxi_vector.ink import AngleNib, BrushTip, InkSample, InkBrush, InkVertex, InkQuad, InkState, LiveInk, ink_quad, rebuild_ink
 
 
 def equal_vertex(a: InkVertex, b: InkVertex) raises:
@@ -196,8 +196,46 @@ def check_presets() raises:
     equal_vertex(corner.points[1], InkVertex(1, 0, 10))
 
 
+def check_angle_nib() raises:
+    var brush = InkBrush(20,4,BrushTip.ANGLED)
+    for i in range(-50,51):
+        var dx = Float64(i)
+        var dy = Float64(i+3)
+        var cross = 0.5*dx+0.8660254037844386*dy
+        var expected = 0.04+0.96*cross*cross/(dx*dx+dy*dy)
+        assert_equal(brush.nib.gain2(dx,dy,dx*dx+dy*dy),expected)
+    for degrees in [-90,-45,0,45,90]:
+        var t = Float64(degrees)*0.017453292519943295
+        var x = cos(t)*10
+        var y = sin(t)*10
+        for percent in [0,5,20,75,100,120]:
+            brush.nib = AngleNib(degrees,percent)
+            var ink = LiveInk(brush)
+            ink.begin()
+            assert_true(ink.append(InkSample(0,0,0,0.5)))
+            assert_equal(ink.points[0].width,Float64(12))
+            assert_true(ink.append(InkSample(1,x,y)))
+            var thin = Float64(max(5,min(100,percent)))/100
+            assert_true(abs(ink.points[0].width-12*thin) < 1e-12)
+            assert_true(abs(ink.points[1].width-20*thin) < 1e-12)
+            # Correct the last reading onto the perpendicular axis.
+            assert_true(ink.append(InkSample(1,-y,x)))
+            assert_true(abs(ink.points[0].width-12) < 1e-12)
+            assert_true(abs(ink.points[1].width-20) < 1e-12)
+            # Turn back to a thin segment, then compare with a fresh stroke.
+            assert_true(ink.append(InkSample(1,x,y)))
+            var replay = LiveInk(brush)
+            replay.begin()
+            for sample in ink.samples:
+                assert_true(replay.append(sample))
+            equal_geometry(ink,replay.points,replay.quads)
+            assert_true(abs(ink.points[1].width-20*thin) < 1e-12)
+    print("PASS adjustable nib width, angle, pressure, taps, corrections and replay")
+
+
 def main() raises:
     check_presets()
+    check_angle_nib()
     check_lifecycle()
     benchmark(1, True)
     benchmark(100, False)

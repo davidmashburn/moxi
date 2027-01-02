@@ -8,7 +8,7 @@ only correct for opaque ink. These are preview primitives, not a Boolean
 expanded editable outline or a fitted Bezier path.
 """
 from std.collections import List
-from std.math import isfinite, sqrt
+from std.math import cos, isfinite, sin, sqrt
 
 
 struct InkSample(ImplicitlyCopyable):
@@ -69,11 +69,50 @@ def speed_scale(distance: Float64, dt: Float64, speed: Float64) -> Float64:
     return 1-attenuation
 
 
+comptime ANGLE_DEGREES = -30
+comptime ANGLE_ROUNDNESS = 20
+
+
+struct AngleNib(ImplicitlyCopyable):
+    """Fixed major axis and squared aspect ratio, computed once per stroke."""
+    var c: Float64
+    var s: Float64
+    var ratio2: Float64
+
+    def __init__(out self, degrees: Int = ANGLE_DEGREES, roundness: Int = ANGLE_ROUNDNESS):
+        # Preserve the original Angle coefficients exactly for old brushes.
+        self.c = 0.8660254037844386
+        self.s = -0.5
+        if degrees != ANGLE_DEGREES:
+            var radians = Float64(max(-90,min(90,degrees)))*0.017453292519943295
+            self.c = cos(radians)
+            self.s = sin(radians)
+        var percent = max(5,min(100,roundness))
+        self.ratio2 = Float64(percent*percent)/10000
+
+    @staticmethod
+    def default_gain2(dx: Float64, dy: Float64, length2: Float64) -> Float64:
+        # Use the same literal products as Tilt fallback. Contracting a
+        # variable coefficient into a multiply-add can change the last bit.
+        var cross = 0.5*dx+0.8660254037844386*dy
+        return 0.04+0.96*cross*cross/length2
+
+    def gain2(self, dx: Float64, dy: Float64, length2: Float64) -> Float64:
+        # Project the ellipse onto the path normal. A tap has no tangent.
+        if length2 <= 1e-12 or self.ratio2 == 1:
+            return 1
+        if self.s == -0.5 and self.ratio2 == 0.04:
+            return Self.default_gain2(dx,dy,length2)
+        var cross = -self.s*dx+self.c*dy
+        return self.ratio2 + (1-self.ratio2)*cross*cross/length2
+
+
 struct InkBrush(ImplicitlyCopyable):
     var width: Float64
     var min_width: Float64
 
     var tip: BrushTip
+    var nib: AngleNib
     var smooth: Float64
     var speed: Float64
     var steady: Bool
@@ -91,6 +130,7 @@ struct InkBrush(ImplicitlyCopyable):
         self.speed = min(Float64(1),max(Float64(-1),speed)) if isfinite(speed) else 0
         self.scale = scale if 1e-6 <= scale <= 1e6 else 1
         self.tip = tip
+        self.nib = AngleNib()
         self.smooth = min(Float64(1), max(Float64(0), smooth)) if isfinite(smooth) else 0
         self.width = 6
         if isfinite(width):
@@ -280,12 +320,8 @@ struct LiveInk(ImplicitlyCopyable):
                 v.x += amount*(bx*la-ax*lb)/(la+lb)
                 v.y += amount*(by*la-ay*lb)/(la+lb)
         if self.brush.tip == BrushTip.ANGLED:
-            # Project an elliptical nib at -30 degrees onto the path normal.
             # Keep round joins and cap geometry in the editable width model.
-            var length2 = dx*dx+dy*dy
-            if length2 > 1e-12:
-                var cross = 0.5*dx+0.8660254037844386*dy
-                v.width *= sqrt(0.04 + 0.96*cross*cross/length2)
+            v.width *= sqrt(self.brush.nib.gain2(dx,dy,dx*dx+dy*dy))
         elif self.brush.tip == BrushTip.TAPER and n > 2:
             # Local finite support keeps pen-up O(1). Short taps remain dots.
             var edge = min(i, n-1-i)
