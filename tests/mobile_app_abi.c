@@ -1960,6 +1960,18 @@ int main(void) {
     moxi_app_input(MOXI_APP_ACTION, 1460, 0, 0); // Blend
     moxi_app_input(MOXI_APP_ACTION, 1462, 0, 0); // Multiply
     check_effect_pixel(multiplied_rgba, 2);
+    // Each entry rounds once, after both blend and opacity. For this
+    // inversion the next channel is round(c * (510 - c) / 510).
+    const uint8_t twice_rgba[] = {94, 18, 75, 128};
+    moxi_app_input(MOXI_APP_ACTION, 1477, 0, 0); // Reuse
+    moxi_app_input(MOXI_APP_ACTION, 1479, 0, 0); // Copy one
+    moxi_app_input(MOXI_APP_ACTION, 1477, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 1478, 0, 0); // Duplicate
+    check_effect_pixel(twice_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1288, 0, 0); // Revert to empty
+    check_effect_pixel(original_rgba, 2);
+    moxi_app_input(MOXI_APP_ACTION, 1481, 0, 0); // Paste the saved settings
+    check_effect_pixel(multiplied_rgba, 2);
     moxi_app_input(MOXI_APP_ACTION, 917, 0, 0);  // Apply
     check_effect_pixel(multiplied_rgba, 3);
     assert(ink_lengths[2] == 11 && ink_journal[2][0] == 99 &&

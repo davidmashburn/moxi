@@ -713,8 +713,8 @@ to leave the choice unchanged. Each effect blends its result with the
 colors entering that step, so moving the effect can change the result.
 
 Ink applies the blend mode first, then mixes the blended color back into
-the input at the chosen opacity. It rounds to byte values at each step
-and leaves pixel alpha unchanged. At 0% the effect keeps its settings
+the input at the chosen opacity. It rounds that mix to bytes before the
+next effect and leaves pixel alpha unchanged. At 0% the effect keeps its settings
 and contributes no color. Normal at 100% keeps the original file encoding.
 To share with an older version of Ink that lacks blend modes or effect
 opacity, bake the effects in a copy of your drawing.
@@ -740,6 +740,20 @@ the order, **Hide** bypasses one effect, and **Original** previews
 the source. **Apply** keeps the settings in the editable drawing. To
 replace the source pixels with the visible result, reopen **Effects**
 and confirm **Bake**. Baking removes hidden effects too.
+
+To repeat an effect, select it and choose **Reuse → Duplicate**. The copy
+goes immediately after the selected effect and starts with the same blend
+mode, opacity, visibility and settings. You can edit either one independently.
+
+To use the look on another pixel layer, choose **Reuse → Copy one** or
+**Copy all**. Ink remembers one set of settings for the open drawing, even
+if you cancel the preview. It copies no image pixels. Open **Effects** on
+the destination layer. Tap **Paste** with the copied count on an empty
+stack, or choose **Reuse → Append** to add the effects after existing ones.
+Append stays disabled if the result would exceed eight effects.
+**Replace all** previews the copied stack alone. Tap **Apply** to
+keep the result as one undoable change. Reopening the drawing clears the
+temporary copy.
 
 Choose **Pixel brush → Adjust** to preview a change on the active layer.
 With no selection, the preview covers the whole layer. **Brightness** moves
