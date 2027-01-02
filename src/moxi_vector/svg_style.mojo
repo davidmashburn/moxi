@@ -1,4 +1,5 @@
 """Inherited presentation values for ordinary SVG, resolved before publication."""
+from moxi.css_color import named_rgba
 from moxi.compositing import BlendMode
 from .svg_import import _PathNumbers, SvgImportTransform
 from .svg_geometry import length_value
@@ -18,13 +19,20 @@ def _opacity(value: String) raises -> Float64:
     return x
 
 
-def _paint(value: String) raises -> UInt32:
+# Before opacity is applied, paints are either opaque or zero (none).
+# Keep currentColor distinct until the shape has its final color property.
+comptime _CURRENT_COLOR = UInt32(1)
+
+
+def _paint(value: String, allow_current: Bool = False) raises -> UInt32:
     var s = value.lower()
     var data = s.as_bytes()
     var n = len(data)
     var rgb = UInt32(0)
     if s == "none":
         return 0
+    if allow_current and s == "currentcolor":
+        return _CURRENT_COLOR
     if s.startswith("#") and (n == 4 or n == 7):
         for i in range(1,n):
             var v = Int(data[i])
@@ -56,45 +64,7 @@ def _paint(value: String) raises -> UInt32:
                 raise Error("SVG channel out of range")
             rgb = (rgb << 8) | UInt32(channel)
     else:
-        if s == "black":
-            return 0x000000ff
-        if s == "silver":
-            return 0xc0c0c0ff
-        if s == "gray":
-            return 0x808080ff
-        if s == "grey":
-            return 0x808080ff
-        if s == "white":
-            return 0xffffffff
-        if s == "maroon":
-            return 0x800000ff
-        if s == "red":
-            return 0xff0000ff
-        if s == "purple":
-            return 0x800080ff
-        if s == "fuchsia":
-            return 0xff00ffff
-        if s == "green":
-            return 0x008000ff
-        if s == "lime":
-            return 0x00ff00ff
-        if s == "olive":
-            return 0x808000ff
-        if s == "yellow":
-            return 0xffff00ff
-        if s == "navy":
-            return 0x000080ff
-        if s == "blue":
-            return 0x0000ffff
-        if s == "teal":
-            return 0x008080ff
-        if s == "aqua":
-            return 0x00ffffff
-        if s == "orange":
-            return 0xffa500ff
-        if s == "rebeccapurple":
-            return 0x663399ff
-        raise Error("Unsupported SVG paint")
+        return named_rgba(s)
     return (rgb << 8) | 255
 
 
@@ -145,6 +115,7 @@ def _dash_array(text: String) raises -> DashPattern:
 
 
 struct Presentation(ImplicitlyCopyable):
+    var color: UInt32
     var fill: UInt32
     var stroke: UInt32
     var fill_alpha: Float64
@@ -159,6 +130,7 @@ struct Presentation(ImplicitlyCopyable):
     var mode: BlendMode
 
     def __init__(out self):
+        self.color = 0x000000ff
         self.fill = 255
         self.even_odd = False
         self.clip_even_odd = False
@@ -175,10 +147,15 @@ struct Presentation(ImplicitlyCopyable):
     def apply(mut self, parent: Self, key: String, value: String) raises -> Bool:
         var v = String(value.strip())
         var inherit = v == "inherit"
-        if key == "fill":
-            self.fill = parent.fill if inherit else _paint(v)
+        if key == "color":
+            var color = parent.color if inherit else _paint(v,True)
+            if not color:
+                raise Error("Missing SVG color")
+            self.color = parent.color if color == _CURRENT_COLOR else color
+        elif key == "fill":
+            self.fill = parent.fill if inherit else _paint(v,True)
         elif key == "stroke":
-            self.stroke = parent.stroke if inherit else _paint(v)
+            self.stroke = parent.stroke if inherit else _paint(v,True)
         elif key == "fill-opacity":
             self.fill_alpha = parent.fill_alpha if inherit else _opacity(v)
         elif key == "stroke-opacity":
@@ -247,11 +224,13 @@ struct Presentation(ImplicitlyCopyable):
             width = self.width*matrix.stroke_scale()
             if width <= 0 or width > 1e6:
                 raise Error("SVG stroke width bound")
-            border = _alpha(self.stroke,self.stroke_alpha*self.opacity,precision)
+            var stroke = self.color if self.stroke == _CURRENT_COLOR else self.stroke
+            border = _alpha(stroke,self.stroke_alpha*self.opacity,precision)
             if not self.fill:
                 return PathPaint(border,width,False)
             # Compositing both paints then applying opacity is distinct from
             # multiplying the alphas of two overlapping paints.
             if self.opacity != 1 or not (border & 255):
                 raise Error("Unsupported SVG object opacity or invisible outline")
-        return PathPaint(_alpha(self.fill,self.fill_alpha*self.opacity,precision),width,True,border)
+        var fill = self.color if self.fill == _CURRENT_COLOR else self.fill
+        return PathPaint(_alpha(fill,self.fill_alpha*self.opacity,precision),width,True,border)

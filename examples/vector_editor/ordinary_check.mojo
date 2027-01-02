@@ -375,6 +375,51 @@ def reuse_contracts() raises:
     print("Passed local SVG instances, independent styles, placement, XLink and rejection")
 
 
+def current_color() raises:
+    var art = String(ROOT,'<defs><path id="tile" d="M0 0H20V20Z" fill="currentColor"/></defs>',
+        '<g color="red" fill="currentColor"><rect width="20" height="20"/>',
+        '<rect x="32" width="20" height="20" fill="inherit" color="blue"/>',
+        '<rect x="64" width="20" height="20" color="gold" style="color:currentColor"/>',
+        '<rect x="96" width="20" height="20" fill="green" color="blue" ',
+        'style="fill:CURRENTCOLOR;stroke:currentColor;stroke-linejoin:round;color:coral;stroke-opacity:.2"/>',
+        '<use x="128" href="#tile" color="tomato"/>',
+        '<use x="160" href="#tile" color="lime"/>',
+        '<path d="M0 80H100" fill="none" stroke="currentColor" stroke-linecap="round" color="inherit"/>',
+        '</g><rect y="48" width="20" height="20" fill="currentColor"/></svg>')
+    var doc = read_ordinary(Source(art,0,1))
+    ref s = doc.studio
+    var expected: List[UInt32] = [0xff0000ff,0x0000ffff,0xff0000ff,0xff7f50ff,
+                                  0xff6347ff,0x00ff00ff,0xff0000ff,0x000000ff]
+    assert len(s.marks) == len(expected)
+    var again = read_ordinary(Source(convert(doc),0,1))
+    for i in range(len(expected)):
+        assert s.marks[i].color == expected[i] and s.path_paint(i) == again.studio.path_paint(i)
+    assert s.path_paint(3).outline == 0xff7f5033 and not s.marks[6].filled
+    for invalid in ["none","bogus","url(#tile)"]:
+        reject(String(ROOT,TRIANGLE,'<rect width="20" height="20" color="',invalid,'"/></svg>'))
+    reject(String(ROOT,'<defs><linearGradient id="r"><stop stop-color="currentColor"/>',
+        '<stop offset="1" stop-color="blue"/></linearGradient></defs>',TRIANGLE,'</svg>'))
+    print("Passed currentColor inheritance, overrides, opacity, reuse and RGB re-import")
+
+
+def named_paints() raises:
+    var art = String(ROOT,'<defs><linearGradient id="r"><stop stop-color="CornflowerBlue"/>',
+        '<stop offset="1" style="stop-color:PAPAYAWHIP"/></linearGradient></defs>',
+        '<g fill="SlateGrey"><rect width="24" height="24" style="stroke:tomato;stroke-linejoin:round"/>',
+        '<rect x="32" width="24" height="24" fill="url(#r)"/></g></svg>')
+    var doc = read_ordinary(Source(art,0,1))
+    ref s = doc.studio
+    assert len(s.marks) == 2
+    assert s.marks[0].color == 0x708090ff and s.path_paint(0).outline == 0xff6347ff
+    assert s.marks[1].color == 0x6495edff and s.path_paint(1).ramp.end == 0xffefd5ff
+    var again = read_ordinary(Source(convert(doc),0,1))
+    for i in range(2):
+        assert s.path_paint(i) == again.studio.path_paint(i)
+    for invalid in ["","blueish","gray50","cy an","darkslategreyy","transparent","currentColour"]:
+        reject(String(ROOT,TRIANGLE,'<rect width="20" height="20" fill="',invalid,'"/></svg>'))
+    print("Passed inherited, inline and gradient named colors, re-import and unknown names")
+
+
 def paint_alpha_contracts() raises:
     var art = String(ROOT,'<defs><path id="tile" d="M0 0H24V24H0Z"/>',
         '<linearGradient id="r"><stop stop-color="red" stop-opacity=".5"/>',
@@ -410,6 +455,8 @@ def paint_alpha_contracts() raises:
 
 
 def contracts() raises:
+    current_color()
+    named_paints()
     paint_alpha_contracts()
     group_contracts()
     reuse_contracts()

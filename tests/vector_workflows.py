@@ -16720,6 +16720,82 @@ def exercise(page, args):
     assert export()==layer
     print("Passed precise opacity preview, cancel, percentage steps, single undo and reload")
 
+    # Compare all opaque named paints to the browser's CSS parser.
+    names = """
+        aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
+        blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue
+        cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey
+        darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon
+        darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet
+        deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen
+        fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew
+        hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon
+        lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey
+        lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey
+        lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine
+        mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
+        mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose
+        moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+        palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink
+        plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon
+        sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey
+        snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white
+        whitesmoke yellow yellowgreen
+    """.split()
+    assert len(set(names)) == len(names) == 148
+    swatches = b"".join(
+        f'<rect x="{i%16*64}" y="{i//16*64}" width="64" height="64" fill="{name.upper()}"/>'.encode()
+        for i,name in enumerate(names))
+    load(SVG+swatches+b"</svg>")
+    expected = page.evaluate("""names => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        return names.map(name => {
+            ctx.fillStyle = 'rgba(0,0,0,0)';
+            ctx.fillStyle = name;
+            ctx.clearRect(0,0,1,1);
+            ctx.fillRect(0,0,1,1);
+            const [r,g,b,a] = ctx.getImageData(0,0,1,1).data;
+            if (a !== 255) throw new Error(name);
+            return 'rgb(' + [r,g,b].join(',') + ')';
+        });
+    }""",names)
+    palette = export("css-names")
+    assert [p.get("fill") for p in ET.fromstring(palette).findall(".//{*}path")] == expected
+    capture("css-names")
+    load(export(title=EDITABLE))
+    assert export() == palette
+    print("Passed 148 named SVG paints, browser color comparison and editable reload")
+
+    # The color of each painted shape resolves the inherited keyword.
+    # Check the source image in this browser as well as Ink's output.
+    icon = (SVG+b'<defs><rect id="tile" width="64" height="64" fill="currentColor"/></defs>'
+            b'<g color="red" fill="currentColor"><rect width="64" height="64"/>'
+            b'<rect x="64" width="64" height="64" color="blue"/>'
+            b'<rect x="128" width="64" height="64" color="blue" fill="currentColor"/>'
+            b'<rect x="192" width="64" height="64" style="fill:currentColor;color:green"/>'
+            b'<rect x="256" width="64" height="64" style="color:currentColor"/>'
+            b'<rect x="320" width="64" height="64" fill="inherit" color="blue"/>'
+            b'<use x="384" href="#tile" color="blue"/></g>'
+            b'<rect x="448" width="64" height="64" fill="currentColor"/></svg>')
+    load(icon)
+    resolved = export("svg-current-color")
+    for data in [icon,resolved]:
+        colors = page.evaluate("""async svg => {
+            const im = new Image();
+            im.src = 'data:image/svg+xml;base64,' + svg;
+            await im.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(im,0,0,1024,652);
+            return Array.from({length:8},(_,i)=>[...ctx.getImageData(i*64+32,32,1,1).data]);
+        }""",base64.b64encode(data).decode())
+        red,blue = [255,0,0,255],[0,0,255,255]
+        assert colors == [red,blue,blue,[0,128,0,255],red,blue,blue,[0,0,0,255]], colors
+    load(export(title=EDITABLE))
+    assert export() == resolved
+    print("Passed inherited SVG currentColor, browser rendering, use instances and editable reopen")
+
     # Ordinary SVG uses the same reader on every host. Inherited styles and
     # a rounded primitive turn into a single editable, double-painted path.
     load(SVG+b'<g transform="translate(120 40)" stroke="#fa4214" stroke-width="8" '

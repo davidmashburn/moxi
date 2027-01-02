@@ -186,11 +186,20 @@ stage. The host supplies bounded file reads; this adapter accepts memory bytes.
   both paints on one closed path. The outline must have positive alpha.
   Dual paint accepts independent fill and stroke opacity with object opacity
   1. Other object opacity would require compositing the two paints as a group.
-  Colors are #RGB/#RRGGBB, strict `rgb(r,g,b)` decimal byte integers, and the
-  explicitly listed basic CSS names, orange and rebeccapurple. RGB components
+  Colors are #RGB/#RRGGBB, strict `rgb(r,g,b)` decimal byte integers, and
+  all 148 [opaque CSS names](https://www.w3.org/TR/css-color-4/#named-colors).
+  Names are case insensitive in fills, strokes and gradient stops. Ink exports
+  their RGB values. `transparent` remains unsupported. RGB components
   must have one to three digits and lie in 0…255; fractions, signs, percentages,
   modern space/slash notation and alpha color functions reject. Byte-representable
   paint/path opacity is retained in RGBA.
+* Use `currentColor` for a fill or stroke to take the shape’s `color`
+  (black by default). Ink resolves the color when importing each shape,
+  including each instance of a local `use`. Gradient stops still need their
+  own colors. Following [CSS Color](https://www.w3.org/TR/css-color-4/#resolving-other-colors),
+  a child with its own `color` uses that value for an inherited `currentColor`.
+  Inkscape 1.4.4 can keep the parent’s color instead. Set `fill="currentColor"`
+  or `stroke="currentColor"` directly on the child to match both.
 * SVG defaults to butt ends, miter joins and a limit of four. Ink keeps a
   native centerline for round strokes and when a different cap or join has
   no effect on a closed or single-segment stroke, respectively. Otherwise
