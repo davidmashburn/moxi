@@ -198,6 +198,13 @@ to place the start, middle or end of the line on the pointer. Drag the
 baseline into position and lift. Use **Text** to change the next stamp
 or **Shapes** to return to drawing geometric shapes.
 
+Turn on **Kerning** in the text editor to adjust spacing for individual
+pairs such as AV and To. It starts off. Compare the preview with it on
+and off, then choose **Use outlines** to keep the setting. **Cancel**
+restores both the previous text and its kerning. **Gap** still adds the
+same amount between every two characters. Kerning also works on a path
+and changes how much text fits on the guide.
+
 Each placement is one filled path in the current color. You can move
 nodes, apply gradients or break apart the contours. The lettering in the
 drawing is no longer text. Neither reopening the SVG nor installing a
@@ -207,14 +214,15 @@ The built-in outlines come from STIX Two Math. A line can have 64
 characters including spaces. Use printable ASCII, Latin-1, Latin
 Extended-A and these extra symbols — en and em dashes, curly quotes,
 ellipsis, bullet, trademark and euro. Use precomposed accents such as
-é. The preview uses the built-in advances plus the chosen gap. It has
-no kerning, ligatures or script shaping. Missing letters and overlong
-lines disable placement.
+é. A soft hyphen keeps its visible outline even when the letters on
+either side form a pair. Ink uses the font’s built-in Latin spacing
+without ligatures or script shaping. Missing letters and overlong lines
+disable placement.
 
 [The generator](../../scripts/lettering.py) checks the source font by
-digest and produces the compact outline table. Its [license](../../assets/math/OFL.txt)
+digest and produces the outline and spacing tables. Its [license](../../assets/math/OFL.txt)
 travels with each host. Run the generator with `--check` to verify
-the table. [The rendering check](../../tests/vector_lettering.py)
+the tables. [The rendering check](../../tests/vector_lettering.py)
 compares an exported caption against the source font glyph by glyph.
 
 ### Follow a path
