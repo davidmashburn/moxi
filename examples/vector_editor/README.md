@@ -1080,6 +1080,17 @@ update the image. Dragging the endpoints changes the output for black or
 white. **Smooth** rounds the bends without overshooting adjacent points.
 Turn it off for straight segments.
 
+To make one sharp bend, select an interior point and tap **Corner**.
+A diamond marks the point, as in [GIMP Curves](https://docs.gimp.org/3.0/en/gimp-tool-curves.html).
+The lines on either side can meet at different angles. The rest of the
+curve stays unchanged. Tap **Corner** again to round that bend. Turning
+**Smooth** off straightens every segment and keeps your corner choices
+for when you turn smoothing back on.
+
+**Layer Effects → Curves** saves these choices with the layer. An editable
+drawing or recovery record with corner points requires a build that
+understands them. Ordinary curves keep their previous format.
+
 Use **Pick** in Curves to choose a tone directly from the canvas. Tap
 **Red**, **Green** or **Blue** and then a pixel to select its input on that
 channel. **RGB** uses the brightest component after the three channel

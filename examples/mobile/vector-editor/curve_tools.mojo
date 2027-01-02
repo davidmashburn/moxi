@@ -15,8 +15,23 @@ comptime DELETE = ADD+1
 comptime SMOOTH = DELETE+1
 comptime INPUT = SMOOTH+1
 comptime OUTPUT = INPUT+1
+comptime CORNER = 1564
 comptime _RADIUS = 18
 comptime _PAD = 14
+
+
+def _marker(x: Float32, y: Float32, radius: Float32, corner: Bool, color: UInt32):
+    if not corner:
+        h.ellipse(x-radius,y-radius,2*radius,2*radius,color)
+        return
+    var r = radius+1
+    h.path_begin()
+    h.path_move(x-r,y)
+    h.path_line(x,y-r)
+    h.path_line(x+r,y)
+    h.path_line(x,y+r)
+    h.path_close()
+    h.path_paint_rgba(color)
 
 
 @fieldwise_init
@@ -63,12 +78,12 @@ struct Graph(ImplicitlyCopyable, Equatable):
         for i in range(len(curve)):
             var u = self.x(curve.x(i))
             var v = self.y(Float64(curve.y(i)))
-            h.ellipse(u-5,v-5,10,10,paper)
-            h.ellipse(u-3,v-3,6,6,panel)
+            _marker(u,v,5,curve.corner(i),paper)
+            _marker(u,v,3,curve.corner(i),panel)
         var u = self.x(curve.x(selected))
         var v = self.y(Float64(curve.y(selected)))
-        h.ellipse(u-8,v-8,16,16,accent)
-        h.ellipse(u-4,v-4,8,8,panel)
+        _marker(u,v,8,curve.corner(selected),accent)
+        _marker(u,v,4,curve.corner(selected),panel)
 
 
 def _gap(curve: ToneCurve) -> Int:
@@ -134,6 +149,9 @@ struct CurvePanel(ImplicitlyCopyable):
             return False
         elif id == SMOOTH:
             curve.smooth = not curve.smooth
+        elif id == CORNER:
+            if not curve.smooth or not curve.toggle_corner(self.selected):
+                return False
         elif id == INPUT or id == OUTPUT:
             if not curve.drag(self.selected,byte if id == INPUT else curve.x(self.selected),
                               byte if id == OUTPUT else curve.y(self.selected)):
@@ -242,6 +260,13 @@ struct CurvePanel(ImplicitlyCopyable):
             var label = String("Output" if i else "Input")
             var value = curve.y(self.selected) if i else curve.x(self.selected)
             h.text(Int32(5+i),start+4,row,90,44,String(label," ",value),14,color=paper)
-            h.slider(id,start+98,row,left+rail-start-98,44,String("Curve ", "output" if i else "input"),
+            var width = left+rail-start-98
+            if i == 0:
+                var corner = curve.corner(self.selected)
+                h.button(CORNER,left+rail-64,row,64,44,"Corner","",h.STYLE_TOOL,
+                         accent if corner else panel,chrome if corner else paper,13)
+                h.control_state(CORNER,enabled and middle and curve.smooth,corner)
+                width -= 72
+            h.slider(id,start+98,row,width,44,String("Curve ", "output" if i else "input"),
                      Float32(value)/255,accent,panel)
             h.control_state(id,enabled and (middle or i == 1),False)
