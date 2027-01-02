@@ -989,6 +989,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.paint(dt)
                 if isolated:
                     h.end_ink_opacity()
+                if painting and self.pixel.job and self.pixel.job.value()[].comparison.split():
+                    var split_x = min_x+w*self.pixel.job.value()[].comparison.fraction()
+                    h.line(split_x,min_y,split_x,min_y+ht,3,CHROME)
+                    h.line(split_x,min_y,split_x,min_y+ht,1,PAPER)
                 if painting:
                     self.hand.draw_grid(self.viewport,page.x,page.y,page.scale)
                 if self.preset == PENCIL_PRESET and self.studio.active and self.pencil.target(self.studio.live.points):
@@ -1404,46 +1408,51 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif title != "Moxi Ink":
             h.rect(0, top+50, width, 30, 0, CHROME)
             h.text(1, 12, top+50, width-24, 30, title, 14, weight=h.WEIGHT_BOLD, color=PAPER)
-        if self.transform_draft and self.last_transform:
-            h.button(tp.RECALL,tool_x,top,2*step_top-4,44,"Recall","",h.STYLE_TOOL,ACCENT,CHROME,14)
-            h.control_state(tp.RECALL,not self.repeating,False)
+        if self.pixel.job and self.pixel.job.value()[].previewing_effect():
+            ref job = self.pixel.job.value()[]
+            job.comparison.controls(tool_x,top,5*step_top-4,not (job.curves and job.curves.value().dragging),
+                                    CHROME,PANEL,PAPER,ACCENT)
         else:
-            if self.camera.at_fit() and not painting and self.has_subject():
-                h.button(nav.FIT_SELECTION,tool_x,top,step_top-4,44,"Fit selection",icons.TARGET,
-                         h.STYLE_TOOL,PANEL,PAPER,14)
-                h.control_state(nav.FIT_SELECTION,idle,False)
+            if self.transform_draft and self.last_transform:
+                h.button(tp.RECALL,tool_x,top,2*step_top-4,44,"Recall","",h.STYLE_TOOL,ACCENT,CHROME,14)
+                h.control_state(tp.RECALL,not self.repeating,False)
             else:
-                var zoom_title = String("2×") if self.camera.at_fit() else String("Fit")
-                h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
-                h.control_state(ZOOM, idle, False)
-            var layer_bg = ACCENT if self.showing_layers else PANEL
-            var layer_fg = CHROME if self.showing_layers else PAPER
-            var layer_name = String("Layers, layer ", index+1)
-            if self.studio.layers[index].pixel_name.byte_length():
-                layer_name += String(", ",self.studio.layers[index].pixel_name)
-            h.button(LAYERS, tool_x+step_top, top, step_top-4, 44, layer_name, icons.LAYERS, h.STYLE_TOOL, layer_bg, layer_fg, 14)
-            h.control_state(LAYERS, idle, self.showing_layers)
-        var drawing = not self.eraser.selected and not self.nodes.selected and not self.pixel.positioning
-        var brush_bg = ACCENT if drawing else PANEL
-        var brush_fg = CHROME if drawing else PAPER
-        h.button(BRUSHES, tool_x+2*step_top, top, step_top-4, 44, String("Pixel brush") if painting else String("Brushes, ", self.presets[self.preset].name),
-                 icons.BRUSH if painting else icons.SHAPES if self.preset == SHAPE_PRESET else icons.PEN if self.preset == PEN_PRESET else (icons.FILL if self.preset == FILL_PRESET else icons.BRUSH), h.STYLE_TOOL, brush_bg, brush_fg, 14)
-        h.control_state(BRUSHES, idle, drawing)
-        var editing = self.pixel.positioning if painting else self.nodes.selected
-        var edit_bg = ACCENT if editing else PANEL
-        var edit_fg = CHROME if editing else PAPER
-        if painting:
-            h.button(pixels.MOVE,tool_x+3*step_top,top,step_top-4,44,"Move layer",icons.TRANSFORM,
-                     h.STYLE_TOOL,edit_bg,edit_fg,14)
-            h.control_state(pixels.MOVE,idle and self.journal.writable() and self.studio.pixel_editable(index),editing)
-        else:
-            h.button(EDIT, tool_x+3*step_top, top, step_top-4, 44, "Edit", icons.EDIT_NODES, h.STYLE_TOOL, edit_bg, edit_fg, 14)
-            h.control_state(EDIT, idle, self.nodes.selected)
-        h.button(ERASE, tool_x+4*step_top, top, step_top-4, 44,
-                 "Cancel" if self.eraser.finishing else "Eraser",
-                 icons.CANCEL if self.eraser.finishing else icons.ERASE, h.STYLE_TOOL, tool_bg, tool_fg, 14)
-        var can_erase = not self.studio.layers[self.studio.current_layer].style.alpha_locked
-        h.control_state(ERASE, (idle and can_erase) or self.eraser.finishing, self.eraser.selected)
+                if self.camera.at_fit() and not painting and self.has_subject():
+                    h.button(nav.FIT_SELECTION,tool_x,top,step_top-4,44,"Fit selection",icons.TARGET,
+                             h.STYLE_TOOL,PANEL,PAPER,14)
+                    h.control_state(nav.FIT_SELECTION,idle,False)
+                else:
+                    var zoom_title = String("2×") if self.camera.at_fit() else String("Fit")
+                    h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
+                    h.control_state(ZOOM, idle, False)
+                var layer_bg = ACCENT if self.showing_layers else PANEL
+                var layer_fg = CHROME if self.showing_layers else PAPER
+                var layer_name = String("Layers, layer ", index+1)
+                if self.studio.layers[index].pixel_name.byte_length():
+                    layer_name += String(", ",self.studio.layers[index].pixel_name)
+                h.button(LAYERS, tool_x+step_top, top, step_top-4, 44, layer_name, icons.LAYERS, h.STYLE_TOOL, layer_bg, layer_fg, 14)
+                h.control_state(LAYERS, idle, self.showing_layers)
+            var drawing = not self.eraser.selected and not self.nodes.selected and not self.pixel.positioning
+            var brush_bg = ACCENT if drawing else PANEL
+            var brush_fg = CHROME if drawing else PAPER
+            h.button(BRUSHES, tool_x+2*step_top, top, step_top-4, 44, String("Pixel brush") if painting else String("Brushes, ", self.presets[self.preset].name),
+                     icons.BRUSH if painting else icons.SHAPES if self.preset == SHAPE_PRESET else icons.PEN if self.preset == PEN_PRESET else (icons.FILL if self.preset == FILL_PRESET else icons.BRUSH), h.STYLE_TOOL, brush_bg, brush_fg, 14)
+            h.control_state(BRUSHES, idle, drawing)
+            var editing = self.pixel.positioning if painting else self.nodes.selected
+            var edit_bg = ACCENT if editing else PANEL
+            var edit_fg = CHROME if editing else PAPER
+            if painting:
+                h.button(pixels.MOVE,tool_x+3*step_top,top,step_top-4,44,"Move layer",icons.TRANSFORM,
+                         h.STYLE_TOOL,edit_bg,edit_fg,14)
+                h.control_state(pixels.MOVE,idle and self.journal.writable() and self.studio.pixel_editable(index),editing)
+            else:
+                h.button(EDIT, tool_x+3*step_top, top, step_top-4, 44, "Edit", icons.EDIT_NODES, h.STYLE_TOOL, edit_bg, edit_fg, 14)
+                h.control_state(EDIT, idle, self.nodes.selected)
+            h.button(ERASE, tool_x+4*step_top, top, step_top-4, 44,
+                     "Cancel" if self.eraser.finishing else "Eraser",
+                     icons.CANCEL if self.eraser.finishing else icons.ERASE, h.STYLE_TOOL, tool_bg, tool_fg, 14)
+            var can_erase = not self.studio.layers[self.studio.current_layer].style.alpha_locked
+            h.control_state(ERASE, (idle and can_erase) or self.eraser.finishing, self.eraser.selected)
         h.button(UNDO, right-step_top*3, top, step_top-4, 44, "Undo", icons.UNDO, h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(UNDO, idle and (self.pixel.marquee.corners() > 0 if polygon else
                         self.journal.writable() and self.studio.cursor > 0), False)
@@ -1859,7 +1868,39 @@ struct App(h.HostedApp, docs.HostedDocuments):
             assert False, "Pixel tile disappeared during drawing"
         self.paint_plane(layer,True)
 
+    def paint_comparison(self, layer: Int, position: Float32):
+        # Clip the two sources independently. A transparent preview pixel
+        # must reveal the layer below, never the unadjusted pixel.
+        var origin = self.studio.layers[layer].origin
+        var x = Float64(origin.x)
+        var y = Float64(origin.y)
+        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,origin.x,origin.y,False)
+        var cut = self.viewport.x0+Float64(position)*(self.viewport.x1-self.viewport.x0)
+        var top = self.page.y+Float32(self.viewport.y0)*self.page.scale
+        var height = Float32(self.viewport.y1-self.viewport.y0)*self.page.scale
+        for side in range(2):
+            var left = self.viewport.x0 if side == 0 else cut
+            var right = cut if side == 0 else self.viewport.x1
+            if left >= right:
+                continue
+            h.clip(self.page.x+Float32(left)*self.page.scale,top,Float32(right-left)*self.page.scale,height,0)
+            try:
+                self.studio.planes[self.studio.layers[layer].plane].visit_tiles(
+                    target,left-x,self.viewport.y0-y,right-x,self.viewport.y1-y,side == 1)
+            except:
+                assert False, "Pixel tile disappeared during comparison"
+            h.pop_clip()
+
     def paint_active_pixels(mut self, layer: Int):
+        # Keep the active preview cache and its pending damage untouched.
+        if self.pixel.job:
+            ref comparison = self.pixel.job.value()[].comparison
+            if comparison.original():
+                self.paint_plane(layer,False)
+                return
+            if comparison.split():
+                self.paint_comparison(layer,comparison.fraction())
+                return
         if self.pixel.dragging or (self.pixel.job and self.pixel.job.value()[].ready
                 and (self.pixel.job.value()[].turn or self.pixel.job.value()[].filters)):
             # Preserve the committed image during a move, transform or effects preview.
@@ -3152,7 +3193,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.studio.cancel_pixels()
         self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
         if mapping:
-            self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,self.pixel.gradient))
+            var next = pixels.PixelJob(self.studio,self.pixel.gradient)
+            if self.pixel.job:
+                next.comparison = self.pixel.job.value()[].comparison
+                next.comparison.editing()
+            self.pixel.job = OwnedPointer(next^)
             return
         var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))

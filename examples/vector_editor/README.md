@@ -900,6 +900,19 @@ colors up to 180° in either direction. **Saturation** moves colors toward
 gray or full saturation while keeping HSL lightness fixed. Neutral colors
 stay neutral.
 
+While using **Adjust** or **Gradient → Map**, tap **Original** in the top
+bar to see the layer before this edit, including its existing effects.
+**Preview** brings back the result. Changing the adjustment also restores
+the preview. **Apply** is disabled while you are looking at the original.
+
+To compare both at once, tap **Split** or drag **Split position** in the
+top bar. Like [GIMP’s split preview](https://docs.gimp.org/3.0/en/gimp-filters-common.html),
+this shows the change on just one side of the divider. In Ink the original
+is on the left and the result is on the right in page coordinates. The
+divider follows the visible part of the page as you zoom. Tap **Split**
+again to see the full preview. **Apply** still edits the whole selection
+or layer. **Cancel** discards the change.
+
 For large changes to the whole layer, Ink can [save a table of color
 values](performance.md#saving-large-rgb-adjustments) for **Brightness**,
 **Contrast**, **Invert RGB**, **Posterize**, **Equalize**, **Exposure**, **Levels**, **Curves** and

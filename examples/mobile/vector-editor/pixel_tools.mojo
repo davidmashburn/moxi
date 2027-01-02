@@ -1,4 +1,5 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
+from compare_tools import Comparison
 from bounds_tools import BoundsPanel, BOUNDS
 from effect_tools import EffectPanel
 from moxi.pixel_effects import PixelEffects
@@ -285,6 +286,7 @@ struct PixelJob(Movable):
     var effect_view: InkBounds
     var methods_open: Bool
     var range_open: Bool
+    var comparison: Comparison
     var original_temperature: Bool
     var level_channel: Int
     # The same graph can drive a pixel adjustment or a layer effect.
@@ -307,6 +309,7 @@ struct PixelJob(Movable):
         self.resample = None
         self.methods_open = False
         self.range_open = False
+        self.comparison = Comparison()
         self.original_temperature = False
         self.level_channel = levels.RGB
         self.curves = None
@@ -533,6 +536,8 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.comparison.original():
+            return "Original · Return to preview to apply"
         if self.filters:
             return self.filters.value().title()
         if self.saved:
@@ -612,6 +617,7 @@ struct PixelJob(Movable):
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
 
     def preview_curves(mut self, mut book: Studio, region: PixelMarquee) raises:
+        self.comparison.editing()
         book.cancel_pixels()
         book.begin_pixels(book.current_layer,region)
         self.ready = False
@@ -634,8 +640,11 @@ struct PixelJob(Movable):
             return
         if self.curves and self.curves.value().dragging:
             return
+        if self.effect and self.comparison.change(id,value):
+            return
         if id == APPLY_ADJUST:
-            if self.ready:
+            if self.ready and not self.comparison.original():
+                self.comparison = Comparison()
                 self.writer = pixel_wire.PatchWriter(book)
                 if self.effect:
                     self.writer.value().prefer_command(book,self.effect.value())
@@ -734,6 +743,7 @@ struct PixelJob(Movable):
                 and temperature == self.effect.value().temperature and removal == self.effect.value().removal
                 and mixer == self.effect.value().mixer and kind == self.effect.value().kind):
             return
+        self.comparison.editing()
         # Slider changes always start from the same original samples.
         book.cancel_pixels()
         book.begin_pixels(book.current_layer,region)
@@ -967,7 +977,7 @@ struct PixelJob(Movable):
         h.control_state(STOP_JOB,True,False)
         h.button(APPLY_ADJUST,left+rail-action,bottom+8,action,44,"Bake effects" if bake else "Create path" if self.trace else "Apply",
                  "",h.STYLE_TOOL,accent,chrome,14)
-        h.control_state(APPLY_ADJUST,self.ready and not tool.handles[].dragging()
+        h.control_state(APPLY_ADJUST,self.ready and not self.comparison.original() and not tool.handles[].dragging()
                         and (bake or not self.filters or (not self.filters.value().original
                              and self.filters.value().draft != self.filters.value().initial))
                         and (not self.trace or self.trace.value().displayed)
