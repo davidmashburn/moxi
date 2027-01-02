@@ -24,7 +24,28 @@ def compare(pixels: List[UInt8], step: Int, output: List[UInt8]):
                 assert Int(output[dest+c]) == ((value+mass//2)//mass if mass else 0)
 
 
+def all_opacity_sums():
+    # One 32×32 output tile fits every possible sum of four alpha bytes.
+    var source = List[UInt8](length=TILE_BYTES,fill=0)
+    var view = TileOverview(0.25)
+    assert view.side*view.side >= 4*255+1
+    for shift in range(4):
+        for mass in range(4*255+1):
+            var row = mass//view.side
+            var col = mass%view.side
+            for j in range(4):
+                var index = 4*((2*row+j//2)*TILE_SIDE+2*col+j%2)
+                var k = (j+shift)%4
+                source[index] = UInt8(255 if k%2 else 0)
+                source[index+1] = UInt8((mass*79+k*131)%256)
+                source[index+2] = UInt8(255)
+                source[index+3] = UInt8(min(255,max(0,mass-255*k)))
+        view.reduce(source)
+        compare(source,2,view.data)
+
+
 def main():
+    all_opacity_sums()
     var source = List[UInt8](length=TILE_BYTES,fill=255)
     assert overview_step(0.25001) == 1 and overview_step(6400) == 1
     assert overview_step(0.12501) == 2 and overview_step(0.001) == 64

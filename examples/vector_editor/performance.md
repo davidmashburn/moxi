@@ -1312,6 +1312,30 @@ show why reuse helps most when the working set fits. At 25% even a repeat
 has to project 768 tiles again. These measurements do not establish frame
 rates or iPad performance.
 
+### Reducing two rows at a time
+
+Above 12.5% and through 25% zoom, Ink reduces four adjacent 2 × 2
+blocks together. It sums integer alpha and alpha-weighted RGB, adds
+half the divisor, then divides the lanes in Float32 and truncates.
+The biased numerators fit in 18 bits. Nonintegral results are at
+least 1/1,020 from the nearest integer, so rounding to Float32 cannot
+change the output byte. Zero alpha gives transparent black.
+The channel check covers every possible sum of four alpha bytes.
+
+On the same M4, two runs per build of the dense fixture above, ordered
+old, new, new, old, gave these median times in milliseconds with reuse
+enabled at 25%. Each cell gives the old and new times for 20 trials.
+All 360 records across the three zooms matched on checksum, cache hits
+and payload size.
+
+| Layer | First view | Repeat | Pan |
+| --- | ---: | ---: | ---: |
+| Plain | 6.71 / 3.80 | 5.45 / 2.85 | 5.42 / 2.98 |
+| Filtered | 16.10 / 15.80 | 12.36 / 11.95 | 12.69 / 12.18 |
+
+The plain layer improved in all three views. The filtered changes were
+small under shared load. Masking and inversion still run on every miss.
+
 ### Cost of a redraw after editing
 
 A small brush mark once forced the next full view to rebuild every preview.

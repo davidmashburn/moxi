@@ -13,9 +13,9 @@ def overview_step(scale: Float32) -> Int:
     return step
 
 
-def _block[lanes: Int](source: List[UInt8], first: Int, step: Int) -> UInt32:
-    # Each group ends inside the block. The small block is exactly two
-    # pairs. Every larger power-of-two block has complete groups of four.
+def _block(source: List[UInt8], first: Int, step: Int) -> UInt32:
+    # The remaining power-of-two blocks have complete groups of four.
+    comptime lanes = 4
     var acc = SIMD[DType.int32,lanes*4](0)
     for j in range(step):
         var base = first+j*TILE_SIDE*4
@@ -37,6 +37,38 @@ def _block[lanes: Int](source: List[UInt8], first: Int, step: Int) -> UInt32:
     return _color(total.cast[DType.int64](),step*step,0)
 
 
+def _halve[lanes: Int](source: List[UInt8], mut dest: List[UInt8]):
+    """Reduce adjacent 2×2 blocks together, preserving exact byte rounding."""
+    comptime side = TILE_SIDE//2
+    comptime assert side%lanes == 0
+    for y in range(side):
+        for x in range(0,side,lanes):
+            var total = SIMD[DType.uint32,4*lanes](0)
+            comptime for row in range(2):
+                var base = ((2*y+row)*TILE_SIDE+2*x)*4
+                var raw = source.unsafe_ptr().unsafe_load[width=8*lanes](base)
+                var rgba = raw.cast[DType.uint16]()
+                var alpha = SIMD[DType.uint16,8*lanes](0)
+                comptime for p in range(2*lanes):
+                    comptime for c in range(4):
+                        alpha[4*p+c] = rgba[4*p+3]
+                    rgba[4*p+3] = 1
+                var weighted = (rgba*alpha).cast[DType.uint32]()
+                comptime for p in range(lanes):
+                    comptime for c in range(4):
+                        total[4*p+c] += weighted[8*p+c]+weighted[8*p+4+c]
+            var divisor = SIMD[DType.uint32,4*lanes](4)
+            comptime for p in range(lanes):
+                var mass = max(UInt32(1),total[4*p+3])
+                comptime for c in range(3):
+                    divisor[4*p+c] = mass
+            # Every biased numerator is below 2^18. A nonintegral quotient
+            # is at least 1/1020 from an integer, well beyond Float32 error.
+            var biased = total+(divisor >> 1)
+            var result = biased.cast[DType.float32]()/divisor.cast[DType.float32]()
+            dest.unsafe_ptr().unsafe_store[width=4*lanes]((y*side+x)*4,result.cast[DType.uint8]())
+
+
 struct TileOverview(Movable):
     """One reusable buffer per presentation pass, never part of the document."""
     var side: Int
@@ -50,12 +82,17 @@ struct TileOverview(Movable):
             self.data = List[UInt8](length=self.side*self.side*4,fill=0)
 
     def reduce(mut self, source: List[UInt8]):
-        assert len(source) == TILE_BYTES and self.side < TILE_SIDE
-        assert 0 < self.side and TILE_SIDE%self.side == 0
+        # Protect full-width loads and stores even with assertions disabled.
+        if (len(source) != TILE_BYTES or self.side <= 0 or self.side >= TILE_SIDE
+            or TILE_SIDE%self.side != 0 or len(self.data) != self.side*self.side*4):
+            assert False, "invalid overview buffer"
+            return
         var step = TILE_SIDE//self.side
+        if step == 2:
+            _halve[4](source,self.data)
+            return
         for y in range(self.side):
             for x in range(self.side):
                 var first = (y*TILE_SIDE+x)*step*4
-                var color = (_block[2](source,first,2) if step == 2
-                             else _block[4](source,first,step))
+                var color = _block(source,first,step)
                 _store(self.data,(y*self.side+x)*4,color)
