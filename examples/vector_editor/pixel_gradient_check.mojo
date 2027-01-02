@@ -7,6 +7,7 @@ from moxi.pixel_channel import PixelChannel
 from moxi.pixel_marquee import PixelMarquee, SUBTRACT, ADD
 from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
 from moxi.pixel_gradient import STRAIGHT, CURVED, SINE, SPHERE_INCREASING, SPHERE_DECREASING, STEP
+from moxi.pixel_gradient import ENCODED_RGB, LINEAR_RGB, HSV_CCW, HSV_CW
 from moxi.pixel_gradient import GradientRamp, PixelGradient, EXTEND, REPEAT, REFLECT
 
 
@@ -225,8 +226,40 @@ def light() raises:
     assert fade.sample(50,0) == first | 128
 
 
+def hue() raises:
+    for bad in [-1,HSV_CW+1,HSV_CCW]:
+        var failed = False
+        try:
+            _ = GradientRamp(0,0,1,0,0,1,shape=LINEAR,mix=bad,linear_light=bad == HSV_CCW)
+        except:
+            failed = True
+        assert failed
+    var red = UInt32(0xFF0000FF)
+    var blue = UInt32(0x0000FFFF)
+    var wheel = [red,0xFFFF00FF,0x00FF00FF,0x00FFFFFF,blue,0xFF00FFFF,red]
+    for mix in [HSV_CCW,HSV_CW]:
+        var rainbow = GradientRamp(0.5,0,6.5,0,red,red,shape=LINEAR,mix=mix,spread=REFLECT)
+        for x in range(7):
+            var color = wheel[x if mix == HSV_CCW else 6-x]
+            assert rainbow.sample(x,0) == color and rainbow.sample(12-x,0) == color
+        var ramp = GradientRamp(0.5,0,100.5,0,red,blue,shape=LINEAR,mix=mix,midpoint=25)
+        assert ramp.sample(-1,0) == red and ramp.sample(101,0) == blue
+        assert ramp.sample(25,0) == wheel[2 if mix == HSV_CCW else 5]
+        var step = GradientRamp(0.5,0,100.5,0,red,blue,shape=LINEAR,mix=mix,transition=STEP)
+        assert step.sample(49,0) == red and step.sample(50,0) == blue
+        var grays = GradientRamp(0.5,0,2.5,0,0,0xFFFFFFFF,shape=LINEAR,mix=mix)
+        assert grays.sample(1,0) == 0x80808080
+        var arc = GradientRamp(0.5,0,2.5,0,0xFF004000,0xFF4000FF,shape=LINEAR,mix=mix)
+        assert arc.sample(1,0) == UInt32(0xFF000080 if mix == HSV_CCW else 0x00FFFF80)
+    # Gray starts at hue zero. Saturation, value and alpha all change.
+    var tint = GradientRamp(0.5,0,2.5,0,0x80808000,blue,shape=LINEAR,mix=HSV_CW)
+    assert tint.sample(1,0) == 0xC060C080
+    var legacy = GradientRamp(0.5,0,2.5,0,red,blue,shape=LINEAR,mix=LINEAR_RGB)
+    assert legacy.sample(1,0) == 0xBC00BCFF
+
+
 def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_light: Bool = False,
-            transition: Int = STRAIGHT) raises:
+            transition: Int = STRAIGHT, mix: Int = ENCODED_RGB) raises:
     var a = PixelPlane(133,71,16*TILE_BYTES)
     var b = PixelPlane(133,71,16*TILE_BYTES)
     a.begin()
@@ -245,7 +278,7 @@ def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_li
     b.begin(alpha_locked=locked,selection=mask)
     var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,
                             shape=shape,spread=spread,midpoint=midpoint,linear_light=linear_light,
-                            transition=transition)
+                            transition=transition,mix=mix)
     var job = PixelGradient(a,ramp)
     while not job.advance(a,1):
         pass
@@ -317,12 +350,14 @@ def main() raises:
     midpoints()
     distant_repeats()
     transitions()
+    hue()
     light()
     for locked in [False,True]:
         for shape in [LINEAR,RADIAL,BILINEAR,SQUARE,CONE,SWEEP]:
             for spread in [EXTEND,REPEAT,REFLECT]:
                 compare(locked,shape,spread)
                 compare(locked,shape,spread,23)
+                compare(locked,shape,spread,37,False,SINE,HSV_CCW if locked else HSV_CW)
                 compare(locked,shape,spread,76,True)
         for mode in range(CURVED,STEP+1):
             compare(locked,RADIAL,REPEAT,31,True,mode)

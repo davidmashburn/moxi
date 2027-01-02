@@ -1,6 +1,7 @@
 """Incremental two-stop gradients on sparse pixel layers."""
 from std.math import atan2, floor, log, pi, pow, sin, sqrt
 from std.memory import ArcPointer
+from .hue import hue_rgb, hue_sector
 from .srgb import LinearSRGB
 from .pixel_lasso import MaskRow
 from .pixel_tiles import PixelPlane, TileBounds, TILE_SIDE
@@ -20,6 +21,11 @@ comptime SINE = 2
 comptime SPHERE_INCREASING = 3
 comptime SPHERE_DECREASING = 4
 comptime STEP = 5
+
+comptime ENCODED_RGB = 0
+comptime LINEAR_RGB = 1
+comptime HSV_CCW = 2
+comptime HSV_CW = 3
 
 comptime EXTEND = 0
 comptime REPEAT = 1
@@ -45,14 +51,58 @@ def _reduce_periods(value: Float64, length: Float64) -> Float64:
     return (-rest if value < 0 else rest)/length
 
 
+def _hsv(rgb: UInt32) -> Tuple[Float64,Float64,Float64]:
+    var r = Float64(rgb >> 24)
+    var g = Float64((rgb >> 16) & 255)
+    var b = Float64((rgb >> 8) & 255)
+    var value = max(r,max(g,b))
+    var chroma = value-min(r,min(g,b))
+    var hue = hue_sector(r,g,b,value,chroma)
+    if hue < 0:
+        hue += 6
+    return (hue,chroma/value if value > 0 else Float64(0),value)
+
+
+struct _HueRamp(ImplicitlyCopyable):
+    """Interpolate saturation, value and an oriented hue arc."""
+    var h: Float64
+    var s: Float64
+    var v: Float64
+    var dh: Float64
+    var ds: Float64
+    var dv: Float64
+
+    def __init__(out self, first: UInt32, last: UInt32, clockwise: Bool):
+        var a = _hsv(first)
+        var b = _hsv(last)
+        self.h = a[0]
+        self.s = a[1]
+        self.v = a[2]
+        self.dh = b[0]-self.h
+        # Identical hues deliberately make a full turn in either direction.
+        if clockwise and self.dh >= 0:
+            self.dh -= 6
+        elif not clockwise and self.dh <= 0:
+            self.dh += 6
+        self.ds = b[1]-self.s
+        self.dv = b[2]-self.v
+
+    def rgb(self, t: Float64) -> UInt32:
+        var value = self.v+self.dv*t
+        var chroma = (self.s+self.ds*t)*value
+        return hue_rgb(self.h+self.dh*t,value-chroma,chroma)
+
+
 struct GradientRamp(ImplicitlyCopyable):
     """Straight sRGB and alpha, sampled at pixel centers.
 
-    Colors interpolate in encoded sRGB by default. Linear light changes
-    RGB only. Alpha follows the same midpoint in either mode.
+    Colors interpolate in encoded sRGB by default. Linear RGB and
+    directional HSV use the same opacity curve. In HSV, equal hues
+    take a full turn and achromatic stops have hue zero.
 
-    Coordinates are in layer space. For a fade to transparent, give both
-    stops the same RGB and make one alpha zero. Reversing swaps the stops.
+    Coordinates are in layer space. For a single-color fade, use RGB
+    mixing with equal RGB stops and make one alpha zero. To reverse
+    an HSV gradient, swap the stops and the hue direction together.
     """
     var first: UInt32
     var last: UInt32
@@ -61,6 +111,7 @@ struct GradientRamp(ImplicitlyCopyable):
     var _shape: Int
     var spread: Int
     var _light: Optional[ArcPointer[LinearSRGB]]
+    var _hue: Optional[_HueRamp]
     var _midpoint: Float64
     var _transition: Int
     var _exponent: Float64
@@ -77,7 +128,7 @@ struct GradientRamp(ImplicitlyCopyable):
     def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
                  first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND,
                  midpoint: Int = 50, linear_light: Bool = False,
-                 transition: Int = STRAIGHT) raises:
+                 transition: Int = STRAIGHT, mix: Int = ENCODED_RGB) raises:
         if not 1 <= midpoint <= 99:
             raise Error("Gradient midpoint must be from 1 to 99 percent")
         self._midpoint = Float64(midpoint)/100
@@ -104,9 +155,14 @@ struct GradientRamp(ImplicitlyCopyable):
         self.radial = shape == RADIAL
         self._shape = LINEAR if self.radial else shape
         self.spread = spread
-        # One table shared by ramp copies. Single-color fades need none.
+        if not ENCODED_RGB <= mix <= HSV_CW or (linear_light and mix >= HSV_CCW):
+            raise Error("Choose one gradient color space")
+        self._hue = None
         self._light = None
-        if linear_light and (first >> 8) != (last >> 8):
+        if mix == HSV_CCW or mix == HSV_CW:
+            self._hue = _HueRamp(first,last,mix == HSV_CW)
+        elif (linear_light or mix == LINEAR_RGB) and (first >> 8) != (last >> 8):
+            # One table shared by ramp copies. Single-color fades need none.
             self._light = Optional(ArcPointer(LinearSRGB()))
 
     def sample(self, x: Int, y: Int) -> UInt32:
@@ -195,10 +251,12 @@ struct GradientRamp(ImplicitlyCopyable):
             elif self._transition == SPHERE_DECREASING:
                 t = 1-sqrt((1-t)*(1+t))
         var color = UInt32(0)
-        if self._light:
-            ref table = self._light.value()[]
+        if self._light or self._hue:
             var alpha = Float64(self.first & 255)
             color = UInt32(alpha+(Float64(self.last & 255)-alpha)*t+0.5)
+            if self._hue:
+                return color | self._hue.value().rgb(t)
+            ref table = self._light.value()[]
             comptime for channel in range(1,4):
                 var shift = UInt32(channel*8)
                 var a = table.decode(Int((self.first >> shift) & 255))
