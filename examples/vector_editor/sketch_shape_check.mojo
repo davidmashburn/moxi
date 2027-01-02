@@ -5,7 +5,7 @@ from std.math import cos, sin, sqrt
 from std.time import perf_counter_ns
 from moxi_vector.sketch_shape import recognize, MAX_SAMPLES
 from moxi_vector.bezier import BezierKind
-from moxi_vector.ink import InkVertex
+from moxi_vector.ink import InkVertex, InkSample
 from moxi_vector.pencil import pencil_path, PencilClosure, PencilMode
 
 comptime PI = 3.141592653589793
@@ -30,6 +30,73 @@ def edges() raises:
     assert not recognize(trace,1,False).count()
     var bent: List[InkVertex] = [v(0,0),v(40,0),v(36,0),v(32,0),v(200,0)]
     assert not recognize(bent,1,False).count()
+
+
+def angles() raises:
+    # Three arms drawn in either direction with a pause on the first corner.
+    var z: List[InkVertex] = [v(0,0),v(48,1),v(100,0),v(100,0),v(52,51),
+                               v(0,100),v(52,98),v(100,100)]
+    for scale in [1.0,4.0]:
+        for sign in [-1,1]:
+            var points = List[InkVertex]()
+            for i in range(len(z)):
+                var a = z[i if sign == 1 else len(z)-1-i]
+                points.append(v(1e10+a.x/scale,-1e10+a.y/scale))
+            var path = pencil_path(points,scale,0.9,shapes=True)
+            assert not path.closed and path.count() == 4
+            var indices: List[Int] = [0,2,5,7]
+            for i in range(4):
+                assert path._knots[i].x == points[indices[i]].x
+                assert path._knots[i].y == points[indices[i]].y
+                assert path._knots[i].outgoing == BezierKind.LINE
+    assert pencil_path(z,1,0).count() == 7
+    assert not recognize(z,0.1,False).count()
+    assert not recognize(z,5,False).count()
+    var raw = List[InkSample]()
+    for p in z:
+        raw.append(InkSample(4,p.x,p.y))
+    var soft = z.copy()
+    soft[2].x = 95
+    soft[3].x = 94
+    soft[5].y = 82
+    assert not recognize(soft,1,False).count()
+    assert recognize(soft,1,False,raw)._knots == recognize(z,1,False)._knots
+    raw[4].x = 2e12
+    assert not recognize(soft,1,False,raw).count()
+    # A shallow kink, a near reversal, a retrace, a sparse elbow and a
+    # crossing must all retain the ordinary fit.
+    var miss: List[InkVertex] = [v(0,0),v(50,0),v(100,0),v(150,20),v(200,40)]
+    assert not recognize(miss,1,False).count()
+    miss[3] = v(50,20)
+    miss[4] = v(0,40)
+    assert not recognize(miss,1,False).count()
+    miss[3] = v(100,60)
+    miss[4] = v(100,100)
+    assert recognize(miss,1,False).count() == 3
+    miss[1] = miss[0]
+    assert not recognize(miss,1,False).count()
+    miss[1] = v(50,0)
+    miss.insert(2,v(34,0))
+    assert not recognize(miss,1,False).count()
+    miss = [v(0,0),v(50,50),v(100,100),v(50,100),v(0,100),v(50,50),v(100,0)]
+    assert not recognize(miss,1,False).count()
+    # Keep a fixed corner budget even on the longest input.
+    var chain = List[InkVertex]()
+    for i in range(9):
+        chain.append(v(40*Float64(i),40*Float64(i%2)))
+        chain.append(v(40*Float64(i)+20,20))
+    chain.append(v(360,40))
+    assert not recognize(chain,1,False).count()
+    var dense = List[InkVertex]()
+    for i in range(4096):
+        var t = Float64(min(i,4088))/511
+        var side = Int(t)
+        dense.append(v(t*40,40*abs(t-Float64(2*((side+1)//2)))))
+    var start = perf_counter_ns()
+    var fit = recognize(dense,1,False)
+    var elapsed = perf_counter_ns()-start
+    assert fit.count() == 9
+    print("Pencil angles passed. 4096 positions, recognition us",elapsed//1000)
 
 
 def polygons() raises:
@@ -129,6 +196,7 @@ def ovals() raises:
 
 def main() raises:
     edges()
+    angles()
     polygons()
     ovals()
     print("Pencil straightening, rotated box, triangle, ovals, winding, closure and freehand fallback passed")

@@ -151,6 +151,8 @@ For a regular polygon, turn on **Shapes**, choose **Loop** or **Fill loop** and 
 
 To draw a star, trace its outline in either loop mode with **Shapes** on. Draw four to eight evenly spaced tips, alternating each tip with a valley about halfway to the center. Return to the green target and lift. Ink evens out the tips and valleys while keeping their relative depth. Use **Edit** to pull one point farther out. A five-line star that crosses itself keeps the ordinary Pencil fit.
 
+To straighten an elbow or a zigzag, turn on **Shapes** and draw two to eight straight sides in one open stroke. Make each side at least 16 screen points long and move through the middle of each one. Ink keeps the positions of the sharp turns and both ends. Tap **Edit** to move a corner. Shallow turns, tight reversals and crossings can keep the freehand fit.
+
 With **Shapes** on, sketch an open circular arc in either direction and lift. Try a broad arch or a letter C. Ink keeps both ends where you drew them and fits the bend with editable curves. Tap **Edit** and select the arc to pull an anchor or a round handle.
 
 For a good fit, draw about an eighth to five sixths of a circle in one sweep. Leave at least 16 screen points between the ends. Very shallow curves, wide gaps between samples, sharp bends and retraced edges can miss. Ink checks the entire stroke and uses ordinary Pencil fitting when it cannot recognize a shape. Draw larger or zoom in for small shapes. **Shapes** starts off each time you open a drawing. The saved artwork contains only the finished nodes. Use Undo and redraw to try a different fit.

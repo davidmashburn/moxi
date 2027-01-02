@@ -12840,6 +12840,40 @@ def exercise(page, args):
     assert export() == arc_svg
     print("Passed Pencil arc opt-in, geometry, cancellation, recovery and node editing")
 
+    # A shaky open Z should straighten without losing the two sampled turns.
+    load(LEAF)
+    click("Brushes, Ink","Pencil")
+    button("Smoothing").fill("0")
+    click("Brushes, Pencil")
+    zig = [(300,190),(420,192),(500,190),(451,239),(400,292),(300,390),(430,388),(500,390)]
+    sketch(zig)
+    check_close(numbers(paths(export())[1]),[v for p in zig for v in p])
+    click("Undo","Brushes, Pencil","Shapes")
+    button("Smoothing").fill("0.8")
+    click("Brushes, Pencil")
+    sketch(zig,True)
+    assert export() == sketch_source
+    sketch(zig)
+    angular = export("sketch-angular")
+    z_path = paths(angular)[1]
+    assert z_path.count("L") == 3 and "C" not in z_path and "Z" not in z_path
+    check_close(numbers(z_path),[300,190,500,190,300,390,500,390])
+    click("Undo")
+    assert export() == sketch_source
+    click("Redo")
+    reload()
+    assert export() == angular
+    load(export(title=EDITABLE))
+    assert export() == angular
+    click("Edit")
+    page.mouse.click(500,246)
+    capture("sketch-angular-nodes")
+    drag(500,246,525,256)
+    check_close(numbers(paths(export())[1]),[300,190,525,200,300,390,500,390])
+    click("Undo")
+    assert export() == angular
+    print("Passed Pencil angular strokes, opt-in, cancellation, recovery and independent corners")
+
     # Close pencil paths only after crossing the target and returning.
     load(LEAF)
     original = export()

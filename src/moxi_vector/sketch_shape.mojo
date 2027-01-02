@@ -3,6 +3,7 @@ from std.math import atan2, ceil, cos, sin, sqrt
 from .arcs import EllipticArc, PI
 from .bezier import BezierPath, BezierKnot
 from .ink import InkSample, InkVertex
+from .predicates import segments_intersect
 from .shapes import ShapeKind, shape_path
 
 comptime MAX_SAMPLES = 4096
@@ -532,6 +533,67 @@ def _open_arc(p: List[InkVertex], scale: Float64, chord: Float64) raises -> Bezi
     return path^
 
 
+comptime MAX_OPEN_SIDES = 8
+
+
+def _angular(p: List[InkVertex], scale: Float64) raises -> BezierPath:
+    """Straighten a short chain of sharp turns. Keep the sampled vertices.
+
+    Split only a failed edge, at its greatest deviation. Each split adds one
+    corner and each successful edge is retired, bounding work even on scribbles.
+    """
+    var last = len(p)-1
+    if last < 4 or _distance2(p[0],p[last])*scale*scale < MIN_SPAN*MIN_SPAN:
+        return BezierPath()
+    var ids = List[Int](capacity=MAX_OPEN_SIDES+1)
+    ids.append(0)
+    ids.append(last)
+    var i = 0
+    while i+1 < len(ids):
+        var first = ids[i]
+        var end = ids[i+1]
+        var a = p[first]
+        var b = p[end]
+        var length = sqrt(_distance2(a,b))
+        var tolerance = min(4.0/scale,max(1.25/scale,length*0.025))
+        if not _edge(p,first,end,a,b,tolerance):
+            if len(ids) > MAX_OPEN_SIDES or end-first < 4:
+                return BezierPath()
+            var peak = _peak(p,first,end)
+            if peak-first < 2 or end-peak < 2:
+                return BezierPath()
+            ids.insert(i+1,peak)
+            continue
+        if length*scale < MIN_SPAN:
+            return BezierPath()
+        # Require evidence along every side, away from the pen pauses.
+        var middle = False
+        for j in range(first+1,end):
+            var along = (p[j].x-a.x)*(b.x-a.x)+(p[j].y-a.y)*(b.y-a.y)
+            if length*length*0.2 <= along <= length*length*0.8:
+                middle = True
+                break
+        if not middle:
+            return BezierPath()
+        if i:
+            # Reject gradual turns and near reversals. A rounded arc should
+            # not acquire a handful of corners when it misses the circle fit.
+            var prev = p[ids[i-1]]
+            var dot = (a.x-prev.x)*(b.x-a.x)+(a.y-prev.y)*(b.y-a.y)
+            if abs(dot) > 0.75*length*sqrt(_distance2(prev,a)):
+                return BezierPath()
+        for j in range(i-1):
+            if segments_intersect(p[ids[j]],p[ids[j+1]],a,b):
+                return BezierPath()
+        i += 1
+    if len(ids) < 3:
+        return BezierPath()
+    var path = BezierPath()
+    for index in ids:
+        path.append_line(p[index].x,p[index].y)
+    return path^
+
+
 def recognize(points: List[InkVertex], scale: Float64, closed: Bool,
               samples: List[InkSample] = List[InkSample]()) raises -> BezierPath:
     """Recognize only the closure the caller already accepted."""
@@ -568,4 +630,16 @@ def recognize(points: List[InkVertex], scale: Float64, closed: Bool,
         line.append_line(a.x,a.y)
         line.append_line(b.x,b.y)
         return line^
-    return _open_arc(points,scale,length)
+    var arc = _open_arc(points,scale,length)
+    if arc.count() or n < 5 or length*scale < MIN_SPAN:
+        return arc^
+    # A smoothing pass can round a corner. Test the actual samples when
+    # available, without replacing the previous line or circular arc fits.
+    if len(samples) == n:
+        var raw = List[InkVertex](capacity=n)
+        for sample in samples:
+            if not sample.valid():
+                return BezierPath()
+            raw.append(InkVertex(sample.x,sample.y,0))
+        return _angular(raw,scale)
+    return _angular(points,scale)
