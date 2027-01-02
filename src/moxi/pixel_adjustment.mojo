@@ -1,6 +1,6 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
-from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, MIXER, TEMPERATURE, LEVELS, CURVES,
+from .pixel_effects import (PixelEffect, RGBTable, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, MIXER, TEMPERATURE, LEVELS, CURVES,
                             STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT, COLORIZE, POSTERIZE, MIN_POSTERIZE, MAX_POSTERIZE)
 from .pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD, cross_channel
 from . import pixel_color
@@ -113,6 +113,7 @@ struct PixelAdjustment(Movable):
     var _identity: Bool
     var _window: Optional[BoxFilter]
     var _curve: List[Int]
+    var _table: Optional[RGBTable]
     var _keys: List[Int]
     var _next: Int
     var _row: List[UInt32]
@@ -163,6 +164,7 @@ struct PixelAdjustment(Movable):
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
         self._curve = List[Int]()
+        self._table = None
         self._window = None
         self._identity = False
         self.histogram = PixelHistogram()
@@ -210,6 +212,7 @@ struct PixelAdjustment(Movable):
         if self.kind != EQUALIZE or not 0 <= amount <= 100:
             raise Error("Expected Equalize strength in percent")
         self.amount = amount
+        self._table = None
         self._curve.clear()
         if not amount:
             self._next = len(self._keys)
@@ -224,6 +227,7 @@ struct PixelAdjustment(Movable):
     def _map(mut self, levels: PixelLevels, curves: PixelCurves) raises:
         if not self.histogram.ready:
             self.histogram.start()
+        self._table = None
         self._curve.clear()
         if self.kind == LEVELS:
             levels.append_curves(self._curve)
@@ -335,8 +339,16 @@ struct PixelAdjustment(Movable):
         for _ in range(tiles):
             if self._next == len(self._keys):
                 break
-            var bounds = plane.stored_bounds(self._keys[self._next])
+            var key = self._keys[self._next]
             self._next += 1
+            comptime if not collect:
+                if ((_rgb_transfer(self.kind) or self.kind == RGB_LOOKUP)
+                        and plane.whole_layer_edit(preserves_alpha=True)):
+                    if not self._table:
+                        self._table = RGBTable(self._curve)
+                    if plane.try_rgb_table(key,self._table.value()):
+                        continue
+            var bounds = plane.stored_bounds(key)
             if not plane.may_paint(bounds):
                 continue
             var width = bounds.right-bounds.x

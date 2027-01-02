@@ -855,6 +855,20 @@ table count and length before applying any values, stages the changes
 privately and publishes one undo step. Compact records save journal
 space. The pixel budget still has to cover the before and after tiles.
 
+Whole-layer previews and recovery can apply these tables directly to
+the stored RGBA bytes of each tile. Ink uses the same calculation as
+layer effects. It skips hidden RGB and leaves alpha alone. One 16 KiB
+scratch tile becomes the working tile if any sample changed. An unchanged
+tile fits even when the pixel budget is full. Selections and histogram
+collection still use the row path.
+
+On the [4K gradient benchmark](#inverting-a-4k-image), median preview
+time over 12 paired Apple M4 runs fell from 236.6 to 6.6 ms for
+**Invert RGB** and from 226.7 to 13.1 ms for **Brightness** at +10.
+Build order alternated against `a2fdacc5`. These timings cover setup
+and all eight-tile batches through preview completion. They exclude
+publication, rendering, scheduling between batches and file I/O.
+
 **Colorize** uses a seven-byte command for the entire layer. Three
 bytes identify the operation, pixel format and layer. Four more store
 hue, saturation and lightness. Ink builds a 256-color ramp using integer

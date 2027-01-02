@@ -5,7 +5,7 @@ from .pixel_lasso import MaskRow, MASK_SPAN
 from .pixel_flow import NO_BUILDUP, deposit
 from .pixel_mask_paint import MaskDelta, MaskInk
 from .pixel_channel import ChannelRef
-from .pixel_effects import LayerEffects
+from .pixel_effects import LayerEffects, RGBTable
 from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
@@ -907,11 +907,33 @@ struct PixelPlane(Movable):
             data = self._tiles[key][].copy()
         else:
             data = List[UInt8](length=TILE_BYTES,fill=0)
+        return self._stage_tile(key,0,data^)
+
+    def _stage_tile(mut self, key: Int, rows: UInt64, var data: List[UInt8]) -> Int:
+        assert len(data) == TILE_BYTES and key not in self._index
         var i = len(self._pending)
         self._index[key] = i
-        self._pending.append(_Change(key,0,data^))
+        self._pending.append(_Change(key,rows,data^))
         self._buffers += 1
         return i
+
+    def try_rgb_table(mut self, key: Int, table: RGBTable) raises -> Bool:
+        """Apply a visible RGB lookup to an untouched tile, or request row painting."""
+        if not self.whole_layer_edit(preserves_alpha=True) or key in self._index:
+            return False
+        ref before = self._tiles[key][]
+        # One scratch tile, adopted as the preview only if a sample changed.
+        # A hidden or unchanged tile must succeed even at the budget limit.
+        var data = before.copy()
+        table.apply(data)
+        if before == data:
+            return True
+        if self.payload_bytes()+TILE_BYTES > self._edit_limit:
+            self.cancel()
+            raise Error("Pixel edit exceeds memory budget")
+        _ = self._stage_tile(key,~UInt64(0),data^)
+        self._changed(key)
+        return True
 
     def put_run(mut self, x: Int, y: Int, values: List[UInt32], n: Int,
                 require_changes: Bool = False) raises:

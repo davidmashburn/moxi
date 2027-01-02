@@ -45,6 +45,80 @@ def check(mut plane: PixelPlane, var preview: a.PixelAdjustment, size: Int) rais
     plane.cancel()
 
 
+def compare_rows(mut plane: PixelPlane, var edit: a.PixelAdjustment) raises:
+    # A full-coverage marquee takes the independent selection-aware row
+    # path. Compare every pixel including the short final tile.
+    plane.begin(alpha_locked=True)
+    while not edit.advance(plane,2):
+        pass
+    var bytes = edit.finished_lookup(plane)
+    var expected = List[UInt32]()
+    for y in range(plane.height):
+        for x in range(plane.width):
+            expected.append(plane.sample(x,y))
+    plane.cancel()
+    var full = PixelMarquee(0,0,Float64(plane.width),Float64(plane.height),False,False)
+    plane.begin(alpha_locked=True,selection=full)
+    var rows = a.PixelAdjustment(plane,a.RGB_LOOKUP,0,lookup=bytes)
+    while not rows.advance(plane,1):
+        pass
+    assert not len(rows.finished_lookup(plane))
+    for y in range(plane.height):
+        for x in range(plane.width):
+            assert expected[y*plane.width+x] == plane.sample(x,y)
+    plane.cancel()
+
+
+def no_room() raises:
+    var plane = PixelPlane(128,64,2*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x01234500)
+    plane.put(127,63,0xFFFFFFFF)
+    plane.install_initial()
+    plane.begin(alpha_locked=True)
+    var brighter = a.PixelAdjustment(plane,a.BRIGHTNESS,25)
+    assert brighter.advance(plane,2) and not plane.pending_count()
+    assert not plane.commit() and plane.payload_bytes() == 2*TILE_BYTES
+    assert plane.sample(0,0) == 0x01234500 and plane.sample(127,63) == 0xFFFFFFFF
+
+
+def refresh(mut plane: PixelPlane) raises:
+    var edit = a.PixelAdjustment(plane,a.LEVELS,0)
+    plane.begin()
+    assert edit.advance(plane,5) and edit.histogram.ready
+    plane.cancel()
+    for channel in range(2):
+        plane.begin()
+        var levels = PixelLevels()
+        if channel:
+            levels.blue = LevelRange(0,255,100,255,0)
+        else:
+            levels.red = LevelRange(0,255,100,255,0)
+        edit.remap(plane,levels)
+        assert edit.advance(plane,5)
+        var mask = UInt32(0x0000FF00) if channel else UInt32(0xFF000000)
+        for x in range(plane.width):
+            assert plane.sample(x,1) == (plane.sample(x,1,False) ^ mask)
+        plane.cancel()
+    var equal = a.PixelAdjustment(plane,a.EQUALIZE,100)
+    var previous = List[UInt8]()
+    for strength in [100,23]:
+        plane.begin()
+        equal.equalize_strength(strength)
+        while not equal.advance(plane,2):
+            pass
+        var table = equal.finished_lookup(plane)
+        assert len(table) == 768 and table != previous
+        previous = table.copy()
+        for x in range(plane.width):
+            var old = plane.sample(x,1,False)
+            var result = plane.sample(x,1)
+            for c in range(3):
+                var shift = UInt32(8+8*c)
+                assert (result >> shift) & 255 == UInt32(table[256*c+Int((old >> shift) & 255)])
+        plane.cancel()
+
+
 def main() raises:
     var plane = PixelPlane(257,3,10*TILE_BYTES)
     plane.begin()
@@ -54,6 +128,11 @@ def main() raises:
         plane.put(x,1,rgb | 78)
         plane.put(x,2,rgb)
     plane.install_initial()
+    no_room()
+    refresh(plane)
+    for kind in [a.NEGATIVE,a.POSTERIZE,a.CONTRAST,a.EXPOSURE,a.EQUALIZE]:
+        compare_rows(plane,a.PixelAdjustment(plane,kind,100 if kind == a.NEGATIVE else 22))
+    compare_rows(plane,a.PixelAdjustment(plane,a.TEMPERATURE,0,temperature=PixelTemperature(3400,7800)))
     for n in [0,1,255,257,512,767,769]:
         reject(plane,n)
     reject(plane,256,a.BRIGHTNESS)

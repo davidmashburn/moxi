@@ -373,6 +373,30 @@ struct _ChannelMap(Copyable, Movable):
                     data[i+c] = self._bytes[(2-c)*256+Int(data[i+c])]
 
 
+struct RGBTable(Movable):
+    """A full-strength adjustment using the same tile kernel as layer effects."""
+    var _map: _ChannelMap
+    var _invert: Bool
+
+    def __init__(out self, curve: List[Int]) raises:
+        if len(curve) != 256 and len(curve) != 768:
+            raise Error("Expected one or three RGB tables")
+        self._map = _ChannelMap()
+        self._map._bytes.reserve(768)
+        for i in range(768):
+            var value = curve[i%len(curve)]
+            if not 0 <= value <= 255:
+                raise Error("Invalid RGB table entry")
+            self._map._bytes.append(UInt8(value))
+        self._invert = self._map.is_inversion()
+
+    def apply(self, mut data: List[UInt8]) raises:
+        if self._invert:
+            self._map.project_rgba[True](data)
+        else:
+            self._map.project_rgba[False](data)
+
+
 # The base allowance includes one channel map. Each cross-channel stage
 # adds settings and a descriptor for any following map.
 comptime STAGE_BYTES = 64
