@@ -1,5 +1,5 @@
-"""Decorate each original span in author space, keeping its endpoints exact."""
-from .bezier import BezierPath, BezierKnot, BezierKind, BezierSegment, BEZIER_MAX_KNOTS, _subdivide, _mix, _norm
+"""Expand edge effects into editable paths in author coordinates."""
+from .bezier import BezierPath, BezierKnot, BezierKind, BezierSegment, BEZIER_MAX_KNOTS, _subdivide, _mix, _norm, bezier_geometry_bounds
 from .ink import InkVertex
 
 comptime MAX_CYCLES = 32
@@ -15,6 +15,53 @@ struct EdgeEffect(ImplicitlyCopyable):
     var flip: Bool
     var rough: Bool
     var seed: Int
+
+
+def pucker_bloat(path: BezierPath, percent: Int, limit: Int = 4096) raises -> BezierPath:
+    """Pucker (negative) or bloat (positive) around one geometric center.
+
+    Anchors and controls scale in opposite directions. A straight span gets
+    the controls of its linear parameterization, independent of unused grips.
+    """
+    if not 2 <= path.count() <= limit <= BEZIER_MAX_KNOTS or not -100 <= percent <= 100 or not percent:
+        raise Error("Invalid shape amount or node count")
+    path.validate_loops()
+    var box = bezier_geometry_bounds(path)
+    if box.x0 == box.x1 and box.y0 == box.y1:
+        raise Error("Choose a path with length")
+    var cx = (box.x0+box.x1)/2
+    var cy = (box.y0+box.y1)/2
+    var t = Float64(percent)/100
+    var result = BezierPath(limit)
+    result._knots = List[BezierKnot](capacity=path.count())
+    result.even_odd = path.even_odd
+    for k in path._knots:
+        var a = BezierKnot.anchor(cx+(k.x-cx)*(1-t),cy+(k.y-cy)*(1-t))
+        a.loop = k.loop
+        result.append_knot(a)
+    result.set_closed(path.closed)
+    for i in range(path.segment_count()):
+        var span = path._segment(i)
+        if span.kind == BezierKind.LINE:
+            span.p1 = _mix(span.p0,span.p3,1.0/3)
+            span.p2 = _mix(span.p3,span.p0,1.0/3)
+        # Repeated anchors, including an explicit return to the start,
+        # must not grow a spur on an otherwise empty span.
+        if (span.p0.x == span.p3.x and span.p0.y == span.p3.y
+                and span.p1.x == span.p0.x and span.p1.y == span.p0.y
+                and span.p2.x == span.p0.x and span.p2.y == span.p0.y):
+            continue
+        var j = path.next_index(i)
+        var a = result._knots[i]
+        var b = result._knots[j]
+        a.outgoing = BezierKind.CUBIC
+        a.out_x = cx+(span.p1.x-cx)*(1+t)
+        a.out_y = cy+(span.p1.y-cy)*(1+t)
+        b.in_x = cx+(span.p2.x-cx)*(1+t)
+        b.in_y = cy+(span.p2.y-cy)*(1+t)
+        result.set_knot(i,a)
+        result.set_knot(j,b)
+    return result^
 
 
 def cycle_limit(path: BezierPath, limit: Int) -> Int:

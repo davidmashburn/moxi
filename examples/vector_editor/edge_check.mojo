@@ -1,7 +1,7 @@
 """Check decorated paths against analytic samples, contour boundaries and recovery."""
 from std.time import perf_counter_ns
 from moxi_vector.bezier import BezierPath, BezierKind
-from moxi_vector.edge_effect import EdgeEffect, cycle_limit, decorate
+from moxi_vector.edge_effect import EdgeEffect, cycle_limit, decorate, pucker_bloat
 from moxi_vector.gradient import Gradient
 from moxi_vector.studio import Studio, MAX_PATH_KNOTS, measure_curve
 from recovery import Recovery
@@ -98,6 +98,54 @@ def cubic_checks() raises:
     assert abs(bent._knots[1].x) < 1e-10 and bent._knots[1].y == -6
 
 
+def radial_checks() raises:
+    # A quadratic arch has maximum y=30 even though the handles are at 40.
+    var arch = BezierPath()
+    arch.append_line(0,0)
+    arch.append_cubic(40,40,80,40,120,0)
+    for percent in [-100,-50,25,50,100]:
+        var changed = pucker_bloat(arch,percent,2)
+        assert not changed.closed and changed.count() == changed._knots.capacity() == 2
+        var t = Float64(percent)/100
+        var s = changed.segment(0)
+        assert s.kind == BezierKind.CUBIC
+        assert s.p0.x == 60*t and s.p0.y == 15*t
+        assert s.p3.x == 120-60*t and s.p3.y == 15*t
+        assert s.p1.x == 40-20*t and s.p1.y == 40+25*t
+        assert s.p2.x == 80+20*t and s.p2.y == 40+25*t
+        _ = measure_curve(changed,2,False)
+    for percent in [-101,0,101,42]:
+        var failed = False
+        try:
+            _ = pucker_bloat(arch,percent,1 if percent == 42 else 2)
+        except:
+            failed = True
+        assert failed
+    var repeated = BezierPath()
+    repeated.append_line(0,0)
+    repeated.append_line(120,0)
+    repeated.append_line(120,80)
+    repeated.append_line(0,0)
+    repeated.set_closed(True)
+    var k = repeated.knot(0)
+    k.out_x = 1e11
+    repeated.set_knot(0,k)
+    var result = pucker_bloat(repeated,-50)
+    assert result._knots[0].out_x == 50 and result._knots[0].out_y == 20
+    assert result._knots[3].outgoing == BezierKind.LINE
+    assert result._knots[0].x == result._knots[3].x
+    assert result._knots[0].y == result._knots[3].y
+    var huge = BezierPath()
+    huge.append_line(-1e12,0)
+    huge.append_line(1e12,0)
+    var refused = False
+    try:
+        _ = pucker_bloat(huge,-100)
+    except:
+        refused = True
+    assert refused and huge._knots[0].x == -1e12
+
+
 def compound_checks() raises:
     var ring = BezierPath()
     for inset in [0,50]:
@@ -111,6 +159,16 @@ def compound_checks() raises:
         ring.close_loop(start)
     ring.set_closed(True)
     ring.even_odd = True
+    var flower = pucker_bloat(ring,50)
+    flower.validate_loops()
+    assert flower.closed and flower.even_odd and flower.count() == 8
+    for first in [0,4]:
+        var r = Float64(100 if not first else 50)
+        assert flower.next_index(first+3) == first
+        assert flower._knots[first].x == 100-r/2
+        var top = flower.segment(first).at(0.5)
+        assert abs(top.x-100) < 1e-9 and abs(top.y-(100-1.25*r)) < 1e-9
+        assert abs(flower.segment(first+3).at(0.5).x-top.y) < 1e-9
     var result = decorate(ring,EdgeEffect(2,7,True,False,True,123456))
     assert result.count() == 40 and result.closed and result.even_odd
     result.validate_loops()
@@ -148,6 +206,7 @@ def compound_checks() raises:
 def main() raises:
     line_checks()
     cubic_checks()
+    radial_checks()
     compound_checks()
     var dense = BezierPath()
     for i in range(1366):
@@ -160,6 +219,7 @@ def main() raises:
     assert full.count() == MAX_PATH_KNOTS
     _ = measure_curve(full,2,False)
     var checked = perf_counter_ns()
+    assert pucker_bloat(full,25).count() == MAX_PATH_KNOTS
     dense.append_line(2732,20)
     assert cycle_limit(dense,MAX_PATH_KNOTS) == 0
     reject(dense,effect)
