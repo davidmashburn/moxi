@@ -1,4 +1,4 @@
-"""Match a paint attribute, select all or invert on the editable layer without geometry copies.
+"""Match paint attributes, select all or invert on the editable layer without geometry copies.
 
 Single model-owning thread. Caller increments document_generation on reset/open
 and cancels for any transient mutation outside revisioned Studio APIs.
@@ -7,7 +7,7 @@ No partial selection is published. Existing selection can remain visible.
 from std.sys import size_of
 from std.math import isfinite
 from moxi_vector.studio import Studio, LayerStyle
-from moxi_vector.paint_match import Attribute, PaintReference, MAX_TOLERANCE, MAX_WEIGHT_STEPS, WEIGHT_STEP
+from moxi_vector.paint_match import Attribute, MatchSet, PaintReference, MAX_TOLERANCE, MAX_WEIGHT_STEPS, WEIGHT_STEP
 from moxi_vector.visibility import InkBounds
 from moxi_vector.fill import FILL_MAX_POINTS
 from moxi_vector.lasso import LassoSelection, LASSO_MAX_RESULTS
@@ -40,7 +40,7 @@ struct SamePaintScan(Movable):
     var _prior_owner: Int
     var _prior_count: Int
     var _excluded: Int
-    var _attribute: Attribute
+    var _properties: MatchSet
     var _tolerance: Int
     var _weight_tolerance: Float64
     var _reference: PaintReference
@@ -81,7 +81,7 @@ struct SamePaintScan(Movable):
         self._prior_owner = 0
         self._prior_count = 0
         self._excluded = 0
-        self._attribute = Attribute.RGB
+        self._properties = MatchSet.single(Attribute.RGB)
         self._tolerance = 0
         self._weight_tolerance = 0
         self._reference = PaintReference(rgb)
@@ -125,17 +125,24 @@ struct SamePaintScan(Movable):
     def from_slot(studio: Studio, slot: Int, attr: Attribute, document_generation: UInt64,
                   max_results: Int = LASSO_MAX_RESULTS, tolerance: Int = 0,
                   weight_steps: Int = 0) raises -> Self:
-        if not 0 <= weight_steps <= MAX_WEIGHT_STEPS or (weight_steps != 0 and attr != Attribute.WEIGHT):
+        return Self.from_properties(studio,slot,MatchSet.single(attr),document_generation,
+                                    max_results,tolerance,weight_steps)
+
+    @staticmethod
+    def from_properties(studio: Studio, slot: Int, properties: MatchSet, document_generation: UInt64,
+                        max_results: Int = LASSO_MAX_RESULTS, tolerance: Int = 0,
+                        weight_steps: Int = 0) raises -> Self:
+        if not 0 <= weight_steps <= MAX_WEIGHT_STEPS or (weight_steps != 0 and not properties.has(Attribute.WEIGHT)):
             raise Error("Invalid stroke weight tolerance")
         if not 0 <= tolerance <= MAX_TOLERANCE:
             raise Error("Invalid selection tolerance")
         if not studio.can_touch(slot):
             raise Error("Select a reference on this layer")
         var reference = PaintReference(studio,slot)
-        if not reference.supports(attr):
+        if not reference.supports_all(properties):
             raise Error("Reference has no matching attribute")
         var scan = Self(studio,reference.primary,document_generation,max_results)
-        scan._attribute = attr
+        scan._properties = properties
         scan._tolerance = tolerance
         scan._weight_tolerance = Float64(weight_steps)*WEIGHT_STEP
         scan._reference = reference
@@ -144,7 +151,7 @@ struct SamePaintScan(Movable):
     def advance_frame(mut self, studio: Studio, document_generation: UInt64) raises -> Bool:
         # Matching dense ramps touches a separate stop table per candidate.
         # Keep the fast path for RGB and whole-layer selection.
-        if self._attribute == Attribute.FILL or self._attribute == Attribute.PAINT:
+        if self._properties.has(Attribute.FILL) or self._properties.has(Attribute.PAINT):
             return self.advance(studio,document_generation,16384,16384)
         return self.advance(studio,document_generation)
 
@@ -284,8 +291,8 @@ struct SamePaintScan(Movable):
                             continue
                 if (
                     not studio.can_touch(slot)
-                    or (not self.whole_layer and not self._reference.matches(
-                        studio, slot, self._attribute, self._tolerance, self._weight_tolerance
+                    or (not self.whole_layer and not self._reference.matches_all(
+                        studio, slot, self._properties, self._tolerance, self._weight_tolerance
                     ))
                 ):
                     continue

@@ -16,6 +16,24 @@ struct Attribute(ImplicitlyCopyable, Equatable):
 
 
 @fieldwise_init
+struct MatchSet(ImplicitlyCopyable, Equatable):
+    """Properties a candidate must share with one reference mark."""
+    var bits: Int
+
+    @staticmethod
+    def single(attr: Attribute) -> Self:
+        if not 0 <= attr.value <= Attribute.PAINT.value:
+            return Self(0)
+        return Self(1 << attr.value)
+
+    def has(self, attr: Attribute) -> Bool:
+        return (self.bits & Self.single(attr).bits) != 0
+
+    def toggled(self, attr: Attribute) -> Self:
+        return Self(self.bits ^ Self.single(attr).bits)
+
+
+@fieldwise_init
 struct ObjectKind(ImplicitlyCopyable, Equatable):
     var value: Int
     comptime INK = Self(0)
@@ -102,6 +120,36 @@ struct PaintReference(ImplicitlyCopyable):
         if attr == Attribute.PAINT:
             return self.kind != ObjectKind.INK
         return attr == Attribute.RGB or attr == Attribute.OPACITY or attr == Attribute.KIND
+
+    def supports_all(self, properties: MatchSet) -> Bool:
+        if not 0 < properties.bits < (1 << (Attribute.PAINT.value+1)):
+            return False
+        for i in range(Attribute.PAINT.value+1):
+            if properties.has(Attribute(i)) and not self.supports(Attribute(i)):
+                return False
+        return True
+
+    def matches_all(self, book: Studio, slot: Int, properties: MatchSet, tolerance: Int,
+                    weight_tolerance: Float64) -> Bool:
+        # The scan validates the set once. Reject simple mismatches before
+        # visiting the gradient table for a fill or exact paint comparison.
+        if properties == MatchSet.single(Attribute.RGB):
+            return self.matches(book,slot,Attribute.RGB,tolerance)
+        if properties.has(Attribute.KIND) and not self.matches(book,slot,Attribute.KIND):
+            return False
+        if properties.has(Attribute.OPACITY) and not self.matches(book,slot,Attribute.OPACITY,tolerance):
+            return False
+        if properties.has(Attribute.RGB) and not self.matches(book,slot,Attribute.RGB,tolerance):
+            return False
+        if properties.has(Attribute.WEIGHT) and not self.matches(book,slot,Attribute.WEIGHT,tolerance,weight_tolerance):
+            return False
+        if properties.has(Attribute.STROKE) and not self.matches(book,slot,Attribute.STROKE,tolerance):
+            return False
+        if properties.has(Attribute.FILL) and not self.matches(book,slot,Attribute.FILL,tolerance):
+            return False
+        if properties.has(Attribute.PAINT) and not self.matches(book,slot,Attribute.PAINT):
+            return False
+        return True
 
     def same_ramp(self, book: Studio, mark: Mark, tolerance: Int = 0) -> Bool:
         # Compare the authored swatch sequence, stop spacing and fades.

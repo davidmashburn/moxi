@@ -1,7 +1,7 @@
 from std.sys import argv, size_of
 from std.time import perf_counter_ns
 from moxi_vector.gradient import Gradient
-from moxi_vector.paint_match import Attribute, PaintReference
+from moxi_vector.paint_match import Attribute, MatchSet, PaintReference
 from std.collections import List
 from std.memory import bitcast
 from std.testing import assert_true, assert_equal
@@ -341,6 +341,57 @@ def unsupported(doc: Studio, slot: Int, attr: Attribute) raises:
     assert failed
 
 
+def combined(doc: Studio) raises:
+    var color = MatchSet.single(Attribute.STROKE)
+    var both = color.toggled(Attribute.WEIGHT)
+    var three = both.toggled(Attribute.OPACITY)
+    assert_true(both.toggled(Attribute.WEIGHT) == color)
+    for steps in [7,8]:
+        for alpha in [118,119]:
+            var scan = SamePaintScan.from_properties(doc,0,three,GENERATION,tolerance=alpha,weight_steps=steps)
+            while not scan.advance(doc,GENERATION,1,1):
+                pass
+            var want: List[Int] = [0,1]
+            if alpha == 119:
+                want.append(2)
+            if steps == 8:
+                want.append(3)
+            want.append(5)
+            assert_true(scan.take_result(doc,GENERATION).slots == want)
+
+    # Use the single-property predicates as an oracle for all nonempty
+    # combinations, including exact paints and gradient stop fades.
+    var ref_paint = PaintReference(doc,0)
+    for mask in range(1,1 << (Attribute.PAINT.value+1)):
+        var properties = MatchSet(mask)
+        var want = List[Int]()
+        for slot in range(len(doc.marks)):
+            if not doc.can_touch(slot):
+                continue
+            var keep = True
+            for i in range(Attribute.PAINT.value+1):
+                if (mask & (1 << i)) != 0 and not ref_paint.matches(doc,slot,Attribute(i),16,2):
+                    keep = False
+            if keep:
+                want.append(slot)
+        var scan = SamePaintScan.from_properties(doc,0,properties,GENERATION,tolerance=16,
+                                                 weight_steps=8 if properties.has(Attribute.WEIGHT) else 0)
+        while not scan.advance_frame(doc,GENERATION):
+            pass
+        assert_true(scan.take_result(doc,GENERATION).slots == want)
+    var invalid = [MatchSet(0), MatchSet(-1), MatchSet(128), both, color, three]
+    for i in range(len(invalid)):
+        var properties = invalid[i]
+        var failed = False
+        try:
+            _ = SamePaintScan.from_properties(doc,6 if i == 3 else 0,properties,GENERATION,
+                                              weight_steps=1 if i == 4 else 257 if i == 5 else 0)
+        except:
+            failed = True
+        assert_true(failed)
+    print("PASS all 127 combinations, independent limits and unsupported properties")
+
+
 def attributes() raises:
     var doc = Studio()
     var ramp = Gradient(0x66CC88FF,0,0,40,0)
@@ -365,6 +416,7 @@ def attributes() raises:
     rectangle(doc,0x123456FF,0x773344FF,4,ramp)                # 9
     doc.marks[9].hidden = True
     assert doc.move_marks([1],200,300)
+    combined(doc)
     verify_slots(doc,0,Attribute.RGB,[0,1,2,3,4,7])
     verify_slots(doc,0,Attribute.FILL,[0,1,2])
     verify_slots(doc,0,Attribute.STROKE,[0,1,2,3,5,6])
