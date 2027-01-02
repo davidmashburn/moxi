@@ -8593,6 +8593,31 @@ def exercise(page, args):
     expect_red((320,316,210,210),(300,278,0,0))
     print("Passed reopening SVG pixel layers, independent editing, damaged image refusal and replay")
 
+    # Center the 2:1 image in its square before applying the group scale.
+    swatch = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",2,1,8,6,0,0,0))
+              +png_chunk(b"IDAT",zlib.compress(b"\0"+bg*2))+png_chunk(b"IEND"))
+    fitted = (SVG+b'<g transform="translate(120 100) scale(2)">'
+              +b'<image width="100" height="100" href="data:image/png;base64,'
+              +base64.b64encode(swatch)+b'"/></g></svg>')
+    load(fitted,"Pixels · Layer 2")
+    expect_red((180,240,32,32))
+    fitted_svg = export()
+    fitted_image = ET.fromstring(fitted_svg).find(".//{*}image")
+    assert tuple(int(fitted_image.get(k)) for k in ("x","y","width","height")) == (120,150,200,100)
+    fitted_png = base64.b64decode(fitted_image.get("{http://www.w3.org/1999/xlink}href").split(",")[1])
+    assert struct.unpack(">II",fitted_png[16:24]) == (200,100)
+    click("Red")
+    drag(160,240,220,240)
+    reload()
+    expect_red((180,240,210,210))
+    capture("svg-fitted")
+    click("Undo")
+    assert export() == fitted_svg
+    click("Redo")
+    load(export(title=MIXED_EDITABLE),"Pixels · Layer 2")
+    expect_red((180,240,210,210),(280,240,32,32))
+    print("Passed scaled SVG image placement, painting, undo and editable reopen")
+
     # The editable file keeps the entire original plane and alpha lock,
     # including when no visible image is available to reconstruct it.
     load(editable)

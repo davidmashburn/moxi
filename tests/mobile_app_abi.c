@@ -584,6 +584,7 @@ void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, u
 #if MOXI_TEST_VECTOR_EDITOR
 static int zoom_fields;
 static const uint8_t *expected_effect_pixel;
+static int expected_fitted_image;
 static int expected_speed_tip;
 static float expected_tile_extent;
 #endif
@@ -597,6 +598,13 @@ void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
     if (expected_effect_pixel) {
         assert(byte_count >= 4 && !memcmp(pixels, expected_effect_pixel, 4));
         expected_effect_pixel = NULL;
+    }
+    if (expected_fitted_image) {
+        // Opaque red next to transparent blue, fitted into a 4 by 6 viewport.
+        static const uint8_t row[] = {255,0,0,255, 255,0,0,191, 255,0,0,64, 0,0,255,0};
+        assert(pixel_width == 64 && pixel_height == 64 && left == 120 && top == 280);
+        for (int y = 0; y < 2; y++) assert(!memcmp(pixels + y * 64 * 4, row, sizeof row));
+        expected_fitted_image = 0;
     }
     if (expected_speed_tip) {
         // The first contact is 20 px wide. At 2400 pt/s, Fast Thin
@@ -2070,6 +2078,16 @@ int main(void) {
     check_effect_pixel(original_rgba, 4);
     moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);  // Undo placement
     assert(!frame(0) && ink_records == 5 && ink_journal[4][0] == 1);
+    import_cursor = ink_cursor = ink_records = 0;
+    streamed_size = snprintf(streamed_svg, sizeof streamed_svg,
+        "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
+        "<image x='120' y='160' width='4' height='6' href='data:image/png;base64,"
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADUlEQVR4nGP4z8AARgAO+gL+9R5MqQAAAABJRU5ErkJggg=='/></svg>");
+    assert(moxi_app_import_paths(42) && ink_records > 0);
+    ink_cursor = 0;
+    moxi_app_reset();
+    expected_fitted_image = 1;
+    assert(!frame(0) && scene_bitmaps == 1 && !expected_fitted_image && ink_cursor == ink_records);
     check_speed_brush();
     ink_cursor = ink_records = 0;
     const char *ordinary = "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
