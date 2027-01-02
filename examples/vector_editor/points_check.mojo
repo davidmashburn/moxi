@@ -493,14 +493,14 @@ def half_length() raises:
     d.action(book,pts.ALIGN)
     d.action(book,pts.INSERT)
     assert pts.control(0,True,pts.INSERT) == pts.MID
-    assert pts.control(1,True,pts.INSERT) == pts.HALF_LENGTH
+    assert pts.control(1,True,pts.INSERT) == pts.DIVIDE
     assert pts.control(6,True,pts.INSERT) == pts.NEW_ONLY
     d.action(book,pts.NEW_ONLY)
     d.edit.toggle(80,0,1)
-    d.action(book,pts.HALF_LENGTH)
+    d.action(book,pts.DIVIDE)
     assert d.edit.count == 1 and d.edit.path.count() == 5 and d.edit.chosen[1]
     assert abs(d.edit.path._knots[1].x-40) < 1e-9 and book.curves[0]._knots == before
-    d.action(book,pts.HALF_LENGTH)
+    d.action(book,pts.DIVIDE)
     assert d.message == "No selected edge to split" and d.edit.path.count() == 5
     assert not d.cancel_drag(book)
     var split = d.edit.path._knots.copy()
@@ -514,6 +514,43 @@ def half_length() raises:
     assert not d.active and d.edit.path._knots == split and d.edit.changed == 5
     d.action(book,pts.RESET)
     assert not d.edit.changed and d.edit.path._knots == before
+
+
+def divided_edges() raises:
+    var book = Studio()
+    var p = import_svg_path("M0 0C0 0 0 0 90 0V120H0Z",filled=True)
+    book.append_curve(p^,0x445599FF,2,0,filled=True)
+    var d = pts.PointsPanel(book,0,0)
+    d.action(book,pts.MORE)
+    assert d.parts == 2
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.INSERT)
+    assert pts.control(0,False,pts.INSERT) == pts.FEWER
+    assert pts.control(1,False,pts.INSERT) == pts.MORE
+    for _ in range(34):
+        d.action(book,pts.MORE)
+    assert d.parts == 32 and not d.edit.changed
+    d.action(book,pts.RESET)
+    assert d.parts == 2
+    d.action(book,pts.ALL)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.INSERT)
+    d.action(book,pts.FEWER)
+    assert d.parts == 2 and not d.edit.changed
+    d.action(book,pts.MORE)
+    d.action(book,pts.MORE)
+    d.action(book,pts.FEWER)
+    assert d.parts == 3 and not d.edit.changed
+    d.action(book,pts.NEW_ONLY)
+    d.action(book,pts.DIVIDE)
+    assert d.edit.count == 8 and d.edit.path.count() == 12
+    for i in range(3):
+        assert abs(d.edit.path._knots[i].x-30*Float64(i)) < 1e-9
+    d.action(book,pts.MID)
+    assert d.edit.count == 4 and d.edit.path.count() == 16
+    d.action(book,pts.INSERT)
+    assert d.section == pts.ALIGN and pts.control(0,False,d.section) == pts.HANDLES
+    assert book.curves[0].count() == 4
 
 
 def selected_corners() raises:
@@ -1055,6 +1092,7 @@ def main() raises:
     transformations()
     insertion()
     half_length()
+    divided_edges()
     shaping()
     handle_pulls()
     large(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 100)

@@ -8,7 +8,7 @@ from moxi_vector.bezier import BezierPath
 import point_corner_panel as pc
 import point_transform as turn
 from moxi_vector.point_shape import PointShape, shape_points
-from moxi_vector.point_insert import Insertion, insert_points
+from moxi_vector.point_insert import MAX_EDGE_PARTS, Insertion, insert_points
 from moxi_vector.anchor_set import AnchorSet, AnchorTransform, PointSelection
 from moxi_vector.ink import InkSample, InkVertex
 from moxi_vector.lasso import Lasso
@@ -42,7 +42,9 @@ comptime AT_RIGHT = 638
 comptime AT_TOP = 639
 comptime AT_BOTTOM = 640
 comptime NEW_ONLY = 641
-comptime HALF_LENGTH = 1495
+comptime DIVIDE = 1495
+comptime FEWER = 1496
+comptime MORE = 1497
 comptime HANDLES = 645
 comptime CORNER = 646
 comptime SMOOTH = 647
@@ -64,7 +66,7 @@ comptime REGION_LIMIT = 256
 
 
 def inserts_point(id: Int) -> Bool:
-    return MID <= id <= AT_BOTTOM or id == HALF_LENGTH
+    return MID <= id <= AT_BOTTOM or id == DIVIDE
 
 
 def control(column: Int, upper: Bool, section: Int) -> Int:
@@ -73,13 +75,15 @@ def control(column: Int, upper: Bool, section: Int) -> Int:
             return pc.SHOW if column == 6 else CORNER+column
         if section == INSERT:
             if column == 1:
-                return HALF_LENGTH
+                return DIVIDE
             return MID if column == 0 else MID+column-1
         if section == SELECT:
             return GROW+column
         if section == ALIGN:
             return SELECT if column == 6 else LEFT+column
         return SCULPT if column == 6 else BOX+column
+    if section == INSERT and column < 2:
+        return FEWER if column == 0 else MORE
     if section != SHOW and column < 3:
         if column == 0:
             return HANDLES
@@ -91,7 +95,7 @@ def control(column: Int, upper: Bool, section: Int) -> Int:
     return RESET+column-4
 
 
-def label(id: Int, compact: Bool) -> String:
+def label(id: Int, compact: Bool, parts: Int = 2) -> String:
     if id == pc.SHOW:
         return "Round" if compact else "Corners"
     if id == SELECT:
@@ -138,7 +142,13 @@ def label(id: Int, compact: Bool) -> String:
         return "Insert"
     if id == MID:
         return "Mid" if compact else "Midpoint"
-    if id == HALF_LENGTH:
+    if id == FEWER:
+        return "− part" if compact else "Fewer parts"
+    if id == MORE:
+        return "+ part" if compact else "More parts"
+    if id == DIVIDE:
+        if parts > 2:
+            return String("÷ ",parts) if compact else String(parts," parts")
         return "Half" if compact else "Half length"
     if id == NEW_ONLY:
         return "New" if compact else "New only"
@@ -187,6 +197,7 @@ struct PointsPanel(Movable):
     var pulling: Optional[HandlePull]
     var scope: HandleScope
     var section: Int
+    var parts: Int
     var new_only: Bool
     var add: Bool
     var active: Bool
@@ -212,6 +223,7 @@ struct PointsPanel(Movable):
         self.pulling = None
         self.scope = HandleScope.SINGLE
         self.section = SHOW
+        self.parts = 2
         self.new_only = False
         self.add = False
         self.active = False
@@ -325,14 +337,17 @@ struct PointsPanel(Movable):
                     self.message = "No edge changed" if id >= LINE else "No handle changed"
             except:
                 self.message = "Cannot reshape these points"
+        elif (id == MORE or id == FEWER) and self.section == INSERT:
+            self.parts = min(MAX_EDGE_PARTS,max(2,self.parts+(1 if id == MORE else -1)))
+            self.message = String("Divide each edge into ",self.parts," equal parts")
         elif id == NEW_ONLY:
             self.new_only = not self.new_only
         elif inserts_point(id) and self.section == INSERT:
             try:
-                var mode = Insertion.HALF_LENGTH if id == HALF_LENGTH else Insertion(id-MID)
-                var count = insert_points(self.edit,book,self.slot,mode,self.new_only)
+                var mode = Insertion.EQUAL_LENGTH if id == DIVIDE else Insertion(id-MID)
+                var count = insert_points(self.edit,book,self.slot,mode,self.new_only,self.parts if id == DIVIDE else 2)
                 if not count:
-                    self.message = "No selected edge to split" if id == MID or id == HALF_LENGTH else "No new extremum on selected edges"
+                    self.message = "No selected edge to split" if id == MID or id == DIVIDE else "No new extremum on selected edges"
                 else:
                     self.message = String("Added ",count," · ",self.edit.count," of ",self.edit.path.count()," selected")
             except:
@@ -351,6 +366,7 @@ struct PointsPanel(Movable):
                 self.mode = BOX
                 self.scope = HandleScope.SINGLE
                 self.section = SHOW
+                self.parts = 2
                 self.new_only = False
                 self.add = False
             except:
@@ -604,12 +620,14 @@ struct PointsPanel(Movable):
                 enabled = enabled and self.edit.count > 0
             if GROW <= id <= INVERT_ALL:
                 enabled = enabled and self.edit.can_step(PointSelection(id-GROW))
+            if id == FEWER or id == MORE:
+                enabled = enabled and (self.parts > 2 if id == FEWER else self.parts < MAX_EDGE_PARTS)
             if id == APPLY:
                 enabled = enabled and self.edit.changed > 0 and writable
             var chosen = (self.mode == id or (id == ADD and self.add and self.mode != MOVE and self.mode != SCULPT)
                           or (id == ALIGN and self.section != SHOW) or id == self.section
                           or (id == NEW_ONLY and self.new_only))
-            var caption = label(id,step < 90)
+            var caption = label(id,step < 90,self.parts)
             if id == SCOPE:
                 chosen = self.scope != HandleScope.SINGLE
                 caption = "Single"

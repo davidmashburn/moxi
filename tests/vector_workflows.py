@@ -668,6 +668,38 @@ def exercise(page, args):
     assert export()==split
     print("Passed half-length curve insertion, exact split handles, undo, redo and reload")
 
+    # The top edge has x = 160 + 300*t^3. Derivatives at the cuts
+    # determine the exact incoming and outgoing handles for each part.
+    load(SVG+b'<path fill="#14599a" d="M160 260C160 260 160 260 460 260V440H160Z"/></svg>')
+    original = export()
+    click("Edit")
+    page.mouse.click(160,316)
+    click("Path","Points","Clear","Align","Insert")
+    expect(button("Fewer parts")).to_be_disabled()
+    click("More parts","More parts","Fewer parts")
+    expect(button("3 parts")).to_be_disabled()
+    expect(button("Apply")).to_be_disabled()
+    drag(112,269,490,369)
+    click("New only","3 parts")
+    expect(page.get_by_text("Added 2 · 2 of 6 selected",exact=True)).to_be_visible()
+    for x in (260,360):
+        expect_guide(x-9,307,18,18,40)
+    capture("insert-thirds")
+    click("Apply","Done")
+    thirds = export("insert-thirds")
+    expected = [160,260]
+    for j in range(3):
+        a,b = (j/3)**(1/3),((j+1)/3)**(1/3)
+        expected.extend([160+100*j+300*a*a*(b-a),260,260+100*j-300*b*b*(b-a),260,260+100*j,260])
+    check_close(numbers(paths(thirds)[0]),expected+[460,440,160,440])
+    reload()
+    assert export()==thirds
+    click("Undo")
+    assert export()==original
+    click("Redo")
+    assert export()==thirds
+    print("Passed equal-length thirds, handles, selection, reload and undo")
+
     # Add working points on a selected curve without refitting its shape.
     arch = SVG+b'<path fill="#125e98" d="M160 260C160 100 480 100 480 260V440H160Z"/></svg>'
     load(arch)
@@ -732,7 +764,7 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=320,height=568))
     page.wait_for_function("document.querySelector('canvas').width === 320")
     for name in ("Mid","Half","Left","Right","Top","Bottom","New",
-                 "Nodes","Turn","Insert","Align","Reset","Cancel","Apply"):
+                 "− part","+ part","Insert","Align","Reset","Cancel","Apply"):
         expect(button(name)).to_be_in_viewport()
         box = button(name).bounding_box()
         assert box["width"]>=44 and box["height"]>=44
@@ -741,8 +773,28 @@ def exercise(page, args):
     click("Apply","Done")
     page.set_viewport_size(dict(width=1024,height=768))
     page.wait_for_function("document.querySelector('canvas').width === 1024")
+    halves = export("insert-halves")
+    assert len(numbers(paths(halves)[0]))==32
+    reload()
+    assert export()==halves
+    click("Undo")
+    assert export()==before
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Points","All","Align","Insert","New only")
+    page.set_viewport_size(dict(width=320,height=568))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    click("+ part","+ part","+ part")
+    expect(button("÷ 5")).to_be_enabled()
+    expect(button("Apply")).to_be_disabled()
+    click("÷ 5")
+    expect(page.get_by_text("Added 32 · 32 of 40 selected",exact=True)).to_be_visible()
+    capture("insert-fifths")
+    click("Apply","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
     rings = export("insert-rings")
-    assert len(numbers(paths(rings)[0]))==32
+    assert len(numbers(paths(rings)[0]))==80
     reload()
     assert export()==rings
     click("Undo")
