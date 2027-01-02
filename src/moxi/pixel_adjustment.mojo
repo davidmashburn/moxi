@@ -20,6 +20,9 @@ from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADI
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
 
+# Configured from the Fill tool, outside the numbered Adjust presets.
+comptime GRADIENT_MAP = -2
+comptime MAP_SAMPLES = 256
 # A precomputed transfer is a replay input, outside the interactive tools.
 comptime RGB_LOOKUP = -1
 comptime SHARED_LOOKUP_BYTES = 256
@@ -91,6 +94,16 @@ def _mix(a: Int, b: Int, weight: Int) -> Int:
     return (a*(255-weight)+b*weight+127)//255
 
 
+def _blend_rgb(old: UInt32, mixed: UInt32, weight: Int) -> UInt32:
+    var faded = old & 255
+    if weight == 255:
+        return (mixed & 0xFFFFFF00) | faded
+    comptime for c in range(3):
+        var shift = UInt32(8+8*c)
+        faded |= UInt32(_mix(Int((old >> shift) & 255),Int((mixed >> shift) & 255),weight)) << shift
+    return faded
+
+
 struct PixelAdjustment(Movable):
     """Work against the pre-edit tiles. Publication belongs to the caller.
 
@@ -116,6 +129,7 @@ struct PixelAdjustment(Movable):
     var histogram: PixelHistogram
     var _identity: Bool
     var _window: Optional[BoxFilter]
+    var _ramp: List[UInt32]
     var _curve: List[Int]
     var _table: Optional[RGBTable]
     var _keys: List[Int]
@@ -130,10 +144,16 @@ struct PixelAdjustment(Movable):
                  lookup: List[UInt8] = List[UInt8](),
                  colorize: PixelColorize = PixelColorize(),
                  threshold: ThresholdOptions = ThresholdOptions(),
-                 gray_mode: GrayMode = GrayMode.LUMA) raises:
+                 gray_mode: GrayMode = GrayMode.LUMA,
+                 ramp: List[UInt32] = List[UInt32]()) raises:
         comptime assert COLORIZE == EQUALIZE+1
         comptime assert POSTERIZE == COLOR_TO_ALPHA+1
-        if kind == RGB_LOOKUP:
+        if len(ramp) != (MAP_SAMPLES if kind == GRADIENT_MAP else 0):
+            raise Error("Expected 256 gradient samples only for a gradient map")
+        if kind == GRADIENT_MAP:
+            if amount or len(lookup):
+                raise Error("Gradient samples include their own strength")
+        elif kind == RGB_LOOKUP:
             if amount or (len(lookup) != SHARED_LOOKUP_BYTES and len(lookup) != SPLIT_LOOKUP_BYTES):
                 raise Error("Expected one shared or three separate channel tables")
         elif len(lookup) or not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
@@ -179,6 +199,9 @@ struct PixelAdjustment(Movable):
         self._window = None
         self._identity = False
         self.histogram = PixelHistogram()
+        self._ramp = ramp.copy()
+        if kind == GRADIENT_MAP:
+            return
         if kind == RGB_LOOKUP:
             self._curve = List[Int](capacity=len(lookup))
             for value in lookup:
@@ -275,17 +298,15 @@ struct PixelAdjustment(Movable):
             return self.removal.apply(old,weight)
         if self.kind == CLEAR:
             return (old & 0xFFFFFF00) | UInt32(_mix(alpha,self._curve[alpha],weight))
+        if self.kind == GRADIENT_MAP:
+            # Ramp opacity attenuates the recoloring, never the source alpha.
+            var sample = self._ramp[luma(old)]
+            return _blend_rgb(old,sample,(weight*Int(sample & 255)+127)//255)
         if self.kind == MIXER or self.kind == COLORIZE or cross_channel(self.kind):
             var mixed = (((UInt32(self._curve[luma(old)]) << 8) | UInt32(alpha)) if self.kind == COLORIZE
                          else self._mix_table.value().apply(old) if self.kind == MIXER
                          else pixel_color.apply(self.kind,self.amount,old,self.threshold,self.gray_mode,self._light))
-            if weight == 255:
-                return mixed
-            var faded = UInt32(alpha)
-            comptime for c in range(3):
-                var shift = UInt32(8+8*c)
-                faded |= UInt32(_mix(Int((old >> shift) & 255),Int((mixed >> shift) & 255),weight)) << shift
-            return faded
+            return _blend_rgb(old,mixed,weight)
         var result = UInt32(alpha)
         comptime for c in range(3):
             var shift = UInt32(8+8*c)
@@ -309,6 +330,12 @@ struct PixelAdjustment(Movable):
         for value in self._curve:
             values.append(UInt8(value))
         return values^
+
+    def finished_map(self, plane: PixelPlane) -> List[UInt32]:
+        if (self.kind == GRADIENT_MAP and self._next == len(self._keys)
+                and plane.whole_layer_edit(preserves_alpha=True)):
+            return self._ramp.copy()
+        return List[UInt32]()
 
     def finished_monochrome(self, plane: PixelPlane) -> Bool:
         return ((self.kind == GRAYSCALE or self.kind == THRESHOLD)
