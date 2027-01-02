@@ -25,7 +25,7 @@ struct EffectInput(Movable):
             prefix.append(stack.get(i))
         self._prefix = EffectTable(prefix)
         self._keys = book.planes[book.layers[layer].plane].stored_keys()
-        self._row = List[UInt32](length=TILE_SIDE,fill=0)
+        self._row = List[UInt32](length=0 if self._prefix.independent_channels() else TILE_SIDE,fill=0)
         self.histogram = PixelHistogram()
         self.histogram.start()
         self.histogram.ready = not len(self._keys)
@@ -49,9 +49,12 @@ struct EffectInput(Movable):
             raise Error("Invalid effect input or changed layer")
         self._validate(book)
         ref plane = book.planes[book.layers[self._layer].plane]
+        if self.histogram.ready:
+            return True
+        var independent = self._prefix.independent_channels()
         for _ in range(min(tiles,len(self._keys))):
             var key = self._keys.pop()
-            if not self._prefix.active():
+            if independent:
                 plane.count_input(key,self.histogram)
                 continue
             var box = plane.stored_bounds(key)
@@ -63,6 +66,8 @@ struct EffectInput(Movable):
                     if rgba & 255:
                         self.histogram.count(self._prefix.apply(rgba),255)
         if not len(self._keys):
+            if independent:
+                self._prefix.project_histogram(self.histogram)
             self._keys = List[Int]()
             self.histogram.ready = True
         return self.histogram.ready

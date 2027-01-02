@@ -9,6 +9,7 @@ from std.collections import Optional
 from std.math import pow
 from .srgb import linear_srgb, srgb_byte, LinearSRGB
 from .pixel_mixer import PixelMixer, MixerMatrix
+from .pixel_histogram import PixelHistogram
 from .pixel_levels import PixelLevels, CHANNELS
 from .compositing import BlendMode
 from .pixel_composite import PixelComposite
@@ -484,6 +485,16 @@ struct EffectTable(Copyable, Movable):
 
     def active(self) -> Bool:
         return self._initial.active() or len(self._stages) != 0
+
+    def independent_channels(self) -> Bool:
+        return not len(self._stages)
+
+    def project_histogram(self, mut histogram: PixelHistogram) raises:
+        """A per-channel table can act on the histogram after the scan."""
+        if not self.independent_channels():
+            raise Error("Combined RGB effects need individual samples")
+        if self._initial.active():
+            histogram.remap_bgr(self._initial._bytes)
 
     def extra_bytes(self) -> Int:
         var maps = Int(self._initial.active())

@@ -1,6 +1,8 @@
 """Whole-layer effect statistics ignore masks and later edits, honoring source alpha."""
-from moxi.pixel_effects import PixelEffect, PixelEffects, NEGATIVE
-from moxi.pixel_levels import PixelLevels, RED, BLUE
+from moxi.pixel_effects import PixelEffect, PixelEffects, EffectTable, NEGATIVE, POSTERIZE
+from moxi.compositing import BlendMode
+from moxi.pixel_histogram import PixelHistogram
+from moxi.pixel_levels import PixelLevels, LevelRange, RED, BLUE
 from moxi.pixel_mixer import MixRow, PixelMixer
 from moxi.pixel_tiles import MAX_SIDE
 from moxi.pixel_channel import PixelChannel, ChannelRef
@@ -9,7 +11,56 @@ from moxi_vector.studio import Studio
 from moxi_vector.effect_input import EffectInput
 
 
+def compare_inputs() raises:
+    # Uneven edge tiles, repeated values, hidden RGB and partial alpha.
+    var book = Studio()
+    book.add_pixel_layer(259,69)
+    book.begin_pixels(1)
+    for y in range(69):
+        for x in range(259):
+            var rgba = UInt32(((x%256)<<24) | (((3*x+y)%256)<<16) | (((x+5*y)%256)<<8) | ((x+y)%256))
+            book.planes[0].put(x,y,rgba)
+    assert book.commit_pixels()
+    var spec = PixelLevels()
+    spec.red = LevelRange(24,197)
+    spec.green = LevelRange(0,255,150,210,10)
+    spec.blue = LevelRange(32,211,95)
+    var stack = PixelEffects()
+    stack.append(PixelEffect(NEGATIVE,100))
+    stack.append(PixelEffect(spec,opacity=73,mode=BlendMode.MULTIPLY))
+    stack.append(PixelEffect(POSTERIZE,5))
+    stack.append(PixelEffect(NEGATIVE,60,mode=BlendMode.HUE))
+    stack.append(PixelEffect(PixelLevels()))
+    for index in range(len(stack)):
+        var read = EffectInput(book,stack,index)
+        var oracle = PixelHistogram()
+        oracle.start()
+        for y in range(69):
+            for x in range(259):
+                oracle.count(read.sample(book,x,y),255)
+        oracle.ready = True
+        while not read.advance(book,3):
+            assert not read.histogram.ready and not read.histogram.weight(RED,17)
+        # Finishing an already complete scan must not apply its prefix twice.
+        assert read.advance(book,1)
+        for c in range(4):
+            for i in range(256):
+                assert read.histogram.weight(c,i) == oracle.weight(c,i)
+    var rejected = False
+    var combined = EffectTable(stack)
+    assert not combined.independent_channels()
+    var empty = PixelHistogram()
+    empty.start()
+    try:
+        combined.project_histogram(empty)
+    except:
+        rejected = True
+    assert rejected
+    print("Passed all bins against point sampling, fused maps, collisions and component blend fallback")
+
+
 def main() raises:
+    compare_inputs()
     var book = Studio()
     book.add_pixel_layer(MAX_SIDE,MAX_SIDE)
     var stack = PixelEffects()

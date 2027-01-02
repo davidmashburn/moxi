@@ -50,6 +50,22 @@ struct PixelHistogram(Movable):
                     var k = c*BINS+Int(rgba[c])
                     bins.unsafe_store(k,bins.unsafe_load(k)+weight)
 
+    def remap_bgr(mut self, table: List[UInt8]) raises:
+        """Redistribute complete bin weights through independent B, G, R lookups."""
+        if len(self._bins) != 3*BINS or len(table) != 3*BINS:
+            raise Error("Expected histogram storage and three channel maps")
+        # A many-to-one curve adds all source weights to the same bin.
+        # Reuse one channel of scratch even for very large layers.
+        var sums = List[UInt64](length=BINS,fill=0)
+        for c in range(3):
+            var start = c*BINS
+            var lookup = (2-c)*BINS
+            for i in range(BINS):
+                sums[Int(table[lookup+i])] += self._bins[start+i]
+            for i in range(BINS):
+                self._bins[start+i] = sums[i]
+                sums[i] = 0
+
     def weight(self, channel: Int, input: Int) -> UInt64:
         """The master curve sees each RGB component, not just luminance."""
         assert RGB <= channel < CHANNELS and 0 <= input < BINS
