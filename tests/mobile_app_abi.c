@@ -2148,6 +2148,23 @@ int main(void) {
     ink_cursor = ink_records = 0;
     moxi_app_reset();
     assert(!frame(0));
+    // Twist keeps the same five tips and five valleys. Preview and
+    // journal replay both include the curved closing edge.
+    moxi_app_input(MOXI_APP_ACTION, 126, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 147, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 1510, 1, 0);
+    moxi_app_input(MOXI_APP_ACTION, 1511, .75f, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 39, 80, 180);
+    moxi_app_input(MOXI_HOST_TOUCH_UPDATE, 39, 320, 420);
+    assert(!frame(0) && !ink_records && cubic_count == 10 && path_closures == 1);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 39, 320, 420);
+    assert(!frame(0) && ink_records == 2 && cubic_count == 10 && gold_shapes == 1);
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && cubic_count == 10 && path_closures == 1 && gold_shapes == 1);
+    ink_cursor = ink_records = 0;
+    moxi_app_reset();
+    assert(!frame(0));
     // A live spiral is a path preview only. Escape also has to invalidate
     // the captured contact, so the subsequent lift cannot commit the path.
     moxi_app_input(MOXI_APP_ACTION, 126, 0, 0);

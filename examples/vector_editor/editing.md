@@ -56,6 +56,24 @@ From **2-pt**, choose **Up → 3-pt**. Draw from the base of a tower toward the 
 
 **2-pt** returns to parallel verticals. **3-pt** recalls the third point unless the horizon now runs exactly through it, in which case the crosshair shifts clear. **Reset** restores the default points for the current mode and selects Left. The guides disappear when you reopen the drawing.
 
+## Draw a pinwheel or flower
+
+Choose **Brushes → Shape → Star**. Set the tip count with **−** and **+**.
+The slider next to the tip count changes the inner radius. Turn on
+**Equal sides** to keep the tips on a circle as you drag.
+
+- For a pinwheel, try five tips, 50% inner radius and 45% **Twist**.
+  Twist moves the valleys clockwise toward the next tip. Move left of
+  center to reverse the direction. The center snaps to zero.
+- For petals, raise **Round** to 100%. The tips and valleys stay in place
+  and each edge becomes a curve. Return to 0% for sharp edges.
+- Switch to **Polygon** for a separate Round setting. Try four sides and
+  50% for a soft diamond. At 100% the sides follow an ellipse.
+
+Drag to preview, then lift to keep the shape. Change the sliders before
+drawing the next one. To reshape an existing star, use **Edit → Path**
+and move its points or handles.
+
 ## Draw an editable spiral
 
 Choose **Brushes → Shape → Spiral**. Drag from the center to the outer tip. Move farther out to increase the radius. The tip stays under the pointer, subject to snapping. Adjust the number of turns with the slider or change it by a quarter turn with **−** and **+**. Tap **CW** or **CCW** to change direction, measured from the inside out.

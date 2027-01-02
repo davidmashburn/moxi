@@ -118,7 +118,7 @@ from guides import Guides
 from nodes import Nodes, GRIP_OFFSET, EDGE
 import path_type as pt
 import letter_tool as lt
-from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL, SHAPE_POLYGON, SHAPE_LAST, ARC_FIRST, ARC_REVERSE, SPIRAL, SPIRAL_LAST
+from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL, SHAPE_POLYGON, SHAPE_LAST, ARC_FIRST, ARC_REVERSE, SPIRAL, SPIRAL_LAST, ROUNDNESS, TWIST
 from pen import Pen, PEN_BACK, PEN_CANCEL, PEN_CLOSE, PEN_FINISH, PEN_FILL, connect, draw_path, emit_path, anchors, HAIRLINE
 from moxi_vector.pixel_guide import PixelGuide
 from moxi_vector.path_selection import path_selection
@@ -5256,7 +5256,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.showing_brushes = False
         elif lt.TYPE <= Int(id) <= lt.LAST and self.preset == SHAPE_PRESET:
             self.shape.letters.action(Int(id),x)
-        elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE or SPIRAL <= Int(id) <= SPIRAL_LAST:
+        elif (SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST
+              or ARC_FIRST <= Int(id) <= ARC_REVERSE or SPIRAL <= Int(id) <= SPIRAL_LAST
+              or id == ROUNDNESS or id == TWIST):
             self.shape.action(Int(id),x)
         elif self.showing_layers and self.zoom_editing and (
                 id == nav.FIT or id == nav.FIT_LAYER or id == nav.FIT_DRAWING or id == nav.FIT_SELECTION):

@@ -9915,6 +9915,58 @@ def exercise(page, args):
     assert paths(export()) == [face,wave]
     print("Passed rotated SVG arcs through ordinary and editable import and export")
 
+    # Twist rotates only the valleys. Round keeps the anchors editable.
+    load(LEAF)
+    click("Brushes, Ink","Shape","Star")
+    nib_value("Star twist",0.75)
+    nib_value("Shape roundness",1)
+    page.mouse.move(275,144)
+    page.mouse.down()
+    page.mouse.move(555,424,steps=5)
+    expect_red((415,284,215,245))
+    capture("star-twist-preview")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(button("Undo")).to_be_disabled()
+    drag(275,144,555,424)
+    star_art = export("star-twist")
+    twisted = paths(star_art)[-1]
+    assert len(paths(star_art)) == 2 and twisted.count("C") == 10 and twisted.endswith("Z")
+    theta = 1.45*math.pi/5
+    check_close(numbers(twisted)[:2]+numbers(twisted)[6:8],
+                [415,88,415+70*math.sin(theta),228-70*math.cos(theta)])
+    click("Polygon")
+    expect(button("Star twist")).to_be_hidden()
+    expect(button("Shape roundness")).to_have_value("0")
+    nib_value("Shape roundness",0.5)
+    drag(615,144,895,424)
+    both = export("rounded-shapes")
+    assert paths(both)[-1].count("C") == 6
+    check_close(numbers(paths(both)[-1])[:4],[755,88,755+140*2/3*math.tan(math.pi/12),88])
+    click("Star")
+    expect(button("Shape roundness")).to_have_value("1")
+    expect(button("Star twist")).to_have_value("0.75")
+    capture("rounded-shapes")
+    click("Undo")
+    assert export() == star_art
+    click("Redo")
+    reload()
+    assert export() == both
+    click("Brushes, Ink","Shape","Star")
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    nib_value("Star twist",0)
+    nib_value("Shape roundness",1)
+    for label in ("Star twist","Shape roundness","Star inner radius","More tips"):
+        expect(button(label)).to_be_in_viewport(ratio=1)
+        rect = button(label).bounding_box()
+        assert min(rect["width"],rect["height"]) >= 44
+    capture("star-compact")
+    slider("Star twist",0.5)
+    expect(button("Star twist")).to_have_value("0.5")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed rounded polygons, star twist, preview cancellation, compact controls, undo and reload")
+
     # Editable spirals. Clockwise increases page angle from the inside out.
     load(LEAF)
     click("Brushes, Ink","Shape","Equal sides","Arc","Spiral")

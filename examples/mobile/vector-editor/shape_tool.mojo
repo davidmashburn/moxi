@@ -5,7 +5,7 @@ from moxi_vector.arcs import ArcMode, arc_path
 from std.math import sqrt
 from moxi_vector.spiral import Spiral, SpiralMode, MAX_QUARTERS, MAX_OPENING, MIN_RETAIN, MAX_RETAIN
 from moxi_vector.ink import InkSample
-from moxi_vector.shapes import ShapeKind, shape_path, SHAPE_MAX_STAR_POINTS
+from moxi_vector.shapes import ShapeKind, shape_path, SHAPE_MAX_STAR_POINTS, MAX_SPOKE_TWIST
 from moxi_vector.bezier import BezierPath
 from letter_tool import LetterTool, TYPE
 from pen import draw_path
@@ -33,6 +33,9 @@ comptime LESS_TURN = SPIRAL+5
 comptime MORE_TURN = SPIRAL+6
 comptime QUARTERS = SPIRAL+7
 comptime SPIRAL_LAST = QUARTERS
+comptime ROUNDNESS = 1510
+comptime TWIST = ROUNDNESS+1
+comptime TWIST_LIMIT = Int(Float64(MAX_SPOKE_TWIST)*100)
 comptime SHAPE_LAST = SIDES
 
 
@@ -52,6 +55,9 @@ struct ShapeTool(Movable):
     var sides: Int
     var tips: Int
     var ratio: Int
+    var twist: Int
+    var star_round: Int
+    var polygon_round: Int
     var radius: Int
     var arc: ArcMode
     var start: Int
@@ -72,6 +78,9 @@ struct ShapeTool(Movable):
         self.sides = 6
         self.tips = 5
         self.ratio = 50
+        self.twist = 0
+        self.star_round = 0
+        self.polygon_round = 0
         self.radius = 20
         self.arc = ArcMode.FULL
         self.start = 0
@@ -113,7 +122,11 @@ struct ShapeTool(Movable):
         self.path = shape_path(self.kind, self.origin.x, self.origin.y, point.x, point.y,
                                self.equal, corner_radius=side*Float64(self.radius)/100,
                                star_points=self.tips, inner_ratio=Float64(self.ratio)/100,
-                               polygon_sides=self.sides)
+                               polygon_sides=self.sides, spoke_twist=Float64(self.twist)/100,
+                               roundness=Float64(self.roundness())/100)
+
+    def roundness(self) -> Int:
+        return self.star_round if self.kind == ShapeKind.STAR else self.polygon_round
 
     def cancel(mut self):
         self.active = False
@@ -141,7 +154,8 @@ struct ShapeTool(Movable):
             return 205 if self.narrow else 155
         var options = self.kind != ShapeKind.RECTANGLE
         var angles = self.kind == ShapeKind.ELLIPSE and self.arc != ArcMode.FULL
-        return 55+Float32(50 if options else 0)+Float32(50 if self.narrow else 0)+Float32(50 if angles else 0)
+        var radial = self.kind == ShapeKind.STAR or self.kind == ShapeKind.POLYGON
+        return 55+Float32(50 if options else 0)+Float32(50 if self.narrow else 0)+Float32(50 if angles or radial else 0)
 
     def action(mut self, id: Int, x: Float32):
         if id == SPIRAL:
@@ -192,6 +206,15 @@ struct ShapeTool(Movable):
                 self.tips = n
         elif id == RATIO and x >= 0 and x <= 1:
             self.ratio = 5+Int(90*x+0.5)
+        elif id == TWIST and self.kind == ShapeKind.STAR and x >= 0 and x <= 1:
+            var amount = Int(x*Float32(2*TWIST_LIMIT)+0.5)-TWIST_LIMIT
+            self.twist = 0 if abs(amount) <= 3 else amount
+        elif id == ROUNDNESS and x >= 0 and x <= 1:
+            var amount = Int(100*x+0.5)
+            if self.kind == ShapeKind.STAR:
+                self.star_round = amount
+            elif self.kind == ShapeKind.POLYGON:
+                self.polygon_round = amount
         elif id == RADIUS and x >= 0 and x <= 1:
             self.radius = Int(50*x+0.5)
 
@@ -304,6 +327,18 @@ struct ShapeTool(Movable):
             h.control_state(RADIUS,idle,False)
         elif self.kind == ShapeKind.POLYGON or self.kind == ShapeKind.STAR:
             var polygon = self.kind == ShapeKind.POLYGON
+            var span = rail if polygon else rail/2
+            var label = Float32(94 if rail >= 440 else 76)
+            var size = Float32(14 if rail >= 440 else 12)
+            h.text(12,left,row-50,label,44,String("Round ",self.roundness(),"%"),size,color=paper)
+            h.slider(ROUNDNESS,left+label,row-50,span-label-Float32(0 if polygon else 8),44,
+                     "Shape roundness",Float32(self.roundness())/100,accent,panel)
+            h.control_state(ROUNDNESS,idle,False)
+            if not polygon:
+                h.text(13,left+span,row-50,label,44,String("Twist ",self.twist,"%"),size,color=paper)
+                h.slider(TWIST,left+span+label,row-50,span-label,44,"Star twist",
+                         Float32(self.twist+TWIST_LIMIT)/Float32(2*TWIST_LIMIT),accent,panel)
+                h.control_state(TWIST,idle,False)
             var n = self.sides if polygon else self.tips
             h.text(10,left,row,70,44,String(n," sides" if polygon else " tips"),14,color=paper)
             h.button(FEWER,left+70,row,44,44,"Fewer sides" if polygon else "Fewer tips",
