@@ -1,5 +1,6 @@
 """Bounded replay of RGB tables, monochrome and Colorize, with exact patch fallback."""
 from moxi.pixel_adjustment import PixelAdjustment, NEGATIVE, LEVELS, COLORIZE, GRAYSCALE, THRESHOLD
+from moxi.pixel_color import GrayMode
 from moxi.pixel_threshold import ThresholdOptions, VALUE
 from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_levels import PixelLevels, LevelRange
@@ -129,13 +130,14 @@ def run(split: Bool) raises:
     assert book.planes[0].sample(1,1) == 0x9F8F7F80
 
 
-def point_edit(kind: Int, options: ThresholdOptions = ThresholdOptions()) raises:
+def point_edit(kind: Int, options: ThresholdOptions = ThresholdOptions(),
+               gray: GrayMode = GrayMode.LUMA) raises:
     var book = Studio()
     var cold = Recovery()
     _ = start_layer(book,cold)
     var tint = PixelColorize(360,100,-25) if kind == COLORIZE else PixelColorize()
     var amount = 37 if kind == GRAYSCALE else 156 if kind == THRESHOLD else 0
-    var edit = PixelAdjustment(book.planes[0],kind,amount,colorize=tint,threshold=options)
+    var edit = PixelAdjustment(book.planes[0],kind,amount,colorize=tint,threshold=options,gray_mode=gray)
     assert not edit.advance(book.planes[0],1)
     assert not edit.finished_colorize(book.planes[0])
     assert not edit.finished_monochrome(book.planes[0])
@@ -146,7 +148,9 @@ def point_edit(kind: Int, options: ThresholdOptions = ThresholdOptions()) raises
         assert edit.finished_colorize(book.planes[0]).value() == tint
         assert first == 0xEA0000FF and second == 0xA5000080
     elif kind == GRAYSCALE:
-        assert first == 0x8A9FB3FF and second == 0x656F7980
+        var opaque = [0x8A9FB3FF,0x8B9FB3FF,0x8CA0B4FF,0x8CA0B4FF,0x98ACC0FF]
+        var translucent = [0x656F7980,0x656F7980,0x66707A80,0x66707A80,0x6C768080]
+        assert Int(first) == opaque[gray.value] and Int(second) == translucent[gray.value]
     elif options.channel == VALUE:
         # Both values miss the range, one above and one below.
         assert first == 0x000000FF and second == 0x00000080
@@ -162,7 +166,7 @@ def point_edit(kind: Int, options: ThresholdOptions = ThresholdOptions()) raises
     else:
         assert data[0] == 107 and Int(data[3]) == (1 if kind == GRAYSCALE else 2)
         assert Int(data[4]) == amount and Int(data[5]) == (0 if kind == GRAYSCALE else options.upper)
-        assert Int(data[6]) == options.channel
+        assert Int(data[6]) == (gray.value if kind == GRAYSCALE else options.channel)
     assert book.commit_pixels()
     assert not edit.finished_colorize(book.planes[0]) and not edit.finished_monochrome(book.planes[0])
     book.undo()
@@ -195,7 +199,7 @@ def point_edit(kind: Int, options: ThresholdOptions = ThresholdOptions()) raises
     book.undo()
     book.pixel_budget += TILES*TILE_BYTES
     book.begin_pixels(1,PixelMarquee(0.5,0,WIDTH,3,False,False))
-    var partial = PixelAdjustment(book.planes[0],kind,amount,colorize=tint,threshold=options)
+    var partial = PixelAdjustment(book.planes[0],kind,amount,colorize=tint,threshold=options,gray_mode=gray)
     assert partial.advance(book.planes[0],TILES)
     assert not partial.finished_colorize(book.planes[0]) and not partial.finished_monochrome(book.planes[0])
     var selected = pixel_wire.PatchWriter(book)
@@ -213,7 +217,8 @@ def main() raises:
     run(False)
     run(True)
     point_edit(COLORIZE)
-    point_edit(GRAYSCALE)
+    for i in range(GrayMode.COUNT):
+        point_edit(GRAYSCALE,gray=GrayMode(i))
     point_edit(THRESHOLD)
     point_edit(THRESHOLD,ThresholdOptions(191,VALUE))
     print("Monochrome, Colorize, shared and split RGB lookup replay, truncation, lock, budget, redo and feathered fallback passed")

@@ -10,8 +10,8 @@ Tags cannot be a legacy mark length (a multiple of eight).
 from std.collections import List
 from moxi.pixel_adjustment import (PixelAdjustment, COLOR_TO_ALPHA, COLORIZE, RGB_LOOKUP,
                                    SHARED_LOOKUP_BYTES, SPLIT_LOOKUP_BYTES)
-from moxi.pixel_threshold import ThresholdOptions, LUMA
-from moxi.pixel_color import GRAYSCALE, THRESHOLD
+from moxi.pixel_threshold import ThresholdOptions
+from moxi.pixel_color import GRAYSCALE, THRESHOLD, GrayMode
 from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_color_to_alpha import ColorToAlpha
 from moxi.pixel_effects import LayerEffects
@@ -520,7 +520,7 @@ struct LayerReader(Movable):
         elif data[0] == MONOCHROME_V1:
             if (len(data) != MONOCHROME_BYTES or book.active or book.pixel_target >= 0
                     or not book.pixel_editable(layer)
-                    or not ((data[3] == GRAY_MIX and data[5] == 0 and data[6] == LUMA)
+                    or not ((data[3] == GRAY_MIX and data[5] == 0 and GrayMode(Int(data[6])).valid())
                             or data[3] == BINARY_RANGE)):
                 raise Error("Invalid monochrome record or layer")
             var kind = GRAYSCALE if data[3] == GRAY_MIX else THRESHOLD
@@ -529,7 +529,9 @@ struct LayerReader(Movable):
             var options = ThresholdOptions()
             if kind == THRESHOLD:
                 options = ThresholdOptions(Int(data[5]),Int(data[6]))
-            self._adjustment = PixelAdjustment(self._patch.value().plane,kind,Int(data[4]),threshold=options)
+            var gray = GrayMode(Int(data[6])) if kind == GRAYSCALE else GrayMode.LUMA
+            self._adjustment = PixelAdjustment(self._patch.value().plane,kind,Int(data[4]),
+                                               threshold=options,gray_mode=gray)
         elif data[0] == COLORIZE_V1:
             if (len(data) != COLORIZE_BYTES or book.active or book.pixel_target >= 0
                     or not book.pixel_editable(layer)):
@@ -751,7 +753,7 @@ struct PatchWriter(Movable):
             self._data[3] = GRAY_MIX if preview.kind == GRAYSCALE else BINARY_RANGE
             self._data[4] = UInt8(preview.amount)
             self._data[5] = 0 if preview.kind == GRAYSCALE else UInt8(preview.threshold.upper)
-            self._data[6] = UInt8(preview.threshold.channel)
+            self._data[6] = UInt8(preview.gray_mode.value if preview.kind == GRAYSCALE else preview.threshold.channel)
             self._tile_index = plane.pending_count()
             return
         var tint = preview.finished_colorize(plane)

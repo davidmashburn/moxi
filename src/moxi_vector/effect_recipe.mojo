@@ -6,14 +6,15 @@ any opacity. Normal at full strength retains the original layout. The two
 little-endian u16 fields are either original and intended kelvins or a
 biased amount and black level. Colorize uses u16 hue and two bytes for
 saturation and lightness biased by 100. A ranged threshold stores u16 lower,
-then one byte each for upper and channel. Levels, Curves and Channel Mixer carry
+then one byte each for upper and channel. Alternate grayscale modes store
+u16 strength and u16 mode. Levels, Curves and Channel Mixer carry
 their own settings instead. Only version 5 snapshots use fixed slots and zero padding.
 """
 from moxi.compositing import BlendMode
 from moxi.pixel_effects import (MAX_EFFECTS, PixelEffects, PixelEffect, LayerEffects,
                                  TEMPERATURE, POSTERIZE, COLORIZE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES, MIXER, FULL_OPACITY)
 from moxi.pixel_threshold import ThresholdOptions
-from moxi.pixel_color import THRESHOLD
+from moxi.pixel_color import THRESHOLD, GRAYSCALE, GrayMode
 from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_temperature import PixelTemperature
 from .tone_recipe import read_levels, write_levels, read_curves, write_curves, MAX_CURVE_BYTES
@@ -22,6 +23,7 @@ from .wire import append_unsigned as _put, read_unsigned as _read
 
 # Keep the previous Threshold layout for the original luma cutoff.
 # A different wire tag prevents an older reader from discarding the range.
+comptime GRAY_METHOD = 30
 comptime RANGE_THRESHOLD = 31
 comptime HIDDEN = UInt8(128)
 comptime PARTIAL = UInt8(64)
@@ -41,7 +43,8 @@ def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = Fa
     for i in range(len(stack)):
         var item = stack.get(i)
         var ranged = item.kind == THRESHOLD and item.threshold != ThresholdOptions()
-        var tag = UInt8(RANGE_THRESHOLD if ranged else item.kind) | (UInt8(0) if item.enabled else HIDDEN)
+        var alternate = item.gray_mode != GrayMode.LUMA
+        var tag = UInt8(GRAY_METHOD if alternate else RANGE_THRESHOLD if ranged else item.kind) | (UInt8(0) if item.enabled else HIDDEN)
         if item.mode != BlendMode.NORMAL:
             tag |= BLENDED
         if item.opacity != FULL_OPACITY:
@@ -55,6 +58,9 @@ def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = Fa
             _put(data,UInt64(item.amount),2)
             data.append(UInt8(item.threshold.upper))
             data.append(UInt8(item.threshold.channel))
+        elif alternate:
+            _put(data,UInt64(item.amount),2)
+            _put(data,UInt64(item.gray_mode.value),2)
         elif item.kind == LEVELS:
             write_levels(data,item.levels())
         elif item.kind == CURVES:
@@ -90,7 +96,7 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
             raise Error("Missing layer effect")
         var tag = data[at]
         var kind = Int(tag & ~(HIDDEN | PARTIAL | BLENDED))
-        if padded and (kind == POSTERIZE or kind == COLORIZE or kind == RANGE_THRESHOLD):
+        if padded and (kind == POSTERIZE or kind == COLORIZE or kind == RANGE_THRESHOLD or kind == GRAY_METHOD):
             raise Error("Unexpected effect in fixed recipe")
         var enabled = (tag & HIDDEN) == 0
         at += 1
@@ -128,6 +134,10 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
             if options == ThresholdOptions():
                 raise Error("Redundant threshold range")
             stack.append(PixelEffect(THRESHOLD,a,threshold=options,enabled=enabled,opacity=opacity,mode=mode))
+        elif kind == GRAY_METHOD:
+            if GrayMode(b) == GrayMode.LUMA:
+                raise Error("Redundant grayscale mode")
+            stack.append(PixelEffect(GRAYSCALE,a,gray_mode=GrayMode(b),enabled=enabled,opacity=opacity,mode=mode))
         elif kind == COLORIZE:
             var tint = PixelColorize(a,b & 255,(b >> 8)-100)
             stack.append(PixelEffect(kind,0,colorize=tint,enabled=enabled,opacity=opacity,mode=mode))

@@ -14,7 +14,7 @@ from .compositing import BlendMode
 from .pixel_composite import PixelComposite
 from .pixel_curves import PixelCurves
 from . import pixel_color
-from .pixel_color import cross_channel, HUE, SATURATION, GRAYSCALE, THRESHOLD
+from .pixel_color import cross_channel, HUE, SATURATION, GRAYSCALE, GrayMode, THRESHOLD
 from .pixel_threshold import ThresholdOptions
 from .pixel_colorize import PixelColorize
 from .pixel_tone import luma
@@ -60,6 +60,7 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
     var kind: Int
     var amount: Int
     var black: Int
+    var gray_mode: GrayMode
     var threshold: ThresholdOptions
     var colorize: PixelColorize
     var temperature: PixelTemperature
@@ -73,7 +74,9 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
                  temperature: PixelTemperature = PixelTemperature(), enabled: Bool = True,
                  opacity: Int = FULL_OPACITY, mode: BlendMode = BlendMode.NORMAL,
                  colorize: PixelColorize = PixelColorize(),
-                 threshold: ThresholdOptions = ThresholdOptions()):
+                 threshold: ThresholdOptions = ThresholdOptions(),
+                 gray_mode: GrayMode = GrayMode.LUMA):
+        self.gray_mode = gray_mode
         self.threshold = threshold
         self.colorize = colorize
         self.kind = kind
@@ -112,6 +115,7 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
 
     def __eq__(self, other: Self) -> Bool:
         if (self.kind != other.kind or self.amount != other.amount or self.black != other.black
+                or self.gray_mode != other.gray_mode
                 or self.colorize != other.colorize or self.threshold != other.threshold
                 or self.temperature != other.temperature or self.enabled != other.enabled
                 or self.opacity != other.opacity or self.mode != other.mode
@@ -123,6 +127,8 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
 
     def valid(self) -> Bool:
         if not 0 <= self.opacity <= FULL_OPACITY or not self.mode.valid():
+            return False
+        if not self.gray_mode.valid() or (self.kind != GRAYSCALE and self.gray_mode != GrayMode.LUMA):
             return False
         if ((self.kind == THRESHOLD and not self.threshold.valid(self.amount))
                 or (self.kind != THRESHOLD and self.threshold != ThresholdOptions())):
@@ -454,7 +460,7 @@ struct EffectTable(Copyable, Movable):
         for item in stack._items:
             if _splits_run(item):
                 count += 1
-                if item.kind == MIXER and not self._light:
+                if (item.kind == MIXER or item.gray_mode == GrayMode.LUMINANCE) and not self._light:
                     self._light = Optional(ArcPointer(LinearSRGB()))
         self._stages = List[_Stage](capacity=count)
         var start = 0
@@ -471,7 +477,7 @@ struct EffectTable(Copyable, Movable):
             if item.kind != MIXER and not cross_channel(item.kind):
                 source = Optional(ArcPointer(_ChannelMap(item)))
             self._stages.append(_Stage(UInt8(item.kind),UInt8(item.threshold.upper),Int16(item.amount),
-                                       UInt8(item.threshold.channel),
+                                       UInt8(item.gray_mode.value if item.kind == GRAYSCALE else item.threshold.channel),
                                        PixelComposite(item.mode,item.opacity),source^,
                                        _ChannelMap(stack,start+1,end),item._mixer))
             start = end
@@ -498,6 +504,9 @@ struct EffectTable(Copyable, Movable):
             var before = result
             if stage.mixer:
                 result = stage.mixer.value()[].matrix.apply(self._light.value()[],result)
+            elif Int(stage.kind) == GRAYSCALE:
+                result = pixel_color.apply(GRAYSCALE,Int(stage.amount),result,
+                                           gray_mode=GrayMode(Int(stage.channel)),light=self._light)
             elif Int(stage.kind) == COLORIZE:
                 result = stage.source.value()[].tint(result)
             elif stage.source:
@@ -554,6 +563,8 @@ struct _Stored(ImplicitlyCopyable, Equatable):
             # Retain all three settings in the same two signed 16-bit slots.
             self.first = Int16(item.colorize.hue)
             self.second = Int16(item.colorize.saturation*256+item.colorize.lightness+100)
+        if item.kind == GRAYSCALE:
+            self.second = Int16(item.gray_mode.value)
         if item.kind == THRESHOLD:
             self.second = Int16(item.threshold.channel*256+item.threshold.upper)
         self.opacity = UInt8(item.opacity)
@@ -570,6 +581,9 @@ struct _Stored(ImplicitlyCopyable, Equatable):
             var tint = PixelColorize(Int(self.first),Int(self.second)//256,Int(self.second)%256-100)
             return PixelEffect(COLORIZE,0,enabled=self.enabled,opacity=Int(self.opacity),
                                mode=BlendMode(Int(self.mode)),colorize=tint)
+        if Int(self.kind) == GRAYSCALE:
+            return PixelEffect(GRAYSCALE,Int(self.first),enabled=self.enabled,opacity=Int(self.opacity),
+                               mode=BlendMode(Int(self.mode)),gray_mode=GrayMode(Int(self.second)))
         if Int(self.kind) == THRESHOLD:
             var options = ThresholdOptions(Int(self.second)%256,Int(self.second)//256)
             return PixelEffect(THRESHOLD,Int(self.first),enabled=self.enabled,opacity=Int(self.opacity),
@@ -643,6 +657,7 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
         if self._data:
             for entry in self._data.value()[].stack:
                 if (Int(entry.kind) == POSTERIZE or Int(entry.kind) == COLORIZE
+                        or (Int(entry.kind) == GRAYSCALE and entry.second != 0)
                         or (Int(entry.kind) == THRESHOLD and entry.second != 255)
                         or Int(entry.opacity) != FULL_OPACITY
                         or Int(entry.mode) != BlendMode.NORMAL.value):

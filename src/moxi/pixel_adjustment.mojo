@@ -1,8 +1,10 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
+from std.memory import ArcPointer
+from .srgb import LinearSRGB
 from std.collections import List
 from .pixel_effects import (PixelEffect, RGBTable, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, MIXER, TEMPERATURE, LEVELS, CURVES,
                             STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT, COLORIZE, POSTERIZE, MIN_POSTERIZE, MAX_POSTERIZE)
-from .pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD, cross_channel
+from .pixel_color import GRAYSCALE, GrayMode, HUE, SATURATION, THRESHOLD, cross_channel
 from . import pixel_color
 from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
@@ -101,11 +103,13 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var gray_mode: GrayMode
     var threshold: ThresholdOptions
     var colorize: PixelColorize
     var removal: ColorToAlpha
     var temperature: PixelTemperature
     var mixer: PixelMixer
+    var _light: Optional[ArcPointer[LinearSRGB]]
     var _mix_table: Optional[MixerTable]
     var black: Int
     var levels: PixelLevels
@@ -125,7 +129,8 @@ struct PixelAdjustment(Movable):
                  removal: ColorToAlpha = ColorToAlpha(),
                  lookup: List[UInt8] = List[UInt8](),
                  colorize: PixelColorize = PixelColorize(),
-                 threshold: ThresholdOptions = ThresholdOptions()) raises:
+                 threshold: ThresholdOptions = ThresholdOptions(),
+                 gray_mode: GrayMode = GrayMode.LUMA) raises:
         comptime assert COLORIZE == EQUALIZE+1
         comptime assert POSTERIZE == COLOR_TO_ALPHA+1
         if kind == RGB_LOOKUP:
@@ -146,6 +151,12 @@ struct PixelAdjustment(Movable):
         if ((kind == THRESHOLD and not threshold.valid(amount))
                 or (kind != THRESHOLD and threshold != ThresholdOptions())):
             raise Error("Invalid threshold range or channel")
+        if not gray_mode.valid() or (kind != GRAYSCALE and gray_mode != GrayMode.LUMA):
+            raise Error("Invalid grayscale mode")
+        self._light = None
+        if gray_mode == GrayMode.LUMINANCE and amount:
+            self._light = Optional(ArcPointer(LinearSRGB()))
+        self.gray_mode = gray_mode
         self.threshold = threshold
         self.colorize = colorize
         self.removal = removal
@@ -267,7 +278,7 @@ struct PixelAdjustment(Movable):
         if self.kind == MIXER or self.kind == COLORIZE or cross_channel(self.kind):
             var mixed = (((UInt32(self._curve[luma(old)]) << 8) | UInt32(alpha)) if self.kind == COLORIZE
                          else self._mix_table.value().apply(old) if self.kind == MIXER
-                         else pixel_color.apply(self.kind,self.amount,old,self.threshold))
+                         else pixel_color.apply(self.kind,self.amount,old,self.threshold,self.gray_mode,self._light))
             if weight == 255:
                 return mixed
             var faded = UInt32(alpha)
