@@ -886,7 +886,9 @@ struct Studio(Movable):
         return self.active
 
     def cancel(mut self):
-        self.live.cancel()
+        # The next mark takes ownership of its point buffer on commit.
+        # Never let a dot inherit a cancelled stroke's allocation.
+        self.live.cancel(release=True)
         self.active = False
 
     def commit(mut self, filled: Bool = False):

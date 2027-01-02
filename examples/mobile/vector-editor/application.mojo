@@ -3653,7 +3653,6 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.prefix.points:
             self.invalidate_prefix()
         self.studio.cancel()
-        self.studio.live = LiveInk()
 
     def publish_brush_group(mut self, var stage: Studio, var mode: Mirror) -> Bool:
         # Preserve the original live samples until the entire edit fits.

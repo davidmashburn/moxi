@@ -488,10 +488,16 @@ struct LiveInk(ImplicitlyCopyable):
         swap(self, result)
         return result^
 
-    def cancel(mut self):
-        self.samples.clear()
-        self.points.clear()
-        self.quads.clear()
+    def cancel(mut self, *, release: Bool = False):
+        """Keep reserved storage for reuse unless the owner discards it."""
+        if release:
+            self.samples = List[InkSample]()
+            self.points = List[InkVertex]()
+            self.quads = List[InkQuad]()
+        else:
+            self.samples.clear()
+            self.points.clear()
+            self.quads.clear()
         self.clear_predictions()
         self.state = InkState.CANCELLED
         self.last_geometry_updates = 0
