@@ -14,11 +14,15 @@ shape_path(kind: ShapeKind, x0: Float64, y0: Float64,
            x1: Float64, y1: Float64, constrained: Bool = False,
            corner_radius: Float64 = 0, ellipse_segments: Int = 8,
            star_points: Int = 5, inner_ratio: Float64 = 0.5,
-           polygon_sides: Int = 6) raises -> BezierPath
+           polygon_sides: Int = 6, spoke_twist: Float64 = 0,
+           roundness: Float64 = 0) raises -> BezierPath
 ```
 
 Kinds are `RECTANGLE`, `ROUNDED_RECTANGLE`, `ELLIPSE`, `STAR`, `POLYGON`. Coordinates must be
-finite within +/-1e12. Inverted drags normalize. Aspect constraint expands the
+finite within +/-1e12, including the resulting Bézier handles. A rounded
+shape can place a handle outside its drag rectangle. If it crosses the
+coordinate limit the entire drag fails, preserving the requested curvature
+on every successful drag. Inverted drags normalize. Aspect constraint expands the
 shorter dimension, keeping the first point fixed; a zero delta chooses the
 positive direction. Zero area returns an empty path. The host should impose its
 own screen-space minimum drag before committing. Options reject before any
@@ -28,10 +32,22 @@ Rounded radius is explicit in world units and clamps to half the shorter side;
 zero gives a rectangle. `ellipse_segments` is 4..64, a multiple of four, and is
 the total circular subdivision shared across four rounded corners. Polygons use 3..64 sides on the bounding ellipse, starting at the top. Stars have
 3..64 tips and alternating outer/inner radial nodes, starting at the top;
-`inner_ratio` is (0,1]. A square drag gives a regular star. The drag rectangle
+`inner_ratio` is (0,1]. A square drag with zero twist gives a regular star. The drag rectangle
 bounds its outer ellipse; the star's tight bounds may be smaller. Creation has
 at most 128 knots. The resulting path retains normal future node capacity;
 splitting even a 128-knot star and undoing the split is verified.
+
+For stars, `spoke_twist` moves just the inner nodes by a fraction of the
+half-angle between tips, from −0.9 to 0.9. Positive values move clockwise
+on screen. Each valley stays between the same pair of tips.
+
+For stars and polygons, `roundness` ranges from 0 (lines) to 1 (full
+ellipse tangents). Each knot stays in place. On each side, scale its
+ellipse tangent by `roundness * 4/3 * tan(angle/4)` using that edge’s
+angular span in radians. The two spans differ on a twisted star. At full
+roundness a polygon approximates its circumscribed ellipse with one cubic
+per side. Three sides give the largest radial error, about 0.15% of the
+larger radius. For dimensional work use Ellipse instead.
 
 Use baked cubics rather than sampled straight author geometry. On a 200x100
 oval, independent implicit-ellipse checks and the tangent-matched arc error

@@ -98,7 +98,75 @@ def sampled_ellipse(samples: Int) raises -> BezierPath:
     return path^
 
 
+def turning_stars() raises:
+    # Unequal radii and reversed drags expose tangent errors hidden by a circle.
+    for count in range(3,65):
+        var regular = shape_path(ShapeKind.STAR,-100,-40,100,40,star_points=count)
+        for amount in [-0.9,-0.5,0.0,0.5,0.9]:
+            var star = shape_path(ShapeKind.STAR,100,40,-100,-40,star_points=count,
+                                  inner_ratio=0.05,spoke_twist=amount,roundness=1)
+            assert_true(star.closed and star.count() == 2*count)
+            var frame = encode_bezier(star)
+            assert_equal(encode_bezier(decode_bezier(frame)),frame)
+            for i in range(star.count()):
+                var knot = star.knot(i)
+                assert_true(knot.outgoing == BezierKind.CUBIC)
+                if i%2 == 0:
+                    near(knot.x,regular.knot(i).x,0)
+                    near(knot.y,regular.knot(i).y,0)
+                else:
+                    var angle = PI*(Float64(i)+amount)/Float64(count)
+                    near(knot.x,5*sin(angle))
+                    near(knot.y,-2*cos(angle))
+                var x = knot.x/100
+                var y = knot.y/40
+                near((knot.out_x-knot.x)*x/100+(knot.out_y-knot.y)*y/40,0)
+                near((knot.in_x-knot.x)*x/100+(knot.in_y-knot.y)*y/40,0)
+                # Each segment, including the closing one, turns forward.
+                var edge = star.segment(i)
+                for j in range(1,17):
+                    var p = edge.at(Float64(j)/16)
+                    assert_true(x*p.y/40-y*p.x/100 > 0)
+                    x = p.x/100
+                    y = p.y/40
+        var polygon = shape_path(ShapeKind.POLYGON,-100,-40,100,40,polygon_sides=count,
+                                 spoke_twist=0.9,roundness=1)
+        assert_equal(polygon.count(),count)
+        near(radial_error(polygon,InkBounds(-100,-40,100,40),128),arc_error(count),1e-6)
+    var half = shape_path(ShapeKind.STAR,0,0,200,80,star_points=4,spoke_twist=0.5,roundness=0.5)
+    near(half.knot(0).out_x,100+100*(2.0/3.0)*tan(3*PI/32))
+    near(half.knot(0).in_x,100-100*(2.0/3.0)*tan(PI/32))
+    var sharp = shape_path(ShapeKind.STAR,0,0,200,80,star_points=4,spoke_twist=0.5)
+    for i in range(sharp.count()):
+        assert_true(sharp.knot(i) == BezierKnot.anchor(half.knot(i).x,half.knot(i).y))
+    # Keep the author coordinate limit on handles as well as anchors.
+    # A full-radius triangular arc needs controls beyond the drag box.
+    var huge = shape_path(ShapeKind.POLYGON,-7e11,-7e11,7e11,7e11,polygon_sides=3,roundness=1)
+    assert_equal(huge.count(),3)
+    var outside = False
+    try:
+        _ = shape_path(ShapeKind.POLYGON,-1e12,-1e12,1e12,1e12,polygon_sides=3,roundness=1)
+    except:
+        outside = True
+    assert_true(outside)
+    for bad in [-0.91,0.91,-1.0,1.0]:
+        var rejected = False
+        try:
+            _ = shape_path(ShapeKind.STAR,0,0,0,0,spoke_twist=bad)
+        except:
+            rejected = True
+        assert_true(rejected)
+    for bad in [-0.01,1.01]:
+        var rejected = False
+        try:
+            _ = shape_path(ShapeKind.POLYGON,0,0,0,0,roundness=bad)
+        except:
+            rejected = True
+        assert_true(rejected)
+
+
 def contracts() raises:
+    turning_stars()
     var normal = shape_drag_bounds(20,30,230,210)
     for k in [ShapeKind.RECTANGLE,ShapeKind.ROUNDED_RECTANGLE,ShapeKind.ELLIPSE,ShapeKind.STAR,ShapeKind.POLYGON]:
         var path = shape_path(k,20,30,230,210,corner_radius=35)

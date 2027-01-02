@@ -10,6 +10,7 @@ from .visibility import InkBounds
 
 comptime SHAPE_MAX_ELLIPSE_SEGMENTS = 64
 comptime SHAPE_MAX_STAR_POINTS = 64
+comptime MAX_SPOKE_TWIST = 0.9
 comptime _PI = 3.1415926535897932384626433832795
 
 
@@ -91,14 +92,18 @@ def _corner(mut path: BezierPath, cx: Float64, cy: Float64, radius: Float64,
 def shape_path(kind: ShapeKind, x0: Float64, y0: Float64, x1: Float64, y1: Float64,
                constrained: Bool = False, corner_radius: Float64 = 0,
                ellipse_segments: Int = 8, star_points: Int = 5,
-               inner_ratio: Float64 = 0.5, polygon_sides: Int = 6) raises -> BezierPath:
+               inner_ratio: Float64 = 0.5, polygon_sides: Int = 6,
+               spoke_twist: Float64 = 0, roundness: Float64 = 0) raises -> BezierPath:
     """New closed editable shape, or empty for zero area. No input is mutated.
 
     Bounds are the drag's outer ellipse for stars and polygons; their tight node bounds may
     be smaller. Stars start at top, have alternating outer/inner radial nodes,
-    and are regular when the drag is square. Rounded radius clamps to half the
-    shorter dimension. ellipse_segments (4..64, multiple of four) is the total
-    circle subdivision, shared by ellipses and all four rounded corners.
+    with spoke_twist moving only the inner nodes toward the next (+) or
+    previous (-) outer tip. Roundness scales the ellipse tangent handles
+    of stars and polygons from straight (0) to full (1). Rounded rectangle
+    radius clamps to half the shorter dimension. ellipse_segments (4..64,
+    multiple of four) is the total circle subdivision, shared by ellipses
+    and all four rounded corners.
     Invalid options reject even on an empty drag, with no partially returned path.
     """
     if (kind != ShapeKind.RECTANGLE and kind != ShapeKind.ROUNDED_RECTANGLE
@@ -108,7 +113,9 @@ def shape_path(kind: ShapeKind, x0: Float64, y0: Float64, x1: Float64, y1: Float
             or ellipse_segments%4 != 0 or star_points < 3 or star_points > SHAPE_MAX_STAR_POINTS
             or polygon_sides < 3 or polygon_sides > SHAPE_MAX_STAR_POINTS
             or not isfinite(corner_radius) or corner_radius < 0 or corner_radius > 1e12
-            or not isfinite(inner_ratio) or inner_ratio <= 0 or inner_ratio > 1):
+            or not isfinite(inner_ratio) or inner_ratio <= 0 or inner_ratio > 1
+            or not isfinite(spoke_twist) or abs(spoke_twist) > MAX_SPOKE_TWIST
+            or not isfinite(roundness) or roundness < 0 or roundness > 1):
         raise Error('Invalid shape options')
     var box = shape_drag_bounds(x0,y0,x1,y1,constrained)
     # Construction is capped by the options; retain normal future node-edit
@@ -167,25 +174,49 @@ def shape_path(kind: ShapeKind, x0: Float64, y0: Float64, x1: Float64, y1: Float
     else:
         # A polygon has the same vertices as the outer tips of a star.
         var count = polygon_sides if kind == ShapeKind.POLYGON else star_points
+        var step = _PI/Float64(count)
+        var twist = step*spoke_twist if kind == ShapeKind.STAR else 0.0
+        var forward: Float64 = 0
+        var back: Float64 = 0
+        if roundness != 0:
+            # Each edge spans at most 120 degrees. Its two controls stay
+            # inside that angular sector, even for deep, skewed stars.
+            var span = 2*step if kind == ShapeKind.POLYGON else step
+            forward = roundness*(4.0/3.0)*tan((span+twist)/4)
+            back = roundness*(4.0/3.0)*tan((span-twist)/4)
         for i in range(2*count):
             if kind == ShapeKind.POLYGON and i%2 != 0:
                 continue
             var angle = -_PI/2+_PI*Float64(i)/Float64(count)
+            var shifted = i%2 != 0 and twist != 0
+            if shifted:
+                angle += twist
             var r = 1.0 if i%2 == 0 else inner_ratio
-            var x = cx+rx*r*cos(angle)
-            var y = cy+ry*r*sin(angle)
+            var ux: Float64 = 0
+            var uy: Float64 = 0
             if i == 0:
-                x = cx
-                y = box.y0
-            elif i == count:
-                x = cx
-                y = cy+ry*r
-            elif 2*i == count:
-                x = cx+rx*r
-                y = cy
-            elif 2*i == 3*count:
-                x = cx-rx*r
-                y = cy
-            path.append_line(x,y)
+                uy = -1
+            elif not shifted and i == count:
+                uy = 1
+            elif not shifted and 2*i == count:
+                ux = 1
+            elif not shifted and 2*i == 3*count:
+                ux = -1
+            else:
+                ux = cos(angle)
+                uy = sin(angle)
+            var x = cx+rx*r*ux
+            var y = box.y0 if i == 0 else cy+ry*r*uy
+            if roundness != 0:
+                # Scale the unit tangent along both ellipse axes, using
+                # the angular gap on each side of this knot independently.
+                var tx = -rx*r*uy
+                var ty = ry*r*ux
+                var incoming = back if i%2 == 0 else forward
+                var outgoing = forward if i%2 == 0 else back
+                path.append_knot(BezierKnot(x,y,x-tx*incoming,y-ty*incoming,
+                                            x+tx*outgoing,y+ty*outgoing,BezierKind.CUBIC))
+            else:
+                path.append_line(x,y)
     path.set_closed(True)
     return path^
