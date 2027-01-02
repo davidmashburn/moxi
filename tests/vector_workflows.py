@@ -9269,6 +9269,34 @@ def exercise(page, args):
             assert b"Shade &amp; ink" in archive.read("stack.xml")
         return payload
 
+    # Exercise both passes of the OpenRaster encoder beyond the deflate
+    # window. Keep hidden RGB in the source and clear it in the composite.
+    import openraster_fixtures as raster
+    from png_lines_validate import unfilter, UP
+    wide_w, wide_h = 8193, 18
+    wide_stack = raster.STACK.replace(b'w="97" h="81"',b'w="8193" h="18"')
+    wide_row = b"".join(bytes((i%256,255-i%256,37,255 if i%7 else 0)) for i in range(wide_w))
+    wide_header = struct.pack(">IIBBBBB",wide_w,wide_h,8,6,0,0,0)
+    wide_source = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",wide_header)
+                   +png_chunk(b"IDAT",zlib.compress((b"\0"+wide_row)*wide_h))+png_chunk(b"IEND"))
+    choose_ora(raster.archive([raster.MIME,("stack.xml",wide_stack),("data/c.png",wide_source),
+                               *raster.LAYERS[1:],*raster.PREVIEWS]))
+    wide_archive = save_ora()
+    with zipfile.ZipFile(io.BytesIO(wide_archive)) as archive:
+        paper = ET.fromstring(archive.read("stack.xml")).find("./stack/layer[@name='Paper']")
+        for member in (paper.get("src"),"mergedimage.png"):
+            packed = archive.read(member)
+            pixels, filters = unfilter(packed,wide_w,wide_h)
+            assert UP in filters and len(packed) < wide_w*wide_h
+            expected = bytearray(wide_row)
+            if member == "mergedimage.png":
+                for offset in range(0,len(expected),7*4):
+                    expected[offset:offset+4] = bytes(4)
+            assert pixels == expected*wide_h
+    choose_ora(wide_archive)
+    assert save_ora() == wide_archive
+    print("Passed wide OpenRaster export, hidden RGB, merged preview and byte-stable reopen")
+
     choose_ora(ora)
     expect_red((396,340,108,114),(650,340,229,231))
     page.set_viewport_size(dict(width=320,height=640))

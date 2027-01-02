@@ -1137,9 +1137,8 @@ previews. It leaves the recovery journal unchanged.
 Both versions took 513 calls per layer. Each call handles up to 8,192
 uncompressed bytes. The writer samples a block for vertical matches
 before searching it in detail. The extra history holds one RGBA row
-plus its filter byte, up to 32,765 bytes. A single row or an image
-wider than 8,191 pixels uses no extra row buffer. Those widths still
-support horizontal runs.
+plus its filter byte, up to 32,765 bytes. Wider images use a different
+approach described below.
 
 These are median elapsed times over ten processes per build, alternating
 which binary ran first on an Apple M4 with macOS 27.3 and Mojo 1.1.0.
@@ -1153,7 +1152,45 @@ Build `tests/vector_editor/png_lines_bench.mojo` twice with
 at `74adea4b` and once with the updated sources. Each line reports the
 case, PNG byte count, call count and elapsed nanoseconds. The separate
 `png_lines_check.mojo` and `png_lines_validate.py` checks in
-`scripts/test_vector_editor.sh` compare decoded pixels at 20 widths.
+`scripts/test_vector_editor.sh` compare decoded pixels at 24 widths.
+
+## Wide PNG rows in SVG and OpenRaster
+
+A 16,384 × 64 layer of random vertical stripes took 103,851 bytes to
+export, down from 4,203,153. Each row is too wide for a deflate
+back-reference to the previous row. [PNG Up](https://www.w3.org/TR/png-3/) (section 9.2)
+instead records how much each channel changes from the row above.
+Identical rows give long runs of zeros. A diagonal gray ramp also
+produces long runs because each channel changes by the same amount.
+
+For widths from 8,192 through 32,768 pixels, the writer keeps one
+unfiltered RGBA row, at most 128 KiB. It never holds both that row and
+the narrow-image deflate history. At the start of a row the writer
+compares adjacent values before and after filtering, using up to 128
+pixels available in the current block. It switches to Up when the
+number of extra equal pairs exceeds one sixteenth of the sample.
+A prefix can misrepresent the rest of a row, so a mixed image can
+grow. A single row or a width above 32,768 skips this buffer.
+
+| Synthetic layer | Before (bytes) | After (bytes) | Before (ms) | After (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Solid | 38,903 | 38,903 | 42.3 | 48.5 |
+| Gray ramp, eight pixels per shade | 656,207 | 48,427 | 48.8 | 49.7 |
+| Random vertical stripes | 4,203,153 | 103,851 | 65.3 | 49.2 |
+| Diagonal gray bands | 4,203,153 | 103,922 | 68.8 | 48.7 |
+| Random RGBA noise | 4,203,153 | 4,203,153 | 65.0 | 68.2 |
+| Alternating solid and noisy rows | 2,125,029 | 2,125,029 | 54.6 | 59.5 |
+
+Both builds took 513 calls per layer. These are medians from ten
+alternating pairs on an Apple M4 under concurrent load. Maintaining
+the row adds work even when the output stays the same size. Wall
+times varied considerably across runs. These measurements cover PNG
+encoding only and do not predict iPad latency or archive size.
+
+Use the benchmark above with `--wide`, building the same benchmark
+against `src` at `6ae8f7c2` and the updated sources. The cropped
+fixtures check all four channels across block boundaries, including
+hidden RGB retained in editable layers and cleared in projections.
 
 ## Bitmap previews at low zoom
 
