@@ -264,6 +264,36 @@ def ranges() raises:
         assert rejected
 
 
+def sample_curves():
+    var spec = curves.PixelCurves()
+    var sample = UInt32(0x20408001)
+    assert spec.pick(levels.RED,sample) == 1 and spec.red.x(1) == 32
+    assert spec.pick(levels.GREEN,sample) == 1 and spec.green.x(1) == 64
+    assert spec.pick(levels.BLUE,sample) == 1 and spec.blue.x(1) == 128
+    assert spec.pick(levels.RGB,sample) == 1 and spec.rgb.x(1) == 128
+    assert spec.red.drag(1,32,200)
+    assert spec.rgb.drag(1,128,64)
+    spec.rgb.smooth = False
+    assert spec.pick(levels.RGB,sample) == 2
+    assert spec.rgb.x(2) == 200 and spec.rgb.y(2) == 172
+    var saved = spec
+    assert spec.pick(levels.RED,sample) == 1 and spec.red.y(1) == 200
+    assert spec.pick(levels.RED,0x000000FF) == 0
+    assert spec.pick(levels.GREEN,0xFFFFFFFF) == 2
+    assert spec.pick(levels.BLUE,0xDEABCD00) == -1
+    assert spec.pick(-1,sample) == -1 and spec.pick(levels.CHANNELS,sample) == -1
+    assert spec == saved
+    for i in range(1,curves.MAX_POINTS-2):
+        assert spec.red.add(i,i) == i
+    saved = spec
+    assert spec.pick(levels.RED,0xCC0000FF) == -1
+    assert spec.pick(levels.RED,sample) == curves.MAX_POINTS-2 and spec == saved
+    var half = curves.PixelCurves()
+    half.blue.smooth = False
+    assert half.blue.add(128,63) == 1
+    assert half.pick(levels.RGB,0x090440FF) == 1 and half.rgb.x(1) == 32
+
+
 def tone_curves() raises:
     var channel = curves.ToneCurve()
     for x in range(256):
@@ -391,6 +421,7 @@ def distributions() raises:
 
 def main() raises:
     distributions()
+    sample_curves()
     tone_curves()
     ranges()
     colors()

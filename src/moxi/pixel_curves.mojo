@@ -1,6 +1,6 @@
 """Interactive curves for encoded 8-bit color. Sample once per preview."""
 from std.utils import StaticTuple
-from .pixel_levels import RED, GREEN, BLUE, CHANNELS
+from .pixel_levels import RGB, RED, GREEN, BLUE, CHANNELS
 
 
 comptime MAX_POINTS = 17
@@ -147,6 +147,28 @@ struct PixelCurves(ImplicitlyCopyable, Equatable):
             self.blue = curve
         else:
             self.rgb = curve
+
+    def pick(mut self, channel: Int, rgba: UInt32) -> Int:
+        """Select or insert a point at the sampled input. Failure leaves the curve intact."""
+        if not 0 <= channel < CHANNELS or (rgba & 255) == 0:
+            return -1
+        var r = Int(rgba >> 24)
+        var g = Int((rgba >> 16) & 255)
+        var b = Int((rgba >> 8) & 255)
+        var x = r if channel == RED else g if channel == GREEN else b
+        if channel == RGB:
+            # The master sees the brightest component after per-channel
+            # mapping. Snap that input to the nearest editable byte.
+            var peak = max(self.red.map(Float64(r)),max(self.green.map(Float64(g)),self.blue.map(Float64(b))))
+            x = Int(peak+0.5+1e-9)
+        var curve = self[channel]
+        for i in range(len(curve)):
+            if curve.x(i) == x:
+                return i
+        var index = curve.add(x,Int(curve.map(Float64(x))+0.5+1e-9))
+        if index >= 0:
+            self[channel] = curve
+        return index
 
     def append_curves(self, mut table: List[Int]):
         """As with Levels, compose the individual channels before master RGB."""
