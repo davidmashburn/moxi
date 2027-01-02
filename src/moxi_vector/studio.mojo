@@ -989,7 +989,7 @@ struct Studio(Movable):
                 or (plane.mask.present() and plane.mask != source.mask)
                 or charge > self.pixel_budget-self.pixel_bytes()):
             raise Error("Invalid or oversized pixel copy")
-        plane.adopt_initial(self.pixel_budget)
+        plane.adopt_initial(self.pixel_budget,shared_base=True)
         if source.mask.present() and not plane.mask.present():
             plane.install_mask(source.mask)
         plane.install_effects(source.effects)

@@ -733,9 +733,9 @@ working copy until commit.
 
 After the first edit on a layer, a stroke that changes 65 to 256 tiles
 can store differences for up to 256 changed pixels per occupied tile.
-A tile with more changes keeps its previous version. The cap limits
-how many tiles Undo and Redo have to reconstruct. Longer strokes
-keep whole versions throughout.
+A tile with more changes normally keeps its previous version. The
+cap limits how many tiles Undo and Redo reconstruct from sparse data.
+[Reversible RGB edits](#inverting-a-4k-image) have a separate format.
 
 Build `tests/vector_editor/pixel_stroke_history_check.mojo` with the
 same flags and `-I examples/mobile/vector-editor`. Run it with
@@ -868,6 +868,33 @@ by the chosen percentage. Threshold stores both inclusive endpoints
 and the channel to test. The default is luma with an upper endpoint
 of 255. A selection still needs a pixel patch, even if it reaches
 every tile.
+
+### Inverting a 4K image
+
+For edits spanning more than 64 tiles, Ink checks whether the same RGB
+bits flipped on every visible pixel of a tile. A four-byte difference
+then works in both directions. The check includes every byte, so a
+changed alpha or hidden color disqualifies that tile. The first edit
+of a duplicated layer keeps its original shared buffers. This format
+only affects memory. The recovery file still uses the same commands.
+
+At 3840 × 2160, **Invert RGB** needs 2,040 working tiles in addition to
+the image. After Apply, the 64 MiB pixel budget has room for another
+full preview. Each inversion adds 8,160 bytes of history payload.
+Undo and Redo rebuild one 16 KiB tile at a time. A typical brightness
+change needs many different RGB differences and still keeps whole tiles.
+
+Build `tests/vector_editor/pixel_invert_bench.mojo` with
+`mojo build -j 2 -D ASSERT=all -I src`. These are medians of 12 paired
+Apple M4 runs against `fb890fe9` with alternating build order. Each
+process edits a fresh gradient per case and averages six Undo/Redo
+pairs. Times exclude rendering and file I/O. Payload excludes history
+metadata, tile indexes and allocator overhead.
+
+| Change | Added history bytes | Publish ms | Undo + Redo ms |
+| --- | ---: | ---: | ---: |
+| Invert RGB | 33,423,360 → 8,160 | 1.14 → 4.34 | 0.24 → 5.64 |
+| Brightness +10 | 33,423,360 → 33,423,360 | 0.85 → 0.87 | 0.24 → 0.25 |
 
 ### Removing a paper color from a 4K scan
 

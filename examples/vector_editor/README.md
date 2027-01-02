@@ -1087,8 +1087,14 @@ formats keep whole tiles.
 For [long strokes](performance.md#long-thin-strokes) that change 65 to
 256 tiles, Ink can still keep differences on tiles where up to 256
 pixels changed. A one-pixel line across 256 solid tiles can add as
-little as 1,792 bytes to Undo. Changing more than 256 tiles in one
-stroke keeps whole versions for the entire stroke.
+little as 1,792 bytes to Undo. Longer strokes normally keep whole tiles.
+
+For changes spanning more than 64 tiles, Ink can also store a
+[reversible RGB change](performance.md#inverting-a-4k-image) in four
+bytes per tile. For example, apply **Invert RGB** twice to an imported
+3840 × 2160 photograph, then apply **Grayscale**. All three edits fit
+in one drawing with no other pixel data. The first edit on a duplicated
+layer still keeps the original tiles so Undo can restore shared storage.
 
 Saving a copy can free room for edits when history occupies most of the
 budget. Older versions of Ink may run out of room replaying a long history.

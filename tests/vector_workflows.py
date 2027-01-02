@@ -9486,6 +9486,30 @@ def exercise(page, args):
             return true;
         }""",arg=effect,timeout=30000)
 
+    # One whole 4K edit used to leave just 16 tiles for the next preview.
+    # Reverse the inversion and apply an unrelated edit in the same layer.
+    click("Pixel brush","Adjust","Invert RGB")
+    expect(button("Apply")).to_be_enabled(timeout=30000)
+    check_gradient()
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled(timeout=30000)
+    click("Adjust","Grayscale")
+    expect(button("Apply")).to_be_enabled(timeout=30000)
+    check_luma_edit("Grayscale")
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled(timeout=30000)
+    reload(timeout=30000)
+    check_luma_edit("Grayscale")
+    click("Undo")
+    check_gradient()
+    click("Undo")
+    check_gradient(inverted=True)
+    click("Undo")
+    check_gradient()
+    click("Redo","Redo","Redo")
+    check_luma_edit("Grayscale")
+    print("Passed consecutive 4K inversions and Grayscale, reload and three-step history")
+
     for effect in ("Colorize","Grayscale","Threshold"):
         load(PAIR)
         click("Layers, layer 1")

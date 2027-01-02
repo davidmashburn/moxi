@@ -55,7 +55,7 @@ comptime _Tile = ArcPointer[List[UInt8]]
 
 
 # Limit both pen-up work and the number of tiles reconstructed on undo.
-# For longer strokes only pack tiles with up to four rows' worth of changes.
+# Longer strokes can still pack sparse changes or a uniform RGB operation.
 comptime _COMPACT_TILES = 64
 comptime _SPARSE_TILES = 256
 comptime _SPARSE_PIXELS = 4*TILE_SIDE
@@ -401,8 +401,54 @@ def _toggle_row(mut dest: List[UInt8], source: List[UInt8], delta: List[UInt8],
         mask >>= 4
 
 
+# Shorter than the smallest row record (three header bytes and a pixel).
+# Each visible sample toggles the same RGB bits. Alpha selects the same
+# pixels in either direction, including on partially occupied edge tiles.
+comptime _RGB_BYTES = 4
+
+
+def _rgb_block(source: List[UInt8], offset: Int, word: UInt32) -> SIMD[DType.uint8,16]:
+    var alpha = bitcast[DType.uint32,1](SIMD[DType.uint8,4](0,0,0,255))
+    var data = source.unsafe_ptr().unsafe_load[width=16](offset)
+    var pixels = bitcast[DType.uint32,4](data)
+    var visible = (pixels & alpha).ne(0)
+    return bitcast[DType.uint8,16](pixels ^ visible.select(SIMD[DType.uint32,4](word),0))
+
+
+def _rgb_difference(old: List[UInt8], new: List[UInt8]) -> List[UInt8]:
+    assert len(old) == TILE_BYTES and len(new) == TILE_BYTES
+    # Guess from the first visible pixel, then verify every byte. Neither
+    # the touched rows nor the command that produced them affect the fit.
+    var first = 0
+    while first < TILE_BYTES and not old[first+3]:
+        first += 4
+    if first == TILE_BYTES or old[first+3] != new[first+3]:
+        return List[UInt8]()
+    var diff = old.unsafe_ptr().unsafe_load[width=4](first) ^ new.unsafe_ptr().unsafe_load[width=4](first)
+    var word = bitcast[DType.uint32,1](diff)
+    if not word:
+        return List[UInt8]()
+    for base in range(0,TILE_BYTES,128):
+        var mismatch = SIMD[DType.uint8,16](0)
+        comptime for i in range(8):
+            var offset = base+16*i
+            mismatch |= _rgb_block(old,offset,word) ^ new.unsafe_ptr().unsafe_load[width=16](offset)
+        if mismatch.reduce_or():
+            return List[UInt8]()
+    var delta = List[UInt8](length=_RGB_BYTES,fill=0)
+    delta.unsafe_ptr().unsafe_store[width=4](0,diff)
+    return delta^
+
+
 def _toggle(source: List[UInt8], delta: List[UInt8]) -> _Tile:
     # A duplicate can still own the source. Only mutate a private copy.
+    if len(delta) == _RGB_BYTES:
+        assert len(source) == TILE_BYTES
+        var word = bitcast[DType.uint32,1](delta.unsafe_ptr().unsafe_load[width=4](0))
+        var restored = List[UInt8](length=TILE_BYTES,fill=0)
+        for offset in range(0,TILE_BYTES,16):
+            restored.unsafe_ptr().unsafe_store[width=16](offset,_rgb_block(source,offset,word))
+        return _Tile(restored^)
     var result = source.copy()
     if len(delta) == _MASKED_BYTES:
         _components[False,1,True](result,source,delta)
@@ -510,6 +556,7 @@ struct PixelPlane(Movable):
     var _edit_limit: Int
     var _buffers: Int
     var _delta_bytes: Int
+    var _shared_base: Bool
     var _tiles: Dict[Int, _Tile]
     var _pending: List[_Change]
     var _index: Dict[Int, Int]
@@ -537,6 +584,7 @@ struct PixelPlane(Movable):
         self._edit_limit = self._limit
         self._buffers = 0
         self._delta_bytes = 0
+        self._shared_base = False
         self._tiles = Dict[Int, _Tile]()
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
@@ -607,6 +655,7 @@ struct PixelPlane(Movable):
         result.mask = self.mask
         result._buffers = len(self._tiles)
         result._tiles = self._tiles.copy()
+        result._shared_base = True
         return result^
 
     def tile_mask(self, key: Int, selection: PixelMarquee, mut mask: List[UInt8]) raises -> Bool:
@@ -1266,7 +1315,8 @@ struct PixelPlane(Movable):
             todo &= todo-1
             _store(pending,offset+i*4,scratch[i])
 
-    def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False, pack: Bool = False):
+    def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False,
+                  pack: Bool = False, pack_rgb: Bool = False):
         # A compact difference works in either direction. Whole versions
         # move between the two directories without copying any samples.
         if len(changes) > PROJECTION_CHANGES:
@@ -1284,10 +1334,14 @@ struct PixelPlane(Movable):
                 continue
             swap(incoming,change.data)
             if len(incoming[]):
-                if pack and len(change.data[]):
-                    var delta = _difference(
-                        change.data[],incoming[],change.rows,len(changes) > _COMPACT_TILES
-                    )
+                if (pack or pack_rgb) and len(change.data[]):
+                    var delta = List[UInt8]()
+                    if pack_rgb:
+                        delta = _rgb_difference(change.data[],incoming[])
+                    if pack and not len(delta):
+                        delta = _difference(
+                            change.data[],incoming[],change.rows,len(changes) > _COMPACT_TILES
+                        )
                     if len(delta):
                         self._buffers -= 1
                         self._delta_bytes += len(delta)
@@ -1331,10 +1385,11 @@ struct PixelPlane(Movable):
 
     def _publish(mut self, var changes: List[_Version], from_preview: Bool):
         self.discard_redo()
-        # Keep the first edit on a history-free base as a pointer swap:
-        # undo can restore the original shared tiles of a duplicate. Decide
-        # on the target here so staged replay and live edits agree.
-        self._exchange(changes,from_preview,pack=self._cursor > 0 and len(changes) <= _SPARSE_TILES)
+        # Undo of a duplicate's first edit must restore its shared tiles.
+        # Decide on the target so staged replay and live edits agree.
+        var pack = self._cursor > 0 and len(changes) <= _SPARSE_TILES
+        var rgb = len(changes) > _COMPACT_TILES and (self._cursor > 0 or not self._shared_base)
+        self._exchange(changes,from_preview,pack=pack,pack_rgb=rgb)
         self._history.append(changes^)
         self._cursor += 1
 
@@ -1564,12 +1619,13 @@ struct PixelPlane(Movable):
         ref tile = self._tiles[key][]
         return _compare_row[False](tile,tile,row,colors)
 
-    def adopt_initial(mut self, budget: Int) raises:
+    def adopt_initial(mut self, budget: Int, shared_base: Bool = False) raises:
         """Transfer a finished, history-free plane into a new budget domain."""
         if self._editing or len(self._history) or self.payload_bytes() > budget:
             raise Error("Cannot adopt unfinished or oversized pixel layer")
         self._limit = budget
         self._edit_limit = budget
+        self._shared_base = shared_base
 
     def install_initial(mut self) raises:
         """Append disjoint, nonempty tiles to a history-free document prefix."""
