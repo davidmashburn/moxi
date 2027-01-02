@@ -22,7 +22,7 @@ from moxi_vector.studio import MAX_PATH_KNOTS
 from moxi_vector.guide import PathMeasure
 from moxi_vector.fill import fill_valid
 from moxi_vector.tilt import TiltNib, TiltState, tilt_nib
-from moxi_vector.paint_match import Attribute, PaintReference
+from moxi_vector.paint_match import Attribute, MatchSet, PaintReference
 import match_panel as match_ui
 from moxi_vector.drawing_extent import DrawingExtent
 from moxi_vector.same_paint import SamePaintScan
@@ -603,6 +603,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     var tracing: Optional[TraceCopy]
     var match_tolerance: Int
     var match_weight_steps: Int
+    var combination: Optional[MatchSet]
     var choosing_match: Bool
     var matching: Optional[SamePaintScan]
     var opacity_draft: Int
@@ -716,6 +717,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         self.width_draft = None
         self.tracing = None
         self.match_tolerance = 0
+        self.combination = None
         self.match_weight_steps = 0
         self.choosing_match = False
         self.matching = None
@@ -1579,7 +1581,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return keep_loading or selecting or exporting or self.pending_total > 0
         if self.choosing_match and self.selected_slot() >= 0:
             match_ui.controls(PaintReference(self.studio,self.selected_slot()),self.match_tolerance,self.match_weight_steps,
-                              left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
+                              self.combination,left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.nodes.selected:
@@ -3864,15 +3866,16 @@ struct App(h.HostedApp, docs.HostedDocuments):
         journal.erase(slots)
         return True
 
-    def begin_match(mut self, attr: Attribute):
+    def begin_match(mut self, properties: MatchSet):
         var slot = self.selected_slot()
         if slot < 0 or not self.studio.can_touch(slot):
             return
         try:
-            self.matching = SamePaintScan.from_slot(
-                self.studio, slot, attr, self.layer_epoch, tolerance=self.match_tolerance,
-                weight_steps=self.match_weight_steps if attr == Attribute.WEIGHT else 0
+            self.matching = SamePaintScan.from_properties(
+                self.studio, slot, properties, self.layer_epoch, tolerance=self.match_tolerance,
+                weight_steps=self.match_weight_steps if properties.has(Attribute.WEIGHT) else 0
             )
+            self.choosing_match = False
         except:
             self.status = "Choose a different property"
 
@@ -5198,6 +5201,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.open_transform()
             return
         if id == SELECT_SAME:
+            self.combination = None
             self.match_weight_steps = 0
             self.match_tolerance = 0
             self.choosing_match = self.studio.can_touch(self.selected_slot())
@@ -6505,8 +6509,20 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.choosing_match:
             if kind == h.ACTION or kind == h.SEMANTIC_ACTION:
                 if match_ui.FIRST <= Int(id) <= match_ui.LAST:
-                    self.choosing_match = False
-                    self.begin_match(Attribute(Int(id)-match_ui.FIRST))
+                    var attr = Attribute(Int(id)-match_ui.FIRST)
+                    if self.combination:
+                        self.combination = self.combination.value().toggled(attr)
+                    else:
+                        self.begin_match(MatchSet.single(attr))
+                elif Int(id) == match_ui.COMBINE:
+                    if self.combination:
+                        self.combination = None
+                    else:
+                        self.combination = MatchSet(0)
+                elif Int(id) == match_ui.SELECT and self.combination:
+                    var chosen = self.combination.value()
+                    if chosen.bits:
+                        self.begin_match(chosen)
                 elif Int(id) == match_ui.BACK:
                     self.choosing_match = False
                 else:

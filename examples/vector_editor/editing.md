@@ -498,6 +498,12 @@ In **Edit**, tap a path or select a group with Box or Lasso. Open **Select same*
 
 For example, select one outlined shape and choose **Stroke color** to move every matching border and line together while leaving solid fills of that color alone. Only editable artwork on the active layer participates.
 
+### Match several properties at once
+
+To find thin blue outlines, select one and tap **Select same → Combine**. Tap **Stroke color** and **Stroke weight**, then **Select matches**. Ink checks both properties on each object in a single pass. A thicker blue outline and a thin red line both stay outside the selection.
+
+Tap a highlighted property again to remove it. To include nearby shades and widths, adjust **Tolerance** and **Weight** before selecting matches. Color and opacity share the first slider. **Opacity** always checks the primary color, which is the fill on an outlined shape. **Fill & stroke** still requires an exact match. Tap **Combine** again to clear the choices and return to one-tap selection.
+
 ### Select everything else on this layer
 
 To protect a logo while moving the rest of a drawing, select the logo with **Box** or **Lasso**, then tap **Invert** (**Inv** on narrow screens). Drag inside the new bounds to move the other objects. To keep all blue objects in place, use **Select same → Same RGB** before inverting.

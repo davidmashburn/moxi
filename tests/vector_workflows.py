@@ -11350,7 +11350,57 @@ def exercise(page, args):
     click("Select same")
     expect(button("Stroke weight")).to_be_disabled()
     expect(button("Weight tolerance")).to_have_count(0)
+    click("Back")
     print("Passed independent weight tolerance, boundaries, reset, fixed widths, undo and recovery")
+
+    # Combine tests every property on the same object. The first two
+    # outlines match the color and width. The third needs a wider range
+    # and differs in opacity. The final line matches only the weight.
+    load(shades)
+    initial = export()
+    click("Edit","Box","Select all","Select same","Combine")
+    expect(button("Select matches")).to_be_disabled()
+    click("Stroke color","Stroke color")
+    expect(button("Select matches")).to_be_disabled()
+    click("Same RGB","Combine")
+    expect(button("Select matches")).to_have_count(0)
+    click("Combine")
+    expect(button("Select matches")).to_be_disabled()
+    click("Stroke color","Stroke weight","Raise tolerance","Raise tolerance","Raise tolerance")
+    expect(button("Select matches")).to_be_enabled()
+    capture("combined-stroke")
+    click("Select matches")
+    expect(button("Apply · 2")).to_be_visible()
+    drag(145,205,155,215)
+    moved = export()
+    check_selection_move(initial,moved,6,(0,1))
+    reload()
+    assert export() == moved
+    click("Undo")
+    assert export() == initial
+    load(shades)
+    click("Edit","Box","Select all","Select same","Combine","Stroke weight","Stroke color")
+    page.keyboard.press("Escape")
+    expect(button("Apply · 6")).to_be_visible()
+    click("Select same")
+    expect(button("Select matches")).to_have_count(0)
+    click("Combine","Stroke weight","Stroke color","Raise tolerance","Raise tolerance","Raise tolerance")
+    nib_value("Weight tolerance",4/64)
+    click("Select matches")
+    expect(button("Apply · 3")).to_be_visible()
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    click("Select same","Combine","Stroke","Weight","Opacity","Raise tolerance","Raise tolerance","Raise tolerance")
+    nib_value("Weight tolerance",4/64)
+    for label in ("Combine","Select matches","± Weight","± Stroke","± Opacity","Back"):
+        expect(button(label)).to_be_in_viewport(ratio=1)
+        box = button(label).bounding_box()
+        assert min(box["width"],box["height"]) >= 44
+    capture("combined-compact")
+    click("Select matches")
+    expect(button("Apply · 2")).to_be_visible()
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed combined matching, toggles, cancellation, color, weight, opacity, compact, editing, reload and undo")
 
     # Recolor complete gradients without pulling in similar, unselected paint.
     shaded = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
