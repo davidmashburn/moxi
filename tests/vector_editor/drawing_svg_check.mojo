@@ -60,6 +60,15 @@ struct MemorySource(DrawingSvgSource):
 def wrapped_metadata() raises:
     # Cross every line ending and padding length, even when a single
     # little-endian field straddles a line or the sink only takes a prefix.
+    var invalid: List[String] = ["=AAA","A=AA","AA=A","AB==","AAB=","AAA!","AAA"]
+    for quartet in invalid:
+        var malformed = DrawingSvgDecoder[MemorySource](MemorySource(String(quartet)))
+        var failed = False
+        try:
+            _ = malformed._byte()
+        except:
+            failed = True
+        assert_true(failed)
     var data = List[UInt8]()
     for n in range(257):
         var expected = _base64(data,512)
@@ -78,6 +87,17 @@ def wrapped_metadata() raises:
         assert_equal(stream.sink.text,expected)
         assert_equal(stream.accepted,expected.byte_length())
         assert_equal(stream.accepted,stream.delivered)
+        var chunks: List[Int] = [1,75,76,77,78,8192]
+        for chunk in chunks:
+            var reader = DrawingSvgDecoder[MemorySource](MemorySource(String(expected),chunk))
+            reader.expected_bytes = n
+            for i in range(n):
+                assert_equal(reader._byte(),data[i])
+            assert_equal(reader.raw_index,reader.raw_count)
+            assert_equal(reader.checksum,writer.checksum)
+            if n:
+                reader.verifier.sink.reader.expect("\n")
+            assert_equal(reader.verifier.sink.reader.next(),-1)
         data.append(UInt8((n*179+61)&255))
 
 
@@ -238,8 +258,8 @@ def replace_once(text: String, old: String, replacement: String) raises -> Strin
     return String(String(from_utf8_lossy=bytes[:i]),replacement,
                   String(from_utf8_lossy=bytes[i+old.byte_length():]))
 
-def rejected(text: String, limits: DrawingSvgLimits = DrawingSvgLimits()) raises:
-    var reader = DrawingSvgDecoder[MemorySource](MemorySource(String(text)),limits)
+def rejected(text: String, limits: DrawingSvgLimits = DrawingSvgLimits(), short_limit: Int = 7) raises:
+    var reader = DrawingSvgDecoder[MemorySource](MemorySource(String(text),short_limit),limits)
     var caught = False
     try:
         while not reader.advance(32,4):
@@ -532,6 +552,20 @@ def roundtrips() raises:
     for i in range(max(0,text.byte_length()-20),text.byte_length()):
         rejected(String(from_utf8_lossy=bytes[:i]))
     var metadata_start = index_of(text,'moxi-drawing-v1">\n')+18
+    # The third row follows the 64-byte header, so it can be unpacked
+    # in bulk. Reject padding, non-alphabet bytes and missing newlines.
+    var row = metadata_start+2*77
+    for i in range(row,row+77):
+        var bad = "=" if i%2 else "!"
+        rejected(String(String(from_utf8_lossy=bytes[:i]),bad,
+                        String(from_utf8_lossy=bytes[i+1:])),short_limit=8192)
+    var sizes: List[Int] = [64,75,76,77,78,128,8192]
+    for n in sizes:
+        var full = decoded(text,n)
+        assert_equal(encoded(full.studio),text)
+        rejected(replace_once(text,'opacity="0.73"','opacity="0.74"'),short_limit=n)
+        rejected(text,DrawingSvgLimits(max_file_bytes=len(bytes)-1),n)
+        rejected(String(text,"x"),short_limit=n)
     for i in range(metadata_start,metadata_start+30):
         var copy = List[UInt8](capacity=len(bytes))
         for j in range(len(bytes)):
@@ -901,13 +935,49 @@ def failures() raises:
     print("source/sink/revision/hard caps/failure propagation PASS")
 
 
-def save_benchmark(marks: Int, points: Int) raises:
+def open_benchmark(marks: Int, points: Int) raises:
+    var path = String("moxi-open-",marks,".svg")
+    var start = perf_counter_ns()
+    var reader = DrawingSvgDecoder[FileSource](FileSource(path^))
+    var projection_ns = 0
+    var done = False
+    while not done:
+        var projecting = reader.phase == DrawingSvgPhase.PROJECTION
+        var tick = perf_counter_ns()
+        done = reader.advance(4096,4096)
+        if projecting:
+            projection_ns += perf_counter_ns()-tick
+    var reads = reader.verifier.sink.reader.source.calls
+    var result = reader.take()
+    var elapsed = perf_counter_ns()-start
+    assert_equal(len(result.studio.marks),marks)
+    assert_equal(len(result.studio.marks[marks-1].points),points)
+    print("open",marks,points,reads,projection_ns//1000,elapsed//1000)
+
+
+def benchmark_drawing(marks: Int, points: Int) raises -> Studio:
     var book = Studio()
     for i in range(marks):
         var path = List[InkVertex](capacity=points)
         for k in range(points):
             path.append(InkVertex(Float64((i+k)%1000),Float64(i%700),4))
         book.append_mark(Mark(path^,0x456789FF))
+    return book^
+
+
+def open_fixture(marks: Int, points: Int) raises:
+    var book = benchmark_drawing(marks,points)
+    var cap = 256*1024*1024
+    var stream = SvgStream[FileSink](FileSink(String("moxi-open-",marks,".svg")),max_bytes=cap)
+    var plan = SizedDrawingSvg(book,1024,768,cap)
+    while not plan.advance(stream,book,512,128):
+        pass
+    stream.sink.close()
+    assert_equal(stream.delivered,plan.expected_bytes)
+
+
+def save_benchmark(marks: Int, points: Int) raises:
+    var book = benchmark_drawing(marks,points)
     # Match the editor’s slice and time budgets without host I/O or frame waits.
     var cap = 256*1024*1024
     var stream = SvgStream[CountSink](CountSink(),max_bytes=cap)
@@ -1035,6 +1105,14 @@ def main() raises:
         print("save marks points_per_mark bytes slices turns measuring_us model_us total_us")
         save_benchmark(1,600000)
         save_benchmark(800000,2)
+        return
+    if len(args)>1 and args[1] == "--open-fixtures":
+        open_fixture(1,600000)
+        open_fixture(800000,2)
+        return
+    if len(args)>1 and args[1] == "--open-bench":
+        open_benchmark(1,600000)
+        open_benchmark(800000,2)
         return
     if len(args)>1 and args[1] == "--bench":
         benchmark(1000,100,False)

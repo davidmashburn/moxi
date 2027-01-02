@@ -376,6 +376,34 @@ Run `tests/vector_editor/drawing_svg_check.mojo` with `--save` in an
 optimized build to repeat the two workloads. The measuring and model
 columns overlap because model encoding also runs during measurement.
 
+### Opening the editable model
+
+Ink decodes a complete 76-character line when all 57 model bytes fit
+the declared length and the line is already in the read buffer. A split
+line, header or short tail still decodes four characters at a time. The
+reader checks the checksum as it consumes each byte. It compares the
+regenerated SVG with the visible artwork in contiguous spans before it
+releases the document.
+
+Seven alternating pairs of optimized builds on an M4 Mac compared
+`ad6ca169` with this reader on the two files above. Median time includes
+opening the file, reading it, reconstructing the drawing and verifying
+the visible artwork. It excludes rendering and host handoff. No caches
+were cleared between runs.
+
+| Drawing | Read calls in both builds | Median open time | Of which, projection-only calls |
+| --- | ---: | ---: | ---: |
+| One 600,000-point stroke | 2,808 | 511 → 232 ms | 114 → 90 ms |
+| 800,000 two-point strokes | 27,420 | 3,982 → 1,654 ms | 1,457 → 768 ms |
+
+In an empty scratch directory with space for both files (248 MB), run
+the optimized `drawing_svg_check` with `--open-fixtures` once and then
+`--open-bench` for each measurement. Columns give marks, points per mark,
+read calls, projection-only microseconds and total microseconds. Each
+call to the decoder allows 4,096 points and 4,096 marks, as in the
+editor. The call that crosses from model to projection counts only
+toward the total.
+
 ### Compact history-free copies
 
 The same 999,900-mark fixture now saves in **60,099,567 bytes**, down 31.8% from 88,096,767 bytes. That leaves 70.7 MiB under the 128 MiB journal limit. Each two-point mark needs all three Float64 columns. Its 60 bytes include one placement flag and an 11-byte header. Two translation doubles follow the flag only when needed, including for negative zero. The original drawing stays on disk. Allow enough free space for both files. Older versions can stop at the first compact block.

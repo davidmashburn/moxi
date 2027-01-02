@@ -577,18 +577,22 @@ struct _Reader[R: DrawingSvgSource](Movable):
         self.received = 0
         self.max_bytes = limits.max_file_bytes
 
+    def refill(mut self) raises -> Bool:
+        var n = self.source.read(Span[UInt8, MutAnyOrigin](unsafe_ptr=self.buffer.unsafe_ptr().unsafe_origin_cast[MutAnyOrigin](),length=len(self.buffer)))
+        if n<0 or n>len(self.buffer):
+            raise Error("Editable SVG source read failed")
+        if n == 0:
+            return False
+        if n>self.max_bytes-self.received:
+            raise Error("Editable SVG file cap")
+        self.received += n
+        self.count = n
+        self.position = 0
+        return True
+
     def next(mut self) raises -> Int:
-        if self.position == self.count:
-            var n = self.source.read(Span[UInt8, MutAnyOrigin](unsafe_ptr=self.buffer.unsafe_ptr().unsafe_origin_cast[MutAnyOrigin](),length=len(self.buffer)))
-            if n<0 or n>len(self.buffer):
-                raise Error("Editable SVG source read failed")
-            if n == 0:
-                return -1
-            if n>self.max_bytes-self.received:
-                raise Error("Editable SVG file cap")
-            self.received += n
-            self.count = n
-            self.position = 0
+        if self.position == self.count and not self.refill():
+            return -1
         var result = Int(self.buffer[self.position])
         self.position += 1
         return result
@@ -606,9 +610,16 @@ struct _CompareSink[R: DrawingSvgSource](SvgByteSink):
         self.reader = _Reader[Self.R](source^,limits)
 
     def write(mut self, data: Span[UInt8, _]) raises -> Int:
-        for byte in data:
-            if self.reader.next() != Int(byte):
+        var offset = 0
+        while offset < len(data):
+            if self.reader.position == self.reader.count and not self.reader.refill():
                 raise Error("Editable SVG projection changed")
+            var start = self.reader.position
+            var n = min(self.reader.count-start,len(data)-offset)
+            if self.reader.buffer[start:start+n] != data[offset:offset+n]:
+                raise Error("Editable SVG projection changed")
+            self.reader.position += n
+            offset += n
         return len(data)
 
 
@@ -629,7 +640,8 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
     var _document: DrawingSvgDocument
     var verifier: SvgStream[_CompareSink[Self.R]]
     var projection: PlainSvgProjection
-    var word: UInt32
+    var digits: List[UInt8]
+    var raw: List[UInt8]
     var raw_count: Int
     var raw_index: Int
     var column: Int
@@ -667,7 +679,10 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         self.verifier = SvgStream[_CompareSink[Self.R]](_CompareSink[Self.R](source^,limits),
             max_bytes=limits.max_file_bytes,exact=True,compact_integrals=True)
         self.projection = PlainSvgProjection(1,1)
-        self.word = 0
+        self.digits = List[UInt8](length=256,fill=255)
+        for i in range(64):
+            self.digits[Int(_ALPHABET.as_bytes()[i])] = UInt8(i)
+        self.raw = List[UInt8](length=57,fill=0)
         self.raw_count = 0
         self.raw_index = 0
         self.column = 0
@@ -696,41 +711,62 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         self.last_points = 0
         self.last_marks = 0
 
-    def _digit(mut self) raises -> Int:
+    def _unpack(mut self) raises:
+        if self.padded:
+            raise Error("Truncated padded editable metadata")
+        ref reader = self.verifier.sink.reader
         if self.column == 76:
-            self.verifier.sink.reader.expect("\n")
+            reader.expect("\n")
             self.column = 0
+        self.raw_index = 0
+        # Decode whole, unpadded lines already in the input buffer. Stay
+        # within the declared model and leave checksum work to the consumer.
+        if (self.column == 0 and self.expected_bytes-self.consumed >= 57
+                and reader.count-reader.position >= 76):
+            var line = reader.buffer[reader.position:reader.position+76]
+            var invalid: UInt8 = 0
+            for i in range(19):
+                var a = self.digits[Int(line[4*i])]
+                var b = self.digits[Int(line[4*i+1])]
+                var c = self.digits[Int(line[4*i+2])]
+                var d = self.digits[Int(line[4*i+3])]
+                invalid |= a|b|c|d
+                self.raw[3*i] = (a<<2)|(b>>4)
+                self.raw[3*i+1] = (b<<4)|(c>>2)
+                self.raw[3*i+2] = (c<<6)|d
+            if invalid >= 64:
+                raise Error("Invalid editable base64 line")
+            reader.position += 76
+            self.column = 76
+            self.raw_count = 57
+            return
+        # Header, split lines and the final (possibly padded) quartet.
+        var a = self._digit()
+        var b = self._digit()
+        var c = self._digit()
+        var d = self._digit()
+        if a<0 or b<0 or c<0 and d>=0 or c<0 and (b&15) != 0 or d<0 and c>=0 and (c&3) != 0:
+            raise Error("Invalid editable base64 padding")
+        self.raw_count = 1 if c<0 else (2 if d<0 else 3)
+        self.padded = self.raw_count<3
+        self.raw[0] = UInt8((a<<2)|(b>>4))
+        self.raw[1] = UInt8(((b&15)<<4)|(max(0,c)>>2))
+        self.raw[2] = UInt8(((max(0,c)&3)<<6)|max(0,d))
+
+    def _digit(mut self) raises -> Int:
         var c = self.verifier.sink.reader.next()
         self.column += 1
-        if 65<=c<=90:
-            return c-65
-        if 97<=c<=122:
-            return c-97+26
-        if 48<=c<=57:
-            return c-48+52
-        if c == 43:
-            return 62
-        if c == 47:
-            return 63
         if c == 61:
             return -1
-        raise Error("Invalid editable base64")
+        if c<0 or self.digits[c]>=64:
+            raise Error("Invalid editable base64")
+        return Int(self.digits[c])
 
+    @always_inline
     def _byte(mut self) raises -> UInt8:
         if self.raw_index == self.raw_count:
-            if self.padded:
-                raise Error("Truncated padded editable metadata")
-            var a = self._digit()
-            var b = self._digit()
-            var c = self._digit()
-            var d = self._digit()
-            if a<0 or b<0 or c<0 and d>=0 or c<0 and (b&15) != 0 or d<0 and c>=0 and (c&3) != 0:
-                raise Error("Invalid editable base64 padding")
-            self.raw_count = 1 if c<0 else (2 if d<0 else 3)
-            self.padded = self.raw_count<3
-            self.raw_index = 0
-            self.word = (UInt32(a)<<18)|(UInt32(b)<<12)|(UInt32(max(0,c))<<6)|UInt32(max(0,d))
-        var result = UInt8((self.word>>UInt32(16-8*self.raw_index))&255)
+            self._unpack()
+        var result = self.raw[self.raw_index]
         self.raw_index += 1
         self.consumed += 1
         self.checksum = (self.checksum^UInt64(result))*_CHECKSUM_PRIME
