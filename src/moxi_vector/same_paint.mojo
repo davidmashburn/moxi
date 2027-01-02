@@ -1,4 +1,4 @@
-"""Match a paint attribute or select the whole editable layer without geometry copies.
+"""Match a paint attribute, select all or invert on the editable layer without geometry copies.
 
 Single model-owning thread. Caller increments document_generation on reset/open
 and cancels for any transient mutation outside revisioned Studio APIs.
@@ -37,6 +37,9 @@ struct SamePaintScan(Movable):
     var _result: LassoSelection
     var _packed: List[Int]
     var whole_layer: Bool
+    var _prior_owner: Int
+    var _prior_count: Int
+    var _excluded: Int
     var _attribute: Attribute
     var _tolerance: Int
     var _reference: PaintReference
@@ -74,6 +77,9 @@ struct SamePaintScan(Movable):
         self._result = LassoSelection()
         self._packed = List[Int]()
         self.whole_layer = whole_layer
+        self._prior_owner = 0
+        self._prior_count = 0
+        self._excluded = 0
         self._attribute = Attribute.RGB
         self._tolerance = 0
         self._reference = PaintReference(rgb)
@@ -95,6 +101,23 @@ struct SamePaintScan(Movable):
         ) else 0
         if self.total_count == 0:
             self.state = SamePaintState.READY
+
+    @staticmethod
+    def inverse(studio: Studio, prior: List[Int], document_generation: UInt64,
+                max_results: Int = LASSO_MAX_RESULTS) raises -> Self:
+        """Borrow the same ordered selection on each advance. Keep its contents
+        unchanged until completion or cancellation, as for a lasso set merge.
+        """
+        var scan = Self(studio, 0, document_generation, max_results, whole_layer=True)
+        if len(prior) > scan.total_count:
+            raise Error("Stale selection for inversion")
+        if len(prior):
+            scan._prior_count = len(prior)
+            scan._prior_owner = Int(prior.unsafe_ptr())
+        return scan^
+
+    def inverting(self) -> Bool:
+        return self._prior_count > 0
 
     @staticmethod
     def from_slot(studio: Studio, slot: Int, attr: Attribute, document_generation: UInt64,
@@ -167,12 +190,15 @@ struct SamePaintScan(Movable):
         var b = self._local
         self._append(InkBounds(b.x0 + delta.x, b.y0 + delta.y, b.x1 + delta.x, b.y1 + delta.y))
 
+    @always_inline
     def _append(mut self, box: InkBounds):
         self._result.bounds = self._result.bounds.union(box)
         var n = len(self._result.slots)
         if n == self._result.slots.capacity():
             # Position already includes the mark being finished.
-            var bound = min(self._max_results, n + 1 + self.total_count - self.position)
+            # Each unconsumed prior slot rules out one remaining candidate.
+            var remaining = self.total_count - self.position - (self._prior_count - self._excluded)
+            var bound = min(self._max_results, n + 1 + remaining)
             if n < SPARSE_SLOTS:
                 bound = min(bound, max(1, 2 * n))
             self._result.slots.reserve(bound)
@@ -205,6 +231,7 @@ struct SamePaintScan(Movable):
         document_generation: UInt64,
         max_marks: Int = 131072,
         max_points: Int = 131072,
+        prior: List[Int] = List[Int](),
     ) raises -> Bool:
         """Hard work limits include a partially scanned giant source mark.
 
@@ -216,10 +243,19 @@ struct SamePaintScan(Movable):
         Cache epochs are an additional guard, not a replacement for that rule.
         """
         self._validate(studio, document_generation)
+        if len(prior) != self._prior_count or (len(prior) and Int(prior.unsafe_ptr()) != self._prior_owner):
+            self.state = SamePaintState.FAILED
+            raise Error("Selection changed during inversion")
         if self.state == SamePaintState.READY:
             return True
         if max_marks <= 0 or max_points <= 0:
             return False
+        if self.inverting():
+            return self._scan[True](studio, max_marks, max_points, prior)
+        return self._scan[False](studio, max_marks, max_points, prior)
+
+    def _scan[exclude: Bool](mut self, studio: Studio, max_marks: Int, max_points: Int,
+                             prior: List[Int]) raises -> Bool:
         var rows = 0
         var points = 0
         while rows < max_marks or self._slot >= 0:
@@ -230,6 +266,16 @@ struct SamePaintScan(Movable):
                 var slot = layer.slots[self.position]
                 self.position += 1
                 rows += 1
+                comptime if exclude:
+                    if self._excluded < self._prior_count:
+                        var next = prior[self._excluded]
+                        if (next < slot or (next == slot and not studio.can_touch(slot))
+                                or (next > slot and self._prior_count - self._excluded > self.total_count - self.position)):
+                            self.state = SamePaintState.FAILED
+                            raise Error("Invalid selection for inversion")
+                        if next == slot:
+                            self._excluded += 1
+                            continue
                 if (
                     not studio.can_touch(slot)
                     or (not self.whole_layer and not self._reference.matches(
@@ -306,6 +352,9 @@ struct SamePaintScan(Movable):
         self._result.candidates = self.position
         self._result.marks_tested = self.marks_tested
         if self.position == self.total_count and self._slot < 0:
+            if self._excluded != self._prior_count:
+                self.state = SamePaintState.FAILED
+                raise Error("Selection outside the current layer")
             self._publish(max_marks - rows)
         return self.state == SamePaintState.READY
 

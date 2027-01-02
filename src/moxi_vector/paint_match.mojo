@@ -121,6 +121,7 @@ struct PaintReference(ImplicitlyCopyable):
                 return False
         return True
 
+    @always_inline
     def matches(self, book: Studio, slot: Int, attr: Attribute, tolerance: Int = 0) -> Bool:
         ref m = book.marks[slot]
         if attr == Attribute.RGB:

@@ -618,6 +618,36 @@ def cost(
           "max us", slowest // 1000, "slot bytes", bytes, "sampled", sampled)
 
 
+def inverse_cost(doc: Studio, count: Int) raises:
+    var rows = len(doc.marks)
+    var prior = List[Int](capacity=count)
+    # Keep the first rows, exclude the tail. An oversized reservation for
+    # the first 4,097 hits would be easy to miss by measuring only at take.
+    for i in range(rows - count, rows):
+        prior.append(i)
+    var start = perf_counter_ns()
+    var scan = SamePaintScan.inverse(doc, prior, GENERATION)
+    var steps = 0
+    var slowest = 0
+    var peak = 0
+    while True:
+        var t = perf_counter_ns()
+        var done = scan.advance(doc, GENERATION, prior=prior)
+        slowest = max(slowest, Int(perf_counter_ns() - t))
+        peak = max(peak, scan.retained_bytes())
+        steps += 1
+        if done:
+            break
+    var result = scan.take_result(doc, GENERATION)
+    var elapsed = perf_counter_ns() - start
+    assert_equal(len(result.slots), rows - count)
+    for i in range(rows - count):
+        assert_equal(result.slots[i], i)
+    assert_equal(peak, (rows - count) * size_of[Int]())
+    print("inverse matches", rows - count, "us", elapsed // 1000, "slices", steps,
+          "max us", slowest // 1000, "slot bytes", peak)
+
+
 def large_scans() raises:
     comptime ROWS = 1000000
     comptime OTHER = UInt32(0x773344FF)
@@ -627,6 +657,8 @@ def large_scans() raises:
     cost(doc, Attribute.RGB, ROWS, "dense")
     cost(doc, Attribute.STROKE, ROWS, "stroke")
     cost(doc, Attribute.RGB, ROWS, "layer", whole_layer=True)
+    for count in [ROWS, ROWS - 4097, ROWS // 2, 1]:
+        inverse_cost(doc, count)
     cost(doc, Attribute.RGB, ROWS, "near-rgb", tolerance=16)
     cost(doc, Attribute.STROKE, ROWS, "near-stroke", tolerance=16)
     for count in [1, 4096, 4097, 250000, 500000]:
@@ -647,6 +679,67 @@ def large_scans() raises:
     cost(fills, Attribute.PAINT, 65536, "gradient")
     cost(fills, Attribute.FILL, 65536, "fill")
     cost(fills, Attribute.FILL, 65536, "near-fill", tolerance=16)
+
+
+def invert(doc: Studio, prior: List[Int]) raises -> LassoSelection:
+    var scan = SamePaintScan.inverse(doc, prior, GENERATION)
+    while not scan.advance(doc, GENERATION, 1, 3, prior):
+        pass
+    return scan.take_result(doc, GENERATION)
+
+
+def inversion() raises:
+    var doc = Studio()
+    assert_true(doc.change_layer(1, LayerStyle(True, False, 100)))
+    doc.current_layer = 0
+    comptime OTHER = UInt32(0x773344FF)
+    for i in range(14):
+        var mark = Mark(points(i, 15), RGB if i % 4 == 0 else OTHER, i % 2)
+        mark.hidden = i == 6
+        doc.append_mark(mark^)
+    assert_true(doc.move_marks([2, 10], -212.125, 43.5))
+    var before = oracle(doc, RGB)
+    var after = oracle(doc, OTHER)
+    for cache in [True, False]:
+        if not cache:
+            doc.release_visibility()
+        var all = invert(doc, [])
+        assert_equal(len(all.slots), 6)
+        assert_equal(len(invert(doc, all.slots).slots), 0)
+        check_equal(after, invert(doc, before.slots))
+        check_equal(before, invert(doc, after.slots))
+        var scan = SamePaintScan.inverse(doc, before.slots, GENERATION)
+        assert_true(not scan.advance(doc, GENERATION, 0, 1, before.slots))
+        assert_equal(scan.position, 0)
+        assert_true(not scan.advance(doc, GENERATION, 3, 8, before.slots))
+        assert_true(scan.inverting())
+        assert_equal(scan.points_tested, 0 if cache else 8)
+        scan.cancel()
+        assert_equal(scan.retained_bytes(), 0)
+        check_equal(before, oracle(doc, RGB))
+    var invalid: List[List[Int]] = [[0, 0], [2, 0], [1], [6], [14]]
+    for bad in invalid:
+        var failed = False
+        try:
+            _ = invert(doc, bad)
+        except:
+            failed = True
+        assert_true(failed)
+    for mode in range(3):
+        var scan = SamePaintScan.inverse(doc, before.slots, GENERATION, 1 if mode == 0 else 6)
+        assert_true(not scan.advance(doc, GENERATION, 1, 1, before.slots))
+        var failed = False
+        try:
+            if mode == 1:
+                _ = scan.advance(doc, GENERATION, prior=before.slots.copy())
+            else:
+                _ = scan.advance(doc, GENERATION + UInt64(mode), prior=before.slots)
+        except:
+            failed = True
+        assert_true(failed and scan.state == SamePaintState.FAILED)
+    assert_true(doc.change_layer(0, LayerStyle(True, True, 100)))
+    assert_equal(len(invert(doc, []).slots), 0)
+    print("PASS inverse on interleaved layers, exact bounds, cancellation and stale input")
 
 
 def mixed_bounds() raises:
@@ -689,6 +782,7 @@ def main() raises:
         large_scans()
         return
     contracts()
+    inversion()
     mixed_bounds()
     sparse_results()
     attributes()
