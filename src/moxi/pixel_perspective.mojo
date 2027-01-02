@@ -117,13 +117,18 @@ struct ClonePlane(ImplicitlyCopyable):
 comptime _PHASE = 1 << 14
 
 
-def clone_sample(plane: PixelPlane, shift: CloneShift, x: Int, y: Int) raises -> UInt32:
+def clone_sample(plane: PixelPlane, shift: CloneShift, x: Int, y: Int,
+                 dx: Int = 0, dy: Int = 0) raises -> UInt32:
     """Read only pre-stroke pixels. Ignore projected centers outside the layer.
 
     Coordinates follow the page convention: the first pixel spans [0,1)
     with center 0.5. At the edges extend the last half-cell to the border.
     """
     var ok,u,v = shift.map(Float64(x)+0.5,Float64(y)+0.5)
+    # Change layer origins only after projection. Translating the source
+    # anchor alone would also change the slope across a receding surface.
+    u += Float64(dx)
+    v += Float64(dy)
     if not ok or u < 0 or v < 0 or u >= Float64(plane.width) or v >= Float64(plane.height):
         return 0
     var px = max(0.0,u-0.5)

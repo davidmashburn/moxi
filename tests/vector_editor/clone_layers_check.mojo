@@ -1,5 +1,7 @@
 """Clone across a stack of moved layers without copying layer state."""
 from moxi.pixel_brush import PixelBrush
+from moxi.pixel_lasso import PixelVertex
+from moxi.pixel_perspective import ClonePlane
 from moxi.pixel_marquee import PixelMarquee
 from moxi_vector.studio import Studio, LayerStyle, PixelOrigin
 from moxi_vector.clone_layers import CloneLayers
@@ -21,7 +23,35 @@ def stack(mut book: Studio) raises:
     book.move_pixels(3,PixelOrigin(20,10))
 
 
+def projected() raises:
+    var book = Studio()
+    stack(book)
+    var layers = CloneLayers(book)
+    layers.advance(book)
+    # On the top edge of this grid a step spans half a source pixel.
+    # Both anchors are local to the destination. The other layer sits
+    # ten pixels left and ten down, with two colors across a tile seam.
+    var surface = ClonePlane(PixelVertex(0,1.5),PixelVertex(100,1.5),
+                             PixelVertex(75,17.5),PixelVertex(25,17.5))
+    var brush = PixelBrush.clone(1,255,10,16)
+    brush.projection = surface.shift(PixelVertex(53.5,17.5),PixelVertex(43.5,1.5))
+    book.begin_pixels(3)
+    layers.draw(book,brush,43.5,1.5,1)
+    layers.draw(book,brush,45.5,1.5,1)
+    assert brush.offset_x == 10 and brush.offset_y == 16
+    assert book.planes[2].sample(43,1) == 0xAABBCCFF
+    assert book.planes[2].sample(44,1) == 0xD4CCC3FF
+    assert book.planes[2].sample(45,1) == 0xFEDCBAFF
+    assert book.commit_pixels()
+    book.undo()
+    assert not book.planes[2].sample(44,1)
+    assert book.planes[0].sample(63,7) == 0xAABBCCFF
+    book.redo()
+    assert book.planes[2].sample(44,1) == 0xD4CCC3FF
+
+
 def main() raises:
+    projected()
     var book = Studio()
     stack(book)
     var layers = CloneLayers(book)

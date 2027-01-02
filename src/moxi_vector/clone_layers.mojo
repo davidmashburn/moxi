@@ -1,4 +1,4 @@
-"""Page coordinates for Exact Clone between independent pixel layers."""
+"""Page coordinates for Exact and Perspective Clone between independent pixel layers."""
 from moxi.pixel_brush import PixelBrush
 from .studio import Studio
 
@@ -56,8 +56,10 @@ struct CloneLayers(ImplicitlyCopyable):
         var b = book.layers[self.source].origin
         var dx = brush.offset_x
         var dy = brush.offset_y
-        brush.offset_x += a.x-b.x
-        brush.offset_y += a.y-b.y
+        # The projection already includes the page offset between the
+        # picked source and the first dab. Only change coordinate systems.
+        brush.offset_x = (0 if brush.projection else dx)+a.x-b.x
+        brush.offset_y = (0 if brush.projection else dy)+a.y-b.y
         try:
             brush.draw_from(book.planes,dest,src,x,y,pressure)
         finally:

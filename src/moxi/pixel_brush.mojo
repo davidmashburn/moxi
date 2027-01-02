@@ -73,18 +73,19 @@ struct PixelBrush(ImplicitlyCopyable):
 
     def draw_from(mut self, mut planes: List[PixelPlane], target: Int, source: Int,
                   x: Float64, y: Float64, pressure: Float64 = 1) raises:
-        """Exact Clone with an independent, committed source in the same stack.
+        """Clone with an independent, committed source in the same stack.
 
-        The brush offset maps destination cells to source cells. Layer origins
-        and the choice of source belong to the caller. Never borrow a tile
+        For Exact the offset maps destination cells to source cells. For
+        Perspective it maps projected centers into the source layer. Layer
+        origins and source selection belong to the caller. Never borrow a tile
         from the mutable destination or retain a reference between samples.
         """
         if not 0 <= target < len(planes):
             raise Error("Invalid clone destination")
         if (not 0 <= source < len(planes) or source == target or not self.cloning
-                or self.projection or self.fixed() or self.tone.kind != OFF or self.erase):
+                or self.fixed() or self.tone.kind != OFF or self.erase):
             planes[target].cancel()
-            raise Error("Choose another layer for Exact Clone")
+            raise Error("Choose another layer for Clone")
         # Separate the borrows in constant time. Move only plane headers,
         # keeping the list capacity and every sparse tile allocation intact.
         var last = planes.pop()
@@ -343,7 +344,11 @@ struct PixelBrush(ImplicitlyCopyable):
         if self.cloning:
             var source: UInt32
             if self.projection:
-                source = clone_sample(plane,self.projection.value(),x,y)
+                if external:
+                    source = clone_sample(external.value(),self.projection.value(),x,y,
+                                          self.offset_x,self.offset_y)
+                else:
+                    source = clone_sample(plane,self.projection.value(),x,y)
             else:
                 var sx = x+self.offset_x
                 var sy = y+self.offset_y
