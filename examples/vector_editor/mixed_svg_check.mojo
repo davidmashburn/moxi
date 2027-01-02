@@ -146,6 +146,49 @@ def reject(body: String, limit: Int = 4*TILE_BYTES) raises:
     assert failed, body
 
 
+def scaled_images(image: String, empty: String) raises:
+    var layer = image.replace("href=", "transform='scale(65 2)' x='-1' opacity='.5' href=")
+    reject(layer,3*TILE_BYTES-1)
+    var enlarged = read_artwork(source(layer),max_decoded_bytes=3*TILE_BYTES)
+    assert enlarged.studio.pixel_bytes() == 2*TILE_BYTES
+    assert enlarged.studio.layers[1].origin == PixelOrigin(-65,0)
+    assert enlarged.studio.layers[1].style.opacity == 50
+    assert enlarged.studio.planes[0].sample(64,1) == 0x12345678
+    reject(String(layer,image),4*TILE_BYTES-1)
+    var both = read_artwork(source(String(layer,image)),max_decoded_bytes=4*TILE_BYTES)
+    assert both.studio.pixel_count == 2 and both.studio.pixel_bytes() == 3*TILE_BYTES
+    var clear = empty.replace('width="1"', 'width="129"')
+    var centered = read_artwork(source(clear),max_decoded_bytes=TILE_BYTES)
+    assert centered.studio.layers[1].origin == PixelOrigin(64,0)
+    var stretch = clear.replace("href=", "preserveAspectRatio='none' href=")
+    reject(stretch,4*TILE_BYTES-1)
+    var blank = read_artwork(source(stretch),max_decoded_bytes=4*TILE_BYTES)
+    assert blank.studio.planes[0].width == 129 and blank.studio.pixel_bytes() == 0
+
+    # Opaque red beside transparent blue. Interpolation must not introduce
+    # a blue fringe but a fully transparent sample keeps its hidden color.
+    var pair = String('<image width="4" height="6" href="',PREFIX,
+                      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADUlEQVR4nGP4z8AARgAO+gL+9R5MqQAAAABJRU5ErkJggg==",'"/>')
+    var fitted = read_artwork(source(pair))
+    assert fitted.studio.layers[1].origin == PixelOrigin(0,2)
+    ref plane = fitted.studio.planes[0]
+    assert plane.width == 4 and plane.height == 2
+    var expected: List[UInt32] = [0xFF0000FF,0xFF0000BF,0xFF000040,0x0000FF00]
+    for x in range(4):
+        for y in range(2):
+            assert plane.sample(x,y) == expected[x]
+
+    # A 129x1 strip, one third green, two thirds blue. The two planes
+    # occupy six tiles, but the separable work spans a 3x3 tile rectangle.
+    var strip = String('<image width="1" height="129" preserveAspectRatio="none" href="',PREFIX,
+                       "iVBORw0KGgoAAAANSUhEUgAAAIEAAAABCAYAAAD5EM2IAAAAE0lEQVR4nGNg+D+EIMP/UUwDDAC7dQEOnuLMsAAAAABJRU5ErkJggg==",'"/>')
+    reject(strip,9*TILE_BYTES-1)
+    var reduced = read_artwork(source(strip),max_decoded_bytes=9*TILE_BYTES)
+    assert reduced.studio.pixel_bytes() == 3*TILE_BYTES
+    for y in range(129):
+        assert reduced.studio.planes[0].sample(0,y) == 0x0055AAFF
+
+
 def images() raises:
     var image = String('<image width="1" height="1" href="',PREFIX,COLOR,'"/>')
     var empty = image.replace(COLOR,CLEAR)
@@ -177,7 +220,8 @@ def images() raises:
     reject(image.replace("href=","xmlns:l='urn:wrong' l:href="))
     reject(image.replace("href=",String("xmlns:l='http://www.w3.org/1999/xlink' l:href='",PREFIX,COLOR,"' href=")))
     reject(image.replace("width=", "x='0.5' width="))
-    reject(image.replace("width=", "transform='scale(2)' width="))
+    scaled_images(image,empty)
+    reject(image.replace("width=", "transform='scale(-2)' width="))
     reject(image.replace("width=", "style='opacity:.2' width="))
     reject(image.replace('width="1"', 'width="2"'))
     reject(image.replace('width="1"', ''))

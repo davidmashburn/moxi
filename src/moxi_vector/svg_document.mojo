@@ -16,7 +16,9 @@ from .stroke_style import expand_uniform, CapStyle
 from .bezier import BezierPath
 from .dashes import DashGuide
 from .svg_style import PaintAlpha, Presentation, _opacity
-from moxi.pixel_tiles import PixelPlane, TILE_SIDE, TILE_BYTES, MAX_SIDE
+from moxi.pixel_tiles import PixelPlane, TILE_SIDE, TILE_BYTES
+from moxi.pixel_transform import PixelTransform, SMOOTH
+from .svg_image import ImagePlacement, image_placement
 from .svg_import import SvgImportTransform, import_svg_path
 from moxi.compositing import BlendMode
 from .studio import MAX_PATH_KNOTS, PIXEL_BUDGET, PixelOrigin, Layer, LayerStyle, MAX_LAYERS
@@ -190,8 +192,33 @@ def _content(parent: Int, depth: Int, uri: String, name: String) raises -> Int:
     raise Error("Unsupported ordinary SVG element")
 
 
+def _fit_pixels(var source: PixelPlane, fit: ImagePlacement, mut remaining: Int) raises -> PixelPlane:
+    # Account for empty tiles too. A thin strip stretched horizontally
+    # while shrinking vertically can cost much more than either area.
+    var cols = (source.width+TILE_SIDE-1)//TILE_SIDE
+    var rows = (source.height+TILE_SIDE-1)//TILE_SIDE
+    var across = (fit.width+TILE_SIDE-1)//TILE_SIDE
+    var down = (fit.height+TILE_SIDE-1)//TILE_SIDE
+    var resize = fit.width != source.width or fit.height != source.height
+    var tiles = cols*rows
+    if resize:
+        tiles = max(tiles+across*down,max(cols,across)*max(rows,down))
+    if tiles > remaining//TILE_BYTES:
+        raise Error("SVG image scale exceeds decode budget")
+    remaining -= tiles*TILE_BYTES
+    if not resize:
+        return source^
+    var budget = across*down*TILE_BYTES
+    if not source.tile_count():
+        return PixelPlane(fit.width,fit.height,budget)
+    var job = PixelTransform(source,SMOOTH,budget,width=fit.width,height=fit.height)
+    while not job.advance(source,16):
+        pass
+    return job^.finish()
+
+
 def _place_image(mut doc: DrawingSvgDocument, mut layers: _Layers, frame: _Frame,
-                 ns: _Namespaces, a: Attributes, var plane: PixelPlane) raises:
+                 ns: _Namespaces, a: Attributes, var source: PixelPlane, mut remaining: Int) raises:
     for key in a.keys:
         if (key == "xmlns" or key.startswith("xmlns:") or key == "id" or key == "href"
                 or key == "x" or key == "y" or key == "width" or key == "height"
@@ -199,20 +226,7 @@ def _place_image(mut doc: DrawingSvgDocument, mut layers: _Layers, frame: _Frame
             continue
         if not key.endswith(":href") or ns.resolve(key)[0] != _XLINK:
             raise Error("Unsupported SVG image attribute")
-    var m = frame.matrix
-    if a.index("transform") >= 0:
-        m = transform(m,a.get("transform"))
-    var aspect = String(a.get("preserveAspectRatio","none").strip())
-    if (m.a != 1 or m.b != 0 or m.c != 0 or m.d != 1
-            or (aspect != "none" and aspect != "xMidYMid" and aspect != "xMidYMid meet")
-            or length_value(String(a.get("width").strip())) != Float64(plane.width)
-            or length_value(String(a.get("height").strip())) != Float64(plane.height)):
-        raise Error("Expected natural SVG image dimensions")
-    var x = m.e+length_value(String(a.get("x","0").strip()))
-    var y = m.f+length_value(String(a.get("y","0").strip()))
-    if (not (abs(x) <= Float64(MAX_SIDE) and abs(y) <= Float64(MAX_SIDE))
-            or Float64(Int(x)) != x or Float64(Int(y)) != y):
-        raise Error("Expected integer SVG image placement")
+    var fit = image_placement(a,frame.matrix,source.width,source.height)
     var opacity = _opacity(String(a.get("opacity","1").strip()))
     # A single image may occupy its parent layer. Never split an isolated
     # group or silently drop a clip when vectors and images interleave.
@@ -233,9 +247,10 @@ def _place_image(mut doc: DrawingSvgDocument, mut layers: _Layers, frame: _Frame
         book.layers[0].style = LayerStyle(True,False,100)
         book.layers.append(Layer(style))
         book.current_layer = 1
+    var plane = _fit_pixels(source^,fit,remaining)
     plane.adopt_initial(book.pixel_budget)
     book.layers[book.current_layer].plane = book.pixel_count
-    book.layers[book.current_layer].origin = PixelOrigin(Int(x),Int(y))
+    book.layers[book.current_layer].origin = PixelOrigin(fit.x,fit.y)
     book.planes.append(plane^)
     book.pixel_count += 1
     layers.last_owner = -2
@@ -469,7 +484,7 @@ def read_ordinary[R: DrawingSvgSource](var source: R, precision: PaintAlpha = Pa
 
 def read_artwork[R: DrawingSvgSource](var source: R, precision: PaintAlpha = PaintAlpha.EXACT,
                                       max_decoded_bytes: Int = PIXEL_BUDGET) raises -> DrawingSvgDocument:
-    """Accept natural-size PNG data images as well as ordinary vector content."""
+    """Accept pixel-aligned PNG data images as well as ordinary vector content."""
     return _read(source^,precision,max_decoded_bytes)
 
 
@@ -535,12 +550,7 @@ def _read[R: DrawingSvgSource](var source: R, precision: PaintAlpha, max_decoded
             if not p.picture:
                 raise Error("Expected inline SVG image")
             templates.invalidate()
-            var plane = p.picture.take()
-            # Charge the full decoded footprint even for transparent images.
-            var across = (plane.width+TILE_SIDE-1)//TILE_SIDE
-            var down = (plane.height+TILE_SIDE-1)//TILE_SIDE
-            remaining -= across*down*TILE_BYTES
-            _place_image(doc,layers,frame,ns,attrs,plane^)
+            _place_image(doc,layers,frame,ns,attrs,p.picture.take(),remaining)
         elif p.picture:
             raise Error("Unexpected embedded SVG image")
         elif frame.content == _Content.USE:
