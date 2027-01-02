@@ -213,6 +213,41 @@ def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
     return runs != 0
 
 
+def _detailed(plane: PixelPlane, key: Int, mut colors: List[UInt32]) raises -> Bool:
+    # A hint for ordering the two candidates. Sparse or repeated rows
+    # can be cheaper than even the smallest predicted tile.
+    var box = plane.stored_bounds(key)
+    if box.right-box.x != TILE_SIDE or box.bottom-box.y != TILE_SIDE:
+        return False
+    if plane.stored_row(key,0,colors) != ~UInt64(0):
+        return False
+    var mask, same = plane.compare_stored_row(key,1,colors)
+    return not same and mask == ~UInt64(0) and colors[0] != colors[1]
+
+
+def _beats_spans(plane: PixelPlane, key: Int, mut colors: List[UInt32], size: Int) raises -> Bool:
+    """Prove a strict win for an already encoded, fully opaque tile."""
+    # A distinct row costs at least eight bytes for the first color
+    # and three per transition. Shared-alpha runs pay three per sample,
+    # constant runs have no transitions and a new run costs at least
+    # eight. Ignore the final 15 transitions for a conservative bound.
+    comptime assert TILE_SIDE == 64
+    var lower = 0
+    for y in range(TILE_SIDE):
+        var _, same = plane.compare_stored_row(key,y,colors)
+        if y and same:
+            continue
+        var changes = SIMD[DType.uint32,16](0)
+        comptime for i in range(0,48,16):
+            var left = colors.unsafe_ptr().unsafe_load[width=16](i)
+            var right = colors.unsafe_ptr().unsafe_load[width=16](i+1)
+            changes += left.ne(right).cast[DType.uint32]()
+        lower += 8+3*Int(changes.reduce_add())
+        if lower > size:
+            return True
+    return False
+
+
 struct SnapshotWriter(Movable):
     """Compare two bounded candidates before charging the record limit."""
     var spans: List[UInt8]
@@ -227,21 +262,39 @@ struct SnapshotWriter(Movable):
     def write(mut self, plane: PixelPlane, key: Int, mut data: List[UInt8], limit: Int) raises:
         # At worst one four-byte literal and one header per sample.
         comptime ceiling = TILE_HEADER+SAMPLES*(RUN_HEADER+4)
-        self.spans.clear()
-        if not write_tile(plane,key,self.spans,self.colors,ceiling,True,recovery=True,repeat_rows=True):
-            raise Error("Empty stored tile")
-        var room = min(limit-len(data),len(self.spans)-1)-TILE_HEADER
-        if predict_rgb(plane,key,self.prediction,room):
-            reserve_span(data,TILE_HEADER+len(self.prediction),limit)
-            for i in range(4):
-                data.append(self.spans[i])
-            _put(data,PREDICTED_RGB,2)
-            for byte in self.prediction:
-                data.append(byte)
-        else:
-            reserve_span(data,len(self.spans),limit)
-            for byte in self.spans:
-                data.append(byte)
+        var room = limit-len(data)-TILE_HEADER
+        var first = _detailed(plane,key,self.colors)
+        var won = False
+        if first:
+            # One shared-alpha run per row always fits a full opaque
+            # tile. A larger prediction can never improve on that.
+            comptime maximum = TILE_SIDE*(RUN_HEADER+1+3*TILE_SIDE)
+            if not predict_rgb(plane,key,self.prediction,min(room,maximum-1)):
+                if not write_tile(plane,key,data,self.colors,limit,True,recovery=True,repeat_rows=True):
+                    raise Error("Empty stored tile")
+                return
+            won = _beats_spans(plane,key,self.colors,len(self.prediction))
+        if not won:
+            self.spans.clear()
+            if not write_tile(plane,key,self.spans,self.colors,ceiling,True,recovery=True,repeat_rows=True):
+                raise Error("Empty stored tile")
+            var cap = min(room,len(self.spans)-TILE_HEADER-1)
+            if first:
+                won = len(self.prediction) <= cap
+            else:
+                won = predict_rgb(plane,key,self.prediction,cap)
+            if not won:
+                reserve_span(data,len(self.spans),limit)
+                for byte in self.spans:
+                    data.append(byte)
+                return
+        reserve_span(data,TILE_HEADER+len(self.prediction),limit)
+        var bounds = plane.stored_bounds(key)
+        _put(data,UInt64(bounds.x//TILE_SIDE),2)
+        _put(data,UInt64(bounds.y//TILE_SIDE),2)
+        _put(data,PREDICTED_RGB,2)
+        for byte in self.prediction:
+            data.append(byte)
 
 
 def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int,

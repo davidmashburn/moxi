@@ -1,7 +1,8 @@
 """Recovery-only prediction, admission at final size, and rollback at a batch boundary."""
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES
 from moxi_vector.archive import encode_archive
-from moxi_vector.pixel_runs import PREDICTED_RGB, TILE_HEADER, read_tiles, write_tile
+from moxi_vector.pixel_prediction import MAX_RGB_BYTES, predict_rgb
+from moxi_vector.pixel_runs import SnapshotWriter, PREDICTED_RGB, TILE_HEADER, read_tiles, write_tile
 from moxi_vector.studio import Studio
 from moxi_vector.wire import read_unsigned
 from recovery import Recovery
@@ -80,7 +81,55 @@ def mixed() raises:
             assert source.sample(x,y) == restored.sample(x,y)
 
 
+def compare_candidates() raises:
+    # Force both ordering hints, exact repeats, limited palettes, distinct
+    # rows, partial alpha and high entropy. Build both candidates in full
+    # as an oracle independent of the writer's early exits.
+    var writer = SnapshotWriter()
+    var colors = List[UInt32](length=64,fill=0)
+    var seed = 1
+    for trial in range(96):
+        var plane = PixelPlane(64,64,TILE_BYTES)
+        plane.begin()
+        for y in range(64):
+            for x in range(64):
+                seed = (1664525*seed+1013904223) & 0xFFFFFFFF
+                var r = x//(1+trial%4)
+                var g = y//(1+trial%5)
+                var color = UInt32((r << 24) | (g << 16) | 255)
+                if trial%3 == 0 and y < trial%65:
+                    color = UInt32(seed | 255)
+                if trial%7 == 0 and y == 63:
+                    color &= 0xFFFFFF00
+                plane.put(x,y,color)
+        plane.install_initial()
+        var spans = List[UInt8]()
+        assert write_tile(plane,0,spans,colors,32774,True,recovery=True,repeat_rows=True)
+        var rgb = List[UInt8]()
+        var choose = predict_rgb(plane,0,rgb,MAX_RGB_BYTES) and len(rgb)+TILE_HEADER < len(spans)
+        var n = len(rgb)+TILE_HEADER if choose else len(spans)
+        for i in range(2):
+            var limit = n if i == 0 else 32774
+            var result = List[UInt8]()
+            writer.write(plane,0,result,limit)
+            assert len(result) == n
+            if choose:
+                assert Int(read_unsigned(result,4,2)) == PREDICTED_RGB
+                for j in range(len(rgb)):
+                    assert result[TILE_HEADER+j] == rgb[j]
+            else:
+                assert result == spans
+        var small = List[UInt8]()
+        var failed = False
+        try:
+            writer.write(plane,0,small,n-1)
+        except:
+            failed = True
+        assert failed
+
+
 def main() raises:
+    compare_candidates()
     mixed()
     var source = PixelPlane(WIDTH,64,(BATCH+1)*TILE_BYTES)
     source.begin()
