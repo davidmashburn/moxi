@@ -133,6 +133,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_rows_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/mixer_recipe_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/tone_recipe_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/equalize_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/colorize_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/posterize_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_effects_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_adjustment_check.mojo

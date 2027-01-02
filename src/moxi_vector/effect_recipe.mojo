@@ -4,12 +4,14 @@ Bottom entry first. Bit 7 hides an entry. Bit 6 adds one opacity byte
 (0–99) after the type. Bit 5 adds a non-normal blend mode byte after
 any opacity. Normal at full strength retains the original layout. The two
 little-endian u16 fields are either original and intended kelvins or a
-biased amount and black level. Levels, Curves and Channel Mixer carry
+biased amount and black level. Colorize uses u16 hue and two bytes for
+saturation and lightness biased by 100. Levels, Curves and Channel Mixer carry
 their own settings instead. Only version 5 snapshots use fixed slots and zero padding.
 """
 from moxi.compositing import BlendMode
 from moxi.pixel_effects import (MAX_EFFECTS, PixelEffects, PixelEffect, LayerEffects,
-                                 TEMPERATURE, POSTERIZE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES, MIXER, FULL_OPACITY)
+                                 TEMPERATURE, POSTERIZE, COLORIZE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES, MIXER, FULL_OPACITY)
+from moxi.pixel_colorize import PixelColorize
 from moxi.pixel_temperature import PixelTemperature
 from .tone_recipe import read_levels, write_levels, read_curves, write_curves, MAX_CURVE_BYTES
 from .mixer_recipe import read_mixer, write_mixer
@@ -48,6 +50,10 @@ def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = Fa
             write_curves(data,item.curves())
         elif item.kind == MIXER:
             write_mixer(data,item.mixer())
+        elif item.kind == COLORIZE:
+            _put(data,UInt64(item.colorize.hue),2)
+            data.append(UInt8(item.colorize.saturation))
+            data.append(UInt8(item.colorize.lightness+100))
         elif item.kind == TEMPERATURE:
             _put(data,UInt64(item.temperature.original),2)
             _put(data,UInt64(item.temperature.intended),2)
@@ -73,8 +79,8 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
             raise Error("Missing layer effect")
         var tag = data[at]
         var kind = Int(tag & ~(HIDDEN | PARTIAL | BLENDED))
-        if padded and kind == POSTERIZE:
-            raise Error("Unexpected Posterize in fixed recipe")
+        if padded and (kind == POSTERIZE or kind == COLORIZE):
+            raise Error("Unexpected effect in fixed recipe")
         var enabled = (tag & HIDDEN) == 0
         at += 1
         var opacity = FULL_OPACITY
@@ -106,7 +112,10 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
         var a = Int(_read(data,at,2))
         var b = Int(_read(data,at+2,2))
         at += ENTRY_BYTES-1
-        if kind == TEMPERATURE:
+        if kind == COLORIZE:
+            var tint = PixelColorize(a,b & 255,(b >> 8)-100)
+            stack.append(PixelEffect(kind,0,colorize=tint,enabled=enabled,opacity=opacity,mode=mode))
+        elif kind == TEMPERATURE:
             stack.append(PixelEffect(kind,0,temperature=PixelTemperature(a,b),enabled=enabled,opacity=opacity,mode=mode))
         else:
             stack.append(PixelEffect(kind,a-MAX_EXPOSURE,b-BLACK_LIMIT,enabled=enabled,opacity=opacity,mode=mode))

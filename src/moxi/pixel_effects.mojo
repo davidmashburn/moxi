@@ -15,6 +15,8 @@ from .pixel_composite import PixelComposite
 from .pixel_curves import PixelCurves
 from . import pixel_color
 from .pixel_color import cross_channel, HUE, SATURATION, GRAYSCALE, THRESHOLD
+from .pixel_colorize import PixelColorize
+from .pixel_tone import luma
 from .pixel_temperature import PixelTemperature
 
 
@@ -29,6 +31,8 @@ comptime MIXER = EXPOSURE+1
 comptime TEMPERATURE = 14
 # Kind 15 is the destructive Color to Alpha adjustment.
 comptime POSTERIZE = 16
+# Kind 17 is the selection-dependent Equalize adjustment.
+comptime COLORIZE = 18
 comptime MIN_POSTERIZE = 2
 comptime MAX_POSTERIZE = 256
 comptime FULL_OPACITY = 100
@@ -55,6 +59,7 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
     var kind: Int
     var amount: Int
     var black: Int
+    var colorize: PixelColorize
     var temperature: PixelTemperature
     var enabled: Bool
     var opacity: Int
@@ -64,7 +69,9 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
 
     def __init__(out self, kind: Int, amount: Int, black: Int = 0,
                  temperature: PixelTemperature = PixelTemperature(), enabled: Bool = True,
-                 opacity: Int = FULL_OPACITY, mode: BlendMode = BlendMode.NORMAL):
+                 opacity: Int = FULL_OPACITY, mode: BlendMode = BlendMode.NORMAL,
+                 colorize: PixelColorize = PixelColorize()):
+        self.colorize = colorize
         self.kind = kind
         self.amount = amount
         self.black = black
@@ -101,6 +108,7 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
 
     def __eq__(self, other: Self) -> Bool:
         if (self.kind != other.kind or self.amount != other.amount or self.black != other.black
+                or self.colorize != other.colorize
                 or self.temperature != other.temperature or self.enabled != other.enabled
                 or self.opacity != other.opacity or self.mode != other.mode
                 or Bool(self._tones) != Bool(other._tones) or Bool(self._mixer) != Bool(other._mixer)):
@@ -111,6 +119,11 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
 
     def valid(self) -> Bool:
         if not 0 <= self.opacity <= FULL_OPACITY or not self.mode.valid():
+            return False
+        if self.kind == COLORIZE:
+            return (not self._tones and not self._mixer and not self.amount and not self.black
+                    and self.temperature == PixelTemperature() and self.colorize.valid())
+        if self.colorize != PixelColorize():
             return False
         if self.kind == MIXER or self._mixer:
             return (self.kind == MIXER and self._mixer and not self._tones
@@ -144,7 +157,7 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
 
     def append_curves(self, mut table: List[Int]) raises:
         """Share exact transfer functions with immediate adjustments."""
-        if not self.valid() or self.kind == MIXER or cross_channel(self.kind):
+        if not self.valid() or self.kind == MIXER or self.kind == COLORIZE or cross_channel(self.kind):
             raise Error("Expected a per-channel layer effect")
         if self.kind == LEVELS:
             self.levels().append_curves(table)
@@ -250,10 +263,16 @@ struct _ChannelMap(Copyable, Movable):
         self._bytes = List[UInt8]()
 
     def __init__(out self, item: PixelEffect) raises:
-        """Raw per-channel output for a blend that depends on all three channels."""
+        """Raw RGB output before a cross-channel blend or luma-indexed tint."""
+        self._bytes = List[UInt8](capacity=768)
+        if item.kind == COLORIZE:
+            for gray in range(256):
+                var rgb = item.colorize.rgb(gray)
+                comptime for c in range(3):
+                    self._bytes.append(UInt8((rgb >> UInt32(24-8*c)) & 255))
+            return
         var curve = List[Int](capacity=768)
         item.append_curves(curve)
-        self._bytes = List[UInt8](capacity=768)
         for i in range(768):
             self._bytes.append(UInt8(curve[i%len(curve)]))
 
@@ -299,6 +318,11 @@ struct _ChannelMap(Copyable, Movable):
             var shift = UInt32(8+8*c)
             result |= UInt32(self._bytes[c*256+Int((color >> shift) & 255)]) << shift
         return result
+
+    def tint(self, color: UInt32) -> UInt32:
+        var i = 3*luma(color)
+        return ((UInt32(self._bytes[i]) << 24) | (UInt32(self._bytes[i+1]) << 16)
+                | (UInt32(self._bytes[i+2]) << 8) | (color & 255))
 
     def is_inversion(self) -> Bool:
         if len(self._bytes) != 768:
@@ -364,6 +388,8 @@ struct _Stage(Copyable, Movable):
 def _splits_run(item: PixelEffect) -> Bool:
     if not item.enabled or not item.opacity:
         return False
+    if item.kind == COLORIZE:
+        return True
     # Non-normal blending can change even a neutral adjustment. The
     # four component modes also couple otherwise independent channels.
     if item.mode != BlendMode.NORMAL:
@@ -438,6 +464,8 @@ struct EffectTable(Copyable, Movable):
             var before = result
             if stage.mixer:
                 result = stage.mixer.value()[].matrix.apply(self._light.value()[],result)
+            elif Int(stage.kind) == COLORIZE:
+                result = stage.source.value()[].tint(result)
             elif stage.source:
                 result = stage.source.value()[].apply(result)
             else:
@@ -487,6 +515,10 @@ struct _Stored(ImplicitlyCopyable, Equatable):
         self.enabled = item.enabled
         self.first = Int16(item.temperature.original if item.kind == TEMPERATURE else item.amount)
         self.second = Int16(item.temperature.intended if item.kind == TEMPERATURE else item.black)
+        if item.kind == COLORIZE:
+            # Retain all three settings in the same two signed 16-bit slots.
+            self.first = Int16(item.colorize.hue)
+            self.second = Int16(item.colorize.saturation*256+item.colorize.lightness+100)
         self.opacity = UInt8(item.opacity)
         self.mode = UInt8(item.mode.value)
         self.controls = item._tones
@@ -497,6 +529,10 @@ struct _Stored(ImplicitlyCopyable, Equatable):
             var k = PixelTemperature(Int(self.first),Int(self.second))
             return PixelEffect(TEMPERATURE,0,temperature=k,enabled=self.enabled,
                                opacity=Int(self.opacity),mode=BlendMode(Int(self.mode)))
+        if Int(self.kind) == COLORIZE:
+            var tint = PixelColorize(Int(self.first),Int(self.second)//256,Int(self.second)%256-100)
+            return PixelEffect(COLORIZE,0,enabled=self.enabled,opacity=Int(self.opacity),
+                               mode=BlendMode(Int(self.mode)),colorize=tint)
         var item = PixelEffect(Int(self.kind),Int(self.first),Int(self.second),enabled=self.enabled)
         item.opacity = Int(self.opacity)
         item.mode = BlendMode(Int(self.mode))
@@ -565,7 +601,8 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
             return True
         if self._data:
             for entry in self._data.value()[].stack:
-                if (Int(entry.kind) == POSTERIZE or Int(entry.opacity) != FULL_OPACITY
+                if (Int(entry.kind) == POSTERIZE or Int(entry.kind) == COLORIZE
+                        or Int(entry.opacity) != FULL_OPACITY
                         or Int(entry.mode) != BlendMode.NORMAL.value):
                     return True
         return False
