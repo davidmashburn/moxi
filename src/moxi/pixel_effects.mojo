@@ -300,13 +300,43 @@ struct _ChannelMap(Copyable, Movable):
             result |= UInt32(self._bytes[c*256+Int((color >> shift) & 255)]) << shift
         return result
 
-    def project_rgba(self, mut data: List[UInt8]) raises:
+    def is_inversion(self) -> Bool:
+        if len(self._bytes) != 768:
+            return False
+        for i in range(768):
+            if Int(self._bytes[i]) != 255-i%256:
+                return False
+        return True
+
+    def project_rgba[invert: Bool](self, mut data: List[UInt8]) raises:
         """Screen tiles are byte-ordered RGBA. Tables start with blue."""
         if len(data)%4:
             raise Error("Incomplete effect pixel")
         if not self.active():
             return
-        for i in range(0,len(data),4):
+        if len(self._bytes) != 768:
+            raise Error("Incomplete channel map")
+        var end = len(data)//16*16
+        var lut = self._bytes.unsafe_ptr()
+        for i in range(0,end,16):
+            var raw = data.unsafe_ptr().unsafe_load[width=16](i)
+            var result = raw
+            comptime if invert:
+                # Leave alpha and the RGB of fully transparent pixels untouched.
+                var alpha = SIMD[DType.uint8,16](0)
+                comptime for p in range(4):
+                    comptime for c in range(3):
+                        alpha[p*4+c] = raw[p*4+3]
+                result = alpha.eq(0).select(raw,~raw)
+            else:
+                comptime for p in range(4):
+                    if raw[p*4+3]:
+                        comptime for c in range(3):
+                            # Each byte indexes exactly one 256-entry channel.
+                            var idx = (2-c)*256+Int(raw[p*4+c])
+                            result[p*4+c] = lut.unsafe_load[width=1](idx)
+            data.unsafe_ptr().unsafe_store[width=16](i,result)
+        for i in range(end,len(data),4):
             if data[i+3]:
                 comptime for c in range(3):
                     data[i+c] = self._bytes[(2-c)*256+Int(data[i+c])]
@@ -351,9 +381,11 @@ struct EffectTable(Copyable, Movable):
     var _initial: _ChannelMap
     var _stages: List[_Stage]
     var _light: Optional[ArcPointer[LinearSRGB]]
+    var _invert: Bool
 
     def __init__(out self):
         self._initial = _ChannelMap()
+        self._invert = False
         self._stages = List[_Stage]()
         self._light = None
 
@@ -370,6 +402,7 @@ struct EffectTable(Copyable, Movable):
         while start < len(stack) and not _splits_run(stack._items[start]):
             start += 1
         self._initial = _ChannelMap(stack,0,start)
+        self._invert = not count and self._initial.is_inversion()
         while start < len(stack):
             ref item = stack._items[start]
             var end = start+1
@@ -415,7 +448,10 @@ struct EffectTable(Copyable, Movable):
 
     def project_rgba(self, mut data: List[UInt8]) raises:
         if not len(self._stages):
-            self._initial.project_rgba(data)
+            if self._invert:
+                self._initial.project_rgba[True](data)
+            else:
+                self._initial.project_rgba[False](data)
             return
         if len(data)%4:
             raise Error("Incomplete effect pixel")

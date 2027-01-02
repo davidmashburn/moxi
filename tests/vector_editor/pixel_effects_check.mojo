@@ -190,7 +190,48 @@ def check_reuse() raises:
         assert failed and full == frozen and len(copied) == 1
 
 
+def check_projection() raises:
+    # Compare screen batches and all tail lengths to single-pixel application.
+    var recipe = PixelEffects()
+    var bytes = List[UInt8]()
+    for i in range(1027):
+        bytes.append(UInt8((i*23)%256))
+        bytes.append(UInt8((i*97+123)%256))
+        bytes.append(UInt8(i%256))
+        bytes.append(UInt8(0 if (i//4 >> (i%4)) & 1 else 1+i%255))
+    for entry in [PixelEffect(NEGATIVE,100),PixelEffect(NEGATIVE,100),
+                  PixelEffect(NEGATIVE,100),PixelEffect(NEGATIVE,1),
+                  PixelEffect(TEMPERATURE,0,temperature=PixelTemperature(6500,3200)),
+                  PixelEffect(GRAYSCALE,40)]:
+        recipe.append(entry)
+        var layer = LayerEffects(recipe)
+        var table = EffectTable(recipe)
+        assert table._invert == (len(recipe) == 1 or len(recipe) == 3)
+        for count in [0,1,2,3,4,1024,1025,1026,1027]:
+            var data = bytes.copy()
+            data.resize(count*4,fill=0)
+            layer.project_rgba(data)
+            for i in range(0,len(data),4):
+                var pixel = UInt32(0)
+                for c in range(4):
+                    pixel = (pixel << 8) | UInt32(bytes[i+c])
+                var expected = layer.apply(pixel)
+                for c in range(4):
+                    assert data[i+c] == UInt8((expected >> UInt32(24-8*c)) & 255)
+        var broken = bytes.copy()
+        _ = broken.pop()
+        var failed = False
+        try:
+            layer.project_rgba(broken)
+        except:
+            failed = True
+        assert failed
+        broken.append(bytes[len(bytes)-1])
+        assert broken == bytes
+
+
 def main() raises:
+    check_projection()
     check_reuse()
     check_modes()
     var stack = PixelEffects()

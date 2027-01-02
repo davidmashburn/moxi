@@ -1353,6 +1353,30 @@ separate comparison against `4fd0aaad` with the same run order and
 sample counts. At 6.25% the first view changed little (12.08 to
 12.02 ms). A complete cache hit skips mask projection entirely.
 
+### Projecting independent color channels
+
+When a layer's effects compile to three lookup tables, Ink projects
+four pixels together. If all 768 entries describe full inversion,
+it flips the visible RGB bytes directly. The alpha bytes and fully
+transparent colors stay intact. Effects that mix channels, such as
+grayscale, still run in their original order per pixel.
+
+These median times in milliseconds compare `df71fa90` with batched
+projection on the M4. Both use the striped mask and overview cache.
+The second comparison sets the benchmark's `PixelEffect(NEGATIVE,100)`
+to `PixelEffect(NEGATIVE,65)` to exercise ordinary table lookup.
+Each comparison used the run order and sample counts above. All 720
+records matched on checksum, payload and hits across the two builds.
+
+| Inversion | Zoom | First view | Repeat | Pan |
+| ---: | ---: | ---: | ---: | ---: |
+| 100% | 25% | 12.95 / 4.42 | 9.72 / 3.32 | 10.08 / 3.45 |
+| 65% | 25% | 11.60 / 6.56 | 8.65 / 5.34 | 9.01 / 5.35 |
+| 100% | 12.5% | 10.42 / 3.01 | 0.11 / 0.10 | 1.39 / 0.46 |
+| 65% | 12.5% | 10.07 / 5.55 | 0.10 / 0.11 | 1.34 / 0.78 |
+
+At 12.5% all 1,024 tiles fit, so repeated views skip the changed code.
+
 ### Cost of a redraw after editing
 
 A small brush mark once forced the next full view to rebuild every preview.
